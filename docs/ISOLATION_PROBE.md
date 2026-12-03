@@ -45,4 +45,17 @@ On December 3, 2026, the Infinix X6837 ran Android 13 (API 33), `arm64-v8a`, wit
 
 Main-process PSS samples were 159,179–162,021 KiB before the engine regressions and 225,210–242,442 KiB afterward. Worker measurements are snapshots taken during JNI initialization checks, not peak memory or QuickJS estimates. The installed package directory measured 80,015 KiB (+8 KiB), and private app data measured 73,107 KiB (unchanged).
 
-**Verdict:** the debug isolation architecture is feasible on the tested device. API 29 runtime and a real 16 KB environment remain untested. A hard wall-clock kill for an entirely unresponsive worker, pipe transport and evaluator-level limits remain open. The next gated work is a minimal isolated evaluator for the approved QuickJS-NG candidate, together with independent wall-time termination validation. Live extraction remains outside this milestone.
+**Phase 1.2B.5B verdict:** the debug isolation architecture was feasible on the tested device. API 29 runtime, a real 16 KB environment, hard wall-clock termination of an unresponsive service, pipe transport and evaluator-level limits remained open at that checkpoint.
+
+## Phase 1.2B.5C wall-clock follow-up
+
+On the same Infinix X6837 (API 33, 4 KB), two runs in main PID `4976` tested a four-second native sleep on the **service control looper**. Each named isolated instance acknowledged the stall, then failed to answer a separate bounded echo within 125 ms. The original worker-thread cancellation and CPU-limit cases still passed.
+
+| Mechanism | Worker PIDs | Observed termination |
+| --- | --- | --- |
+| Last named binding released | `10990`, `11482` | Binder death after 23 and 27 ms. ActivityManager logged `isolated not needed` and Zygote recorded signal 9 before the native guard. The process never handled a stop command. |
+| One-second monotonic POSIX timer | `11012`, `11504` | With the binding still held, Binder death and disconnection arrived after 1,020 and 1,038 ms from the arm acknowledgment. Zygote recorded signal 9. The client sent no cancellation. |
+
+Both results use independent process-death evidence. Next, use one named binding per evaluator job and release the last connection at the parent deadline, observing death before admitting another job. Android documents separate instances through `bindIsolatedService`, with no cross-version teardown deadline guarantee. Keep the POSIX timer as a secondary limit for hangs. The timer is armed by the worker, so a native compromise could disarm it. `CLOCK_MONOTONIC` excludes suspend time. Neither test proves hostile native containment or deadline behavior on API 29, newer Android versions or a 16 KB device. The API 33 result clears the benign blocked-control feasibility question. Keep cross-device and evaluator-specific termination checks as gates for externally sourced input. [Named isolated bindings](https://developer.android.com/reference/android/content/Context#bindIsolatedService(android.content.Intent,%20int,%20java.lang.String,%20java.util.concurrent.Executor,%20android.content.ServiceConnection)) · [POSIX timers](https://man7.org/linux/man-pages/man2/timer_create.2.html)
+
+All six existing probes passed between the two runs. ADB found no remaining isolated service afterward. The updated debug APK still measured 61,586,870 bytes, with an installed directory of 80,015 KiB and private data of 73,107 KiB. Only the diagnostic JNI changed among the 84 native files, which passed static alignment verification. The candidate evaluator is outside this APK. [Evaluator preparation](QUICKJS_EVALUATOR.md)

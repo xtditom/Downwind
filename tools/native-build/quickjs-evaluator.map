@@ -1,0 +1,24 @@
+{
+    global:
+        JS_Eval;
+        JS_FreeCString;
+        JS_FreeContext;
+        JS_FreeRuntime;
+        JS_FreeValue;
+        JS_GetContextOpaque;
+        JS_GetException;
+        JS_GetGlobalObject;
+        JS_GetVersion;
+        JS_NewCFunction2;
+        JS_NewContext;
+        JS_NewObject;
+        JS_NewRuntime;
+        JS_SetContextOpaque;
+        JS_SetInterruptHandler;
+        JS_SetMaxStackSize;
+        JS_SetMemoryLimit;
+        JS_SetPropertyStr;
+        JS_ThrowTypeError;
+        JS_ToCStringLen2;
+    local: *;
+};

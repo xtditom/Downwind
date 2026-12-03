@@ -84,6 +84,7 @@ internal object IsolationProbe {
                     val elapsed = session.requireDeath(SystemClock.elapsedRealtime(), 4500)
                     lines += "Kernel CPU limit PASS | pid=$pid ${limit.text}, Binder death and service disconnection in ${elapsed} ms"
                 }
+                exerciseWallClock(context, token, pids, lines)
                 Session(context).use { session ->
                     val pid = session.describe(lines, pids)
                     check(session.call(IsolationIpc.ECHO, "fresh worker").text == "fresh worker")
@@ -145,9 +146,31 @@ internal object IsolationProbe {
         lines += "Controlled failure recovery PASS | next request completed in the same worker"
     }
 
+    private fun exerciseWallClock(context: Context, token: String, pids: MutableSet<Int>, lines: MutableList<String>) {
+        val cases = listOf("Named unbind" to IsolationIpc.BLOCK_CONTROL, "Kernel wall timer" to IsolationIpc.WALL_TIMER)
+        for ((label, command) in cases) {
+            try {
+                Session(context, "${token.replace('-', '_')}_$command").use { session ->
+                    val pid = session.describe(lines, pids)
+                    session.expect(session.send(command), IsolationIpc.ARMED)
+                    val armedAt = SystemClock.elapsedRealtime()
+                    session.confirmControlStall()
+                    val deathTime = if (command == IsolationIpc.BLOCK_CONTROL) {
+                        session.unbindAndRequireDeath()
+                    } else {
+                        session.requireDeath(armedAt, 2500)
+                    }
+                    lines += "$label PASS | pid=$pid Binder death in $deathTime ms before 4 s native wall guard"
+                }
+            } catch (error: Exception) {
+                lines += "$label UNRESOLVED | ${error.message ?: error.javaClass.simpleName}"
+            }
+        }
+    }
+
     private data class Event(val kind: Int, val id: Int = 0, val text: String = "", val uid: Int = -1)
 
-    private class Session(private val context: Context) : Closeable {
+    private class Session(private val context: Context, instance: String? = null) : Closeable {
         private val binder = CompletableFuture<IBinder>()
         private val events = LinkedBlockingQueue<Event>()
         private val abandoned = AtomicInteger()
@@ -186,7 +209,12 @@ internal object IsolationProbe {
 
         init {
             try {
-                bound = context.bindService(Intent(context, IsolationProbeService::class.java), connection, Context.BIND_AUTO_CREATE)
+                val intent = Intent(context, IsolationProbeService::class.java)
+                bound = if (instance == null) {
+                    context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+                } else {
+                    context.bindIsolatedService(intent, Context.BIND_AUTO_CREATE, instance, context.mainExecutor, connection)
+                }
                 check(bound) { "Isolated service bind rejected" }
                 remote = binder.get(5, TimeUnit.SECONDS)
                 checkNotNull(remote).linkToDeath(death, 0)
@@ -240,6 +268,20 @@ internal object IsolationProbe {
             check(events.poll(125, TimeUnit.MILLISECONDS) == null) { "Delayed job replied before the expected timeout" }
             abandoned.set(id)
             expect(id, LATE_REPLY)
+        }
+
+        fun confirmControlStall() {
+            send(IsolationIpc.ECHO, "control check")
+            check(events.poll(125, TimeUnit.MILLISECONDS) == null) { "Control replied or worker exited before the stall check" }
+        }
+
+        fun unbindAndRequireDeath(): Long {
+            val since = SystemClock.elapsedRealtime()
+            context.unbindService(connection)
+            bound = false
+            val event = events.poll(2000, TimeUnit.MILLISECONDS)
+            check(event?.kind == DEATH && checkNotNull(remote).isBinderAlive.not()) { "No Binder death within 2 s of unbinding" }
+            return SystemClock.elapsedRealtime() - since
         }
 
         fun requireDeath(since: Long, budget: Long): Long {

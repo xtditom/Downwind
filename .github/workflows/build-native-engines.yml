@@ -12,6 +12,7 @@ on:
           - ffmpeg
           - quickjs
           - openssl
+          - quickjs-evaluator
 
 permissions:
   contents: read
@@ -98,6 +99,47 @@ jobs:
             ${{ runner.temp }}/downwind-quickjs/run.*/artifact/evidence/elf-check.log
             ${{ runner.temp }}/downwind-quickjs/run.*/artifact/evidence/elf/libqjs.so.txt
             ${{ runner.temp }}/downwind-quickjs/run.*/artifact/evidence/elf/needed.txt
+          if-no-files-found: ignore
+          retention-days: 3
+
+  quickjs-evaluator-android-arm64:
+    if: ${{ inputs.engine == 'quickjs-evaluator' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the selected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and inspect the isolated evaluator library
+        id: build
+        shell: bash
+        run: bash tools/native-build/build-quickjs-evaluator.sh "$RUNNER_TEMP/downwind-quickjs-evaluator"
+
+      - name: Upload evaluator library and build evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quickjs-evaluator-ba8db47-android-arm64-api29
+          path: ${{ runner.temp }}/downwind-quickjs-evaluator/artifacts/quickjs-evaluator-ba8db47-android-arm64-api29.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+      - name: Upload evaluator build failure logs
+        if: ${{ failure() && steps.build.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quickjs-evaluator-android-arm64-failure-logs
+          path: |
+            ${{ runner.temp }}/downwind-quickjs-evaluator/run.*/artifact/evidence/build.log
+            ${{ runner.temp }}/downwind-quickjs-evaluator/run.*/artifact/evidence/strip.log
+            ${{ runner.temp }}/downwind-quickjs-evaluator/run.*/artifact/evidence/exports.txt
+            ${{ runner.temp }}/downwind-quickjs-evaluator/run.*/artifact/evidence/expected-exports.txt
+            ${{ runner.temp }}/downwind-quickjs-evaluator/run.*/artifact/evidence/imports.txt
+            ${{ runner.temp }}/downwind-quickjs-evaluator/run.*/artifact/evidence/elf-check.log
+            ${{ runner.temp }}/downwind-quickjs-evaluator/run.*/artifact/evidence/elf/libdownwind_quickjs.so.txt
+            ${{ runner.temp }}/downwind-quickjs-evaluator/run.*/artifact/evidence/elf/needed.txt
           if-no-files-found: ignore
           retention-days: 3
 

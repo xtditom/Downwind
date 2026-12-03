@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <jni.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/resource.h>
@@ -113,4 +114,23 @@ Java_me_ditom_downwind_probe_IsolationProbeService_runNativeWork(JNIEnv *env, jo
         }
     } while (now.tv_sec < deadline.tv_sec ||
              (now.tv_sec == deadline.tv_sec && now.tv_nsec < deadline.tv_nsec));
+}
+
+JNIEXPORT jint JNICALL
+Java_me_ditom_downwind_probe_IsolationProbeService_armWallLimit(JNIEnv *env, jobject receiver) {
+    (void)env;
+    (void)receiver;
+    struct sigevent event = {.sigev_notify = SIGEV_SIGNAL, .sigev_signo = SIGKILL};
+    const struct itimerspec limit = {.it_value = {.tv_sec = 1}};
+    timer_t timer;
+    if (timer_create(CLOCK_MONOTONIC, &event, &timer)) {
+        return errno;
+    }
+    if (timer_settime(timer, 0, &limit, NULL)) {
+        int error = errno;
+        timer_delete(timer);
+        return error;
+    }
+    // This named diagnostic process is disposable. The kernel reclaims the timer on exit.
+    return 0;
 }

@@ -4,7 +4,7 @@ export LC_ALL=C
 
 die() { printf 'ELF check failed: %s\n' "$*" >&2; exit 1; }
 
-[[ $# -eq 3 || $# -eq 4 ]] || die 'Usage: bash check-elf.sh llvm-readelf native-lib-directory evidence-directory [ffmpeg|quickjs|openssl]'
+[[ $# -eq 3 || $# -eq 4 ]] || die 'Usage: bash check-elf.sh llvm-readelf native-lib-directory evidence-directory [ffmpeg|quickjs|openssl|quickjs-evaluator]'
 readelf=$1
 lib_dir=$2
 evidence=$3
@@ -14,6 +14,7 @@ mkdir -p -- "$evidence"
 case $component in
     ffmpeg) required_files=(libffmpeg.so libffprobe.so libavutil.so libavcodec.so libavformat.so);;
     quickjs) required_files=(libqjs.so);;
+    quickjs-evaluator) required_files=(libdownwind_quickjs.so);;
     openssl) required_files=(libcrypto_python.so libssl_python.so ossl-modules/legacy.so
         engines-3/afalg.so engines-3/capi.so engines-3/loader_attic.so engines-3/padlock.so);;
     *) die "Unknown component: $component";;
@@ -24,7 +25,7 @@ done
 
 graph="$evidence/needed.txt"
 : > "$graph"
-if [[ $component == openssl ]]; then
+if [[ $component == openssl || $component == quickjs-evaluator ]]; then
     # Inspect the whole native tree so versioned aliases cannot evade the allowlist.
     mapfile -d '' -t elf_files < <(find "$lib_dir" -mindepth 1 ! -type d -print0 | sort -z)
 else
@@ -35,6 +36,7 @@ for elf in "${elf_files[@]}"; do
     [[ -f $elf && ! -L $elf ]] || die "Expected a regular file for $name"
     case $component in
         quickjs) [[ $name == libqjs.so ]] || die "Unexpected QuickJS native file: $name";;
+        quickjs-evaluator) [[ $elf == "$lib_dir/libdownwind_quickjs.so" ]] || die "Unexpected evaluator native file: $elf";;
         openssl)
             case ${elf#"$lib_dir/"} in
                 libcrypto_python.so|libssl_python.so|ossl-modules/legacy.so|engines-3/afalg.so|engines-3/capi.so|engines-3/loader_attic.so|engines-3/padlock.so) ;;
@@ -96,15 +98,17 @@ for elf in "${elf_files[@]}"; do
             else
                 [[ $soname == "$name" ]] || die "$name has incompatible SONAME: $soname"
             fi
-            if [[ $component == openssl ]]; then
+            if [[ $component == openssl || $component == quickjs-evaluator ]]; then
                 grep -Eq '^[[:space:]]*GNU_STACK[[:space:]].*[[:space:]]R[[:space:]]*W[[:space:]]+0x[0-9a-fA-F]+[[:space:]]*$' "$report" \
                     || die "$name lacks a non-executable GNU_STACK"
                 grep -Eq '^[[:space:]]*GNU_RELRO[[:space:]]' "$report" || die "$name lacks GNU_RELRO"
                 grep -Eq '\(FLAGS_1\).*\bNOW\b' "$report" || die "$name lacks immediate binding"
-                grep -Eq '\(FLAGS_1\).*\bNODELETE\b' "$report" || die "$name lacks NODELETE"
                 grep -Fxq 'libc.so' <<< "$needed" || die "$name does not link to Android libc"
-                if [[ $name != libcrypto_python.so ]]; then
-                    grep -Fxq 'libcrypto_python.so' <<< "$needed" || die "$name does not link to libcrypto_python.so"
+                if [[ $component == openssl ]]; then
+                    grep -Eq '\(FLAGS_1\).*\bNODELETE\b' "$report" || die "$name lacks NODELETE"
+                    if [[ $name != libcrypto_python.so ]]; then
+                        grep -Fxq 'libcrypto_python.so' <<< "$needed" || die "$name does not link to libcrypto_python.so"
+                    fi
                 fi
             fi
             ;;
@@ -112,7 +116,7 @@ for elf in "${elf_files[@]}"; do
 
     printf '%s\n' "$name" >> "$graph"
     while IFS= read -r library; do
-        if [[ $component == quickjs || $component == openssl ]]; then
+        if [[ $component == quickjs || $component == openssl || $component == quickjs-evaluator ]]; then
             case $library in
                 libc.so|libdl.so|libm.so) ;;
                 libcrypto_python.so)

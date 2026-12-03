@@ -36,6 +36,8 @@ internal object IsolationIpc {
     const val REJECT = 12
     const val ARMED = 13
     const val ERROR = 14
+    const val BLOCK_CONTROL = 15
+    const val WALL_TIMER = 16
 
     fun pathProof(first: File, second: File): String = MessageDigest.getInstance("SHA-256")
         .digest("${first.path}\n${second.path}".toByteArray())
@@ -64,6 +66,7 @@ class IsolationProbeService : Service() {
 
     private external fun inspectBoundary(root: String, privatePath: String, cachePath: String, port: Int): String
     private external fun armCpuLimit(): Int
+    private external fun armWallLimit(): Int
     private external fun runNativeWork(burnCpu: Boolean)
 
     private fun receive(message: Message): Boolean {
@@ -83,7 +86,8 @@ class IsolationProbeService : Service() {
             IsolationIpc.CHECK -> fields.size == 2 && fixtureName.matches(fields[0]) && port != null && port in 1024..65535
             IsolationIpc.ECHO -> bytes.isNotEmpty() && bytes.all { it in 32..126 }
             IsolationIpc.INFO, IsolationIpc.DELAY, IsolationIpc.STALL, IsolationIpc.CPU,
-            IsolationIpc.FAIL, IsolationIpc.OVERFLOW, IsolationIpc.STOP -> bytes.isEmpty()
+            IsolationIpc.FAIL, IsolationIpc.OVERFLOW, IsolationIpc.STOP, IsolationIpc.BLOCK_CONTROL,
+            IsolationIpc.WALL_TIMER -> bytes.isEmpty()
             else -> false
         }
         if (!valid) {
@@ -97,6 +101,24 @@ class IsolationProbeService : Service() {
         }
         if (busy) {
             send(reply, IsolationIpc.REJECT, id, "worker busy")
+            return true
+        }
+        if (command == IsolationIpc.BLOCK_CONTROL || command == IsolationIpc.WALL_TIMER) {
+            // Exercise a control-path stall, distinct from the worker-thread cancellation test.
+            try {
+                System.loadLibrary("downwind_isolation_probe")
+                if (command == IsolationIpc.WALL_TIMER) {
+                    val errno = armWallLimit()
+                    check(errno == 0) { "POSIX wall timer failed, errno=$errno" }
+                }
+                send(reply, IsolationIpc.ARMED, id, "entering fixed 4 s native sleep on control looper")
+                runNativeWork(false)
+                send(reply, IsolationIpc.RESULT, id, "native wall guard returned")
+            } catch (error: Exception) {
+                send(reply, IsolationIpc.ERROR, id, error.message.orEmpty())
+            } catch (error: LinkageError) {
+                send(reply, IsolationIpc.ERROR, id, error.message.orEmpty())
+            }
             return true
         }
         busy = true
