@@ -136,7 +136,8 @@ jobs:
             ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/afalg-patch.log
             ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/configure.log
             ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/configdata.txt
-            ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/build.log
+            ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/build-libs.log
+            ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/build-modules.log
             ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/elf-check.log
             ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/abi-check.log
             ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/abi/*.missing

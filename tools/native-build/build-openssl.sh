@@ -163,7 +163,9 @@ printf '%q ' "${configure[@]}" > "$evidence/configure-command.sh"
 printf '\n' >> "$evidence/configure-command.sh"
 run_logged "$evidence/configure.log" "${build_env[@]}" "${configure[@]}"
 run_logged "$evidence/configdata.txt" "${build_env[@]}" perl configdata.pm --dump
-run_logged "$evidence/build.log" "${build_env[@]}" make -j "$jobs" build_libs build_modules
+# These targets start separate recursive makes with overlapping prerequisites.
+run_logged "$evidence/build-libs.log" "${build_env[@]}" make -j "$jobs" build_libs
+run_logged "$evidence/build-modules.log" "${build_env[@]}" make -j "$jobs" build_modules
 
 install -m 0755 -- libcrypto_python.so libssl_python.so "$native_libs/"
 install -m 0755 -- providers/legacy.so "$native_libs/ossl-modules/"
