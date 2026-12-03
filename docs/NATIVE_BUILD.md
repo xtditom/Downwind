@@ -129,3 +129,5 @@ After separate APK integration approval, verify through the installed app on the
 - Confirm exactly the intended OpenSSL libraries and module paths are packaged, with no generic aliases or competing copies. Recheck ELF and APK alignment. Initialize CPython, import `ssl`, `_ssl`, `hashlib` and `_hashlib`, and verify the loaded version is 3.5.10.
 - Run known-answer digest tests, parse a fixture certificate, create client and server SSL contexts and verify the required providers. Use an in-memory TLS exchange with a controlled CA and hostname. Require the trusted handshake to succeed and untrusted-certificate and wrong-hostname cases to fail. Keep live HTTPS and its trust-source decision behind separate approval.
 - Repeat the Python, FFmpeg/FFprobe and QuickJS probes. Compare debug ARM64 APK size, installed package size and private data separately against the QuickJS baseline. API 29, a real 16 KB device and release builds remain separate checks.
+
+Run #4 at `fa046f4` produced the verified replacement. The debug integration, physical-device TLS results, packaging checks and storage comparison are recorded in the [OpenSSL probe report](OPENSSL_PROBE.md).

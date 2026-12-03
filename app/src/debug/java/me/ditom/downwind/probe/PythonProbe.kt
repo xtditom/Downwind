@@ -5,6 +5,7 @@ import android.content.res.AssetManager
 import android.os.Process
 import android.util.Log
 import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -17,6 +18,7 @@ internal object PythonProbe {
     private var runNumber = 0
     private var mediaRunNumber = 0
     private var javascriptRunNumber = 0
+    private var tlsRunNumber = 0
     private var initializationAttempted = false
     private var initialized = false
 
@@ -85,6 +87,37 @@ internal object PythonProbe {
             lines += report
             val passed = report.isNotEmpty() && report.all { " PASS |" in it }
             lines += "JavaScript probe ${if (passed) "PASS" else "FAIL"}"
+            lines.forEach { Log.i(TAG, it) }
+            onResult(lines.joinToString("\n"))
+        }
+    }
+
+    fun runTls(context: Context, onResult: (String) -> Unit) {
+        worker.execute {
+            val lines = mutableListOf("TLS run ${++tlsRunNumber} | pid=${Process.myPid()}")
+            var fixtures: File? = null
+            var passed = false
+            try {
+                val home = prepareInterpreter(context, lines)
+                val directory = Files.createTempDirectory(context.cacheDir.toPath(), "tls-probe-").toFile()
+                fixtures = directory
+                copyAssets(context.assets, "tls-probe", directory)
+                File(directory, "native-dir.txt").writeText(context.applicationInfo.nativeLibraryDir)
+                val report = runScript(File(home, "tls_probe.py").absolutePath, directory.absolutePath)
+                lines += report.lines()
+                passed = lines.last() == "Offline TLS PASS"
+            } catch (error: LinkageError) {
+                lines += "TLS setup FAIL | ${error.message}"
+            } catch (error: Exception) {
+                lines += "TLS setup FAIL | ${error.message}"
+            } finally {
+                fixtures?.let { directory ->
+                    val removed = directory.deleteRecursively() && !directory.exists()
+                    lines += "TLS fixture cleanup ${if (removed) "PASS" else "FAIL"}"
+                    passed = passed && removed
+                }
+            }
+            lines += "TLS probe ${if (passed) "PASS" else "FAIL"}"
             lines.forEach { Log.i(TAG, it) }
             onResult(lines.joinToString("\n"))
         }

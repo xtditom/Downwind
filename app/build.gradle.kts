@@ -58,6 +58,10 @@ abstract class PreparePythonProbe @Inject constructor(
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val quickJsArchive: RegularFileProperty
 
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val opensslArchive: RegularFileProperty
+
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val mediaFixtures: DirectoryProperty
@@ -88,6 +92,7 @@ abstract class PreparePythonProbe @Inject constructor(
                 "-Archive", archive.get().asFile,
                 "-MediaArchive", mediaArchive.get().asFile,
                 "-QuickJsArchive", quickJsArchive.get().asFile,
+                "-OpenSslArchive", opensslArchive.get().asFile,
                 "-MediaFixtures", mediaFixtures.get().asFile,
                 "-Toolchain", toolchain.get().asFile,
                 "-JniLibs", jniLibs.get().asFile,
@@ -109,6 +114,9 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
         quickJsArchive.set(rootProject.layout.projectDirectory.file(
             ".native-work/downloads/quickjs-ng-0.18.0-android-arm64-api29.zip",
         ))
+        opensslArchive.set(rootProject.layout.projectDirectory.file(
+            ".native-work/downloads/openssl-3.5.10-android-arm64-api29.zip",
+        ))
         mediaFixtures.set(rootProject.layout.projectDirectory.dir(".native-work/media-fixtures"))
         scripts.set(rootProject.layout.projectDirectory.dir("tools/native-probe"))
         toolchain.set(androidComponents.sdkComponents.sdkDirectory.map {
@@ -121,6 +129,7 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
     variant.packaging.jniLibs.useLegacyPackaging.set(true)
     variant.packaging.jniLibs.keepDebugSymbols.addAll(
         "**/libffmpeg.so", "**/libffprobe.so", "**/libav*.so", "**/libsw*.so", "**/libqjs.so",
+        "**/libcrypto_python.so", "**/libssl_python.so",
     )
     variant.sources.jniLibs?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::jniLibs)
     variant.sources.assets?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::assets)

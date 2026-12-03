@@ -1,11 +1,35 @@
 param(
     [Parameter(Mandatory)][string]$Archive,
     [Parameter(Mandatory)][string]$Destination,
-    [ValidateSet('ffmpeg', 'quickjs')][string]$Engine = 'ffmpeg'
+    [ValidateSet('ffmpeg', 'quickjs', 'openssl')][string]$Engine = 'ffmpeg'
 )
 
 $ErrorActionPreference = 'Stop'
-if ($Engine -eq 'quickjs') {
+$directories = @('./', './evidence/', './evidence/elf/', './licenses/', './lib/', './lib/arm64-v8a/')
+if ($Engine -eq 'openssl') {
+    $zipHash = '4ab71c7f442b54a0b5a73f029a84bf676936464901a602da5653c7d6ecc5b309'
+    $tarHash = '7d06c01bedce0abbd898dc9f4cfa4be258ed063fa36c8dc0db396562862c8479'
+    $tarName = 'openssl-3.5.10-android-arm64-api29.tar.gz'
+    $libraries = @('libcrypto_python.so', 'libssl_python.so', 'ossl-modules/legacy.so',
+        'engines-3/afalg.so', 'engines-3/capi.so', 'engines-3/loader_attic.so', 'engines-3/padlock.so')
+    $licenses = @('licenses/ACKNOWLEDGEMENTS.md', 'licenses/LICENSE.txt', 'licenses/BeeWare-LICENSE')
+    $directories += @('./evidence/abi/', './evidence/patches/', './lib/arm64-v8a/ossl-modules/', './lib/arm64-v8a/engines-3/')
+    $evidenceFiles = @('build-openssl.sh', 'check-elf.sh', 'check-openssl-abi.sh', 'configure-command.sh',
+        'configure.log', 'configdata.txt', 'build-libs.log', 'build-modules.log', 'elf-check.log', 'abi-check.log',
+        'ndk-source.properties', 'provenance.txt', 'native-sizes.txt', 'elf/needed.txt', 'openssl-pubkeys.asc',
+        'openssl-3.5.10.tar.gz.asc', 'openssl-signature.txt', 'soname-patch.log', 'afalg-patch.log',
+        'patches/soname-3.patch', 'patches/openssl-android-afalg.patch', 'abi/available-symbols.txt',
+        'abi/required-symbols.txt', 'abi/unresolved-symbols.txt')
+    foreach ($library in $libraries) {
+        $name = [IO.Path]::GetFileName($library)
+        $evidenceFiles += @("abi/baseline-$name.txt", "abi/baseline-$name.exports",
+            "abi/candidate-$name.txt", "abi/candidate-$name.exports", "abi/$name.missing", "abi/$name.requires")
+    }
+    foreach ($extension in @('_ssl', '_hashlib')) {
+        $name = "$extension.cpython-314-aarch64-linux-android.so"
+        $evidenceFiles += @("abi/$name.txt", "abi/$name.requires")
+    }
+} elseif ($Engine -eq 'quickjs') {
     $zipHash = '1c6000f4bb5b9b70ce5ae9d2da927018a85f1115313ed3dbb8dcb90604ce2735'
     $tarHash = '0334870b83273b75de09619e878306c2d2a36c748dee0db1eb2e8619ea387465'
     $tarName = 'quickjs-ng-0.18.0-android-arm64-api29.tar.gz'
@@ -28,10 +52,9 @@ if ($Engine -eq 'quickjs') {
         'ndk-source.properties', 'provenance.txt', 'elf/needed.txt')
 }
 $nativeFiles = @($libraries | ForEach-Object { "lib/arm64-v8a/$_" })
-$evidenceFiles += @($libraries | ForEach-Object { "elf/$_.txt" })
+$evidenceFiles += @($libraries | ForEach-Object { "elf/$([IO.Path]::GetFileName($_)).txt" })
 $files = @('SHA256SUMS') + $licenses + $nativeFiles +
     @($evidenceFiles | ForEach-Object { "evidence/$_" })
-$directories = @('./', './evidence/', './evidence/elf/', './licenses/', './lib/', './lib/arm64-v8a/')
 
 if ((Get-FileHash -LiteralPath $Archive).Hash -ne $zipHash) { throw 'Media artifact ZIP digest mismatch.' }
 if (Test-Path -LiteralPath $Destination) { throw 'Media verification requires a fresh destination.' }

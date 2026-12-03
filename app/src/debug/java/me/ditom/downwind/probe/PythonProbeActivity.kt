@@ -75,6 +75,16 @@ class PythonProbeActivity : ComponentActivity() {
                         ) {
                             Text("Run JavaScript Probe")
                         }
+                        Button(
+                            enabled = !running,
+                            onClick = {
+                                running = true
+                                report = "Running TLS probe…"
+                                PythonProbe.runTls(applicationContext, showResult)
+                            },
+                        ) {
+                            Text("Run TLS Probe")
+                        }
                         Text(
                             text = report,
                             modifier = Modifier.verticalScroll(rememberScrollState()),
