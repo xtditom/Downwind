@@ -105,6 +105,16 @@ class PythonProbeActivity : ComponentActivity() {
                         ) {
                             Text("Run Engine Probe")
                         }
+                        Button(
+                            enabled = !running,
+                            onClick = {
+                                running = true
+                                report = "Running isolation probe…"
+                                IsolationProbe.run(applicationContext, showResult)
+                            },
+                        ) {
+                            Text("Run Isolation Probe")
+                        }
                         Text(
                             text = report,
                             modifier = Modifier.verticalScroll(rememberScrollState()),

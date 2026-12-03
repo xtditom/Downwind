@@ -101,3 +101,5 @@ $flags = @('--target=aarch64-linux-android29', '-O2', '-Wall', '-Wextra', '-Werr
 if ($LASTEXITCODE -ne 0) { throw 'JNI bridge compilation failed.' }
 & $clang @flags '-fPIE' '-pie' (Join-Path $PSScriptRoot 'probe_child.c') '-o' (Join-Path $arm64 'libdownwind_probe_child.so')
 if ($LASTEXITCODE -ne 0) { throw 'Probe executable compilation failed.' }
+& $clang @flags '-shared' '-fPIC' '-Wl,-z,max-page-size=16384,-z,relro,-z,now,-z,noexecstack' (Join-Path $PSScriptRoot 'isolation_probe.c') '-o' (Join-Path $arm64 'libdownwind_isolation_probe.so')
+if ($LASTEXITCODE -ne 0) { throw 'Isolation probe JNI compilation failed.' }
