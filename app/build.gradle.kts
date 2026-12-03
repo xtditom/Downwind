@@ -62,6 +62,10 @@ abstract class PreparePythonProbe @Inject constructor(
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val opensslArchive: RegularFileProperty
 
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val pythonWheels: ConfigurableFileCollection
+
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val mediaFixtures: DirectoryProperty
@@ -93,6 +97,7 @@ abstract class PreparePythonProbe @Inject constructor(
                 "-MediaArchive", mediaArchive.get().asFile,
                 "-QuickJsArchive", quickJsArchive.get().asFile,
                 "-OpenSslArchive", opensslArchive.get().asFile,
+                "-PythonWheels", pythonWheels.files.first().parentFile,
                 "-MediaFixtures", mediaFixtures.get().asFile,
                 "-Toolchain", toolchain.get().asFile,
                 "-JniLibs", jniLibs.get().asFile,
@@ -117,6 +122,11 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
         opensslArchive.set(rootProject.layout.projectDirectory.file(
             ".native-work/downloads/openssl-3.5.10-android-arm64-api29.zip",
         ))
+        pythonWheels.from(listOf(
+            "yt_dlp-2026.11.23-py3-none-any.whl",
+            "yt_dlp_ejs-0.8.0-py3-none-any.whl",
+            "certifi-2026.11.20-py3-none-any.whl",
+        ).map { rootProject.layout.projectDirectory.file(".native-work/python-wheels/$it") })
         mediaFixtures.set(rootProject.layout.projectDirectory.dir(".native-work/media-fixtures"))
         scripts.set(rootProject.layout.projectDirectory.dir("tools/native-probe"))
         toolchain.set(androidComponents.sdkComponents.sdkDirectory.map {

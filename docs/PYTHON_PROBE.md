@@ -25,6 +25,8 @@ The APK retains the archive's `lib/python3.14/LICENSE.txt` covering CPython and 
 
 ## Build and run
 
+For Phase 1.2B.4 and later, also stage the pinned wheels listed in the [engine probe reproduction guide](ENGINE_PROBE.md#reproduce).
+
 Use the Gradle wrapper from the repository root. Point the current PowerShell process at a full JDK 25 that contains `bin/jlink.exe` before running it. The preflight machine also has a VS Code JRE that matched the daemon's version rule but lacked this tool.
 
 ```powershell

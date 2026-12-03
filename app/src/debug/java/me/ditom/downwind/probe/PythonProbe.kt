@@ -8,6 +8,7 @@ import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
 
 internal object PythonProbe {
     private const val TAG = "DownwindProbe"
@@ -19,6 +20,7 @@ internal object PythonProbe {
     private var mediaRunNumber = 0
     private var javascriptRunNumber = 0
     private var tlsRunNumber = 0
+    private var packageRunNumber = 0
     private var initializationAttempted = false
     private var initialized = false
 
@@ -123,6 +125,32 @@ internal object PythonProbe {
         }
     }
 
+    fun runHttps(context: Context, onResult: (String) -> Unit) =
+        runPackageProbe(context, "https_probe.py", "HTTPS", onResult)
+
+    fun runEngine(context: Context, onResult: (String) -> Unit) =
+        runPackageProbe(context, "engine_probe.py", "Engine", onResult)
+
+    private fun runPackageProbe(context: Context, script: String, label: String, onResult: (String) -> Unit) {
+        worker.execute {
+            val lines = mutableListOf("$label run ${++packageRunNumber} | pid=${Process.myPid()}")
+            val result = try {
+                val home = prepareInterpreter(context, lines)
+                runScript(File(home, script).absolutePath, context.applicationInfo.nativeLibraryDir)
+            } catch (error: LinkageError) {
+                "$label setup FAIL | ${error.message}"
+            } catch (error: Exception) {
+                "$label setup FAIL | ${error.message}"
+            }
+            lines += result.lines()
+            if (lines.last() != "$label probe PASS" && !lines.last().startsWith("$label probe FAIL")) {
+                lines += "$label probe FAIL"
+            }
+            lines.forEach { Log.i(TAG, it) }
+            onResult(lines.joinToString("\n"))
+        }
+    }
+
     private fun prepareInterpreter(context: Context, lines: MutableList<String>): File {
         val home = File(context.noBackupFilesDir, "python-probe-3.14.10")
         System.loadLibrary("downwind_python_probe")
@@ -133,6 +161,7 @@ internal object PythonProbe {
         }
         check(!initializationAttempted) { "Restart the app after a failed Python initialization." }
         copyAssets(context.assets, ASSETS, home)
+        copyPythonPackages(context.assets, File(home, "lib/python3.14"))
         initializationAttempted = true
         initialize(home.absolutePath)?.let { error(it) }
         initialized = true
@@ -148,6 +177,27 @@ internal object PythonProbe {
             check(output.isDirectory || output.mkdirs()) { "Could not create the private Python asset directory." }
             for (child in children) {
                 copyAssets(assets, "$path/$child", File(output, child))
+            }
+        }
+    }
+
+    private fun copyPythonPackages(assets: AssetManager, library: File) {
+        val root = library.canonicalFile.toPath()
+        ZipInputStream(assets.open("python-wheels.zip")).use { archive ->
+            while (true) {
+                val entry = archive.nextEntry ?: break
+                val file = File(library, entry.name).canonicalFile
+                check(file.toPath().startsWith(root) && file != library.canonicalFile) {
+                    "Invalid Python package asset path."
+                }
+                if (entry.isDirectory) {
+                    check(file.isDirectory || file.mkdirs()) { "Could not create a Python package directory." }
+                } else {
+                    val parent = checkNotNull(file.parentFile)
+                    check(parent.isDirectory || parent.mkdirs()) { "Could not create a Python package directory." }
+                    file.outputStream().use { archive.copyTo(it) }
+                }
+                archive.closeEntry()
             }
         }
     }

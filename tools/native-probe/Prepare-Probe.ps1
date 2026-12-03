@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string]$MediaArchive,
     [Parameter(Mandatory)][string]$QuickJsArchive,
     [Parameter(Mandatory)][string]$OpenSslArchive,
+    [Parameter(Mandatory)][string]$PythonWheels,
     [Parameter(Mandatory)][string]$MediaFixtures,
     [Parameter(Mandatory)][string]$Toolchain,
     [Parameter(Mandatory)][string]$JniLibs,
@@ -68,10 +69,23 @@ $pythonAssets = Join-Path $Assets 'python-probe'
 $pythonLib = Join-Path $pythonAssets 'lib'
 New-Item -ItemType Directory -Path $pythonLib -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $prefix 'lib\python3.14') -Destination $pythonLib -Recurse
+$wheelPayload = (New-Item -ItemType Directory -Path (Join-Path $Scratch 'python-wheels')).FullName
+& (Join-Path $PSScriptRoot 'Prepare-PythonWheels.ps1') -WheelDirectory $PythonWheels -PythonLibrary $wheelPayload
+# Android's default asset filters omit underscore-prefixed directories in both layouts.
+$stdlib = Join-Path $pythonLib 'python3.14'
+foreach ($relative in @('zipfile/_path', 'compression/_common')) {
+    $target = Join-Path $wheelPayload $relative
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $stdlib $relative) -Destination $target -Recurse
+}
+[IO.Compression.ZipFile]::CreateFromDirectory($wheelPayload, (Join-Path $Assets 'python-wheels.zip'),
+    [IO.Compression.CompressionLevel]::NoCompression, $false)
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'probe.py') -Destination $pythonAssets
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'media_probe.py') -Destination $pythonAssets
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'javascript_subprocess.py') -Destination $pythonAssets
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tls_probe.py') -Destination $pythonAssets
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'https_probe.py') -Destination $pythonAssets
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'engine_probe.py') -Destination $pythonAssets
 & (Join-Path $PSScriptRoot 'New-TlsFixtures.ps1') -Destination (Join-Path $Assets 'tls-probe')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'javascript-probe') -Destination $Assets -Recurse
 $fixtures = (New-Item -ItemType Directory -Path (Join-Path $pythonAssets 'media-fixtures')).FullName
