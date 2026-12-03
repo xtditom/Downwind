@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+
+die() { printf 'ELF check failed: %s\n' "$*" >&2; exit 1; }
+
+[[ $# -eq 3 ]] || die 'Usage: bash check-elf.sh llvm-readelf native-lib-directory evidence-directory'
+readelf=$1
+lib_dir=$2
+evidence=$3
+mkdir -p -- "$evidence"
+
+for required in libffmpeg.so libffprobe.so libavutil.so libavcodec.so libavformat.so; do
+    [[ -f $lib_dir/$required ]] || die "Missing $required"
+done
+
+graph="$evidence/needed.txt"
+: > "$graph"
+for elf in "$lib_dir"/*.so; do
+    name=${elf##*/}
+    [[ -f $elf && ! -L $elf ]] || die "Expected a regular file for $name"
+    report="$evidence/$name.txt"
+    "$readelf" --wide --file-header --program-headers --dynamic-table --notes "$elf" > "$report"
+    grep -Eq 'Class:[[:space:]]+ELF64([[:space:]]|$)' "$report" || die "$name is not ELF64"
+    grep -Eq 'Machine:[[:space:]]+AArch64([[:space:]]|$)' "$report" || die "$name is not AArch64"
+    grep -Eq 'Type:[[:space:]]+DYN([[:space:]]|$)' "$report" || die "$name is neither PIE nor a shared object"
+    grep -Eq '\(RUNPATH\).*\[\$\{ORIGIN\}\]' "$report" || die "$name lacks the required relative RUNPATH"
+    if grep -Eq '\((RPATH|TEXTREL)\)|\(FLAGS\).*TEXTREL|^[[:space:]]*GNU_STACK[[:space:]].*R[[:space:]]*W[[:space:]]*E' "$report"; then
+        die "$name contains RPATH, text relocations or an executable stack"
+    fi
+
+    loads=0
+    while read -r offset vaddr alignment flags; do
+        for value in "$offset" "$vaddr" "$alignment"; do
+            [[ $value =~ ^0x[0-9a-fA-F]+$ ]] || die "Unrecognized LOAD entry in $name"
+        done
+        (( alignment >= 0x4000 && (vaddr - offset) % 0x4000 == 0 )) || die "$name has a LOAD segment incompatible with 16 KB pages"
+        [[ $flags != *W*E* ]] || die "$name has a writable, executable LOAD segment"
+        loads=$((loads + 1))
+    done < <(awk '$1 == "LOAD" { flags=""; for (i=7;i<NF;i++) flags=flags $i; print $2,$3,$NF,flags }' "$report")
+    (( loads > 0 )) || die "$name has no LOAD segments"
+
+    needed=$(sed -nE 's/.*\(NEEDED\).*\[([^]]+)\].*/\1/p' "$report")
+    [[ -n $needed ]] || die "$name has no recorded shared dependencies"
+    case $name in
+        libffmpeg.so|libffprobe.so)
+            grep -Fq '[Requesting program interpreter: /system/bin/linker64]' "$report" || die "$name has the wrong interpreter"
+            grep -Eq '\(FLAGS_1\).*\bPIE\b' "$report" || die "$name lacks the PIE flag"
+            [[ -x $elf ]] || die "$name is missing its executable file mode"
+            for shared in libavcodec.so libavformat.so libavutil.so; do
+                grep -Fxq "$shared" <<< "$needed" || die "$name does not link to $shared"
+            done
+            ;;
+        *)
+            if grep -Eq 'Requesting program interpreter|\(FLAGS_1\).*\bPIE\b' "$report"; then
+                die "$name is an executable, expected a shared library"
+            fi
+            soname=$(sed -nE 's/.*\(SONAME\).*\[([^]]+)\].*/\1/p' "$report")
+            [[ $soname == "$name" ]] || die "$name has incompatible SONAME: $soname"
+            ;;
+    esac
+
+    printf '%s\n' "$name" >> "$graph"
+    while IFS= read -r library; do
+        case $library in
+            libc.so|libdl.so|libm.so|liblog.so|libz.so) location='Android API 29';;
+            libavcodec.so|libavfilter.so|libavformat.so|libavutil.so|libswresample.so|libswscale.so)
+                [[ -f $lib_dir/$library ]] || die "$name requires missing peer $library"
+                location='artifact'
+                ;;
+            *) die "$name requires unexpected library $library";;
+        esac
+        printf '  %s (%s)\n' "$library" "$location" >> "$graph"
+    done <<< "$needed"
+done
+printf 'ELF checks passed. Dependency graph: %s\n' "$graph"
