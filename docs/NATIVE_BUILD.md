@@ -1,6 +1,6 @@
-# FFmpeg and FFprobe native build
+# Android native engine builds
 
-Phase 1.2B.3A prepares a manual Linux build of FFmpeg and FFprobe for Android. GitHub Actions is the primary builder. An Ubuntu x86-64 VM can run the same script after approval. APK builds and tests on the physical device stay local.
+GitHub Actions is the primary Linux builder for FFmpeg/FFprobe and QuickJS-NG. An Ubuntu x86-64 VM can run the same scripts after approval. APK builds and physical-device tests stay local.
 
 ## Pinned inputs
 
@@ -21,7 +21,7 @@ Phase 1.2B.3A prepares a manual Linux build of FFmpeg and FFprobe for Android. G
 
 ## Run after owner approval
 
-Once the reviewed workflow is on the default branch, open **Actions → Build native engines → Run workflow**, select `main` and dispatch once. The workflow runs one build at a time, with a 60-minute timeout, read-only checkout without persisted credentials, and one artifact retained for three days. It uses no custom secrets or caches. [GitHub manual dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
+Once the reviewed workflow is on the default branch, open **Actions → Build native engines → Run workflow**, select `main`, choose `ffmpeg` or `quickjs`, and dispatch once. `ffmpeg` remains the default. The workflow runs one component at a time with read-only checkout and no persisted credentials. FFmpeg has a 60-minute timeout and QuickJS has 30 minutes. Each successful run uploads only its own artifact. Failed builds upload available allowlisted diagnostics. Both artifact types expire after three days. [GitHub manual dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 
 On an approved Ubuntu 24.04 x86-64 VM, check that Git, Bash, curl, GnuPG, GCC for host tools, GNU Make, unzip, xz, gzip, tar and standard GNU utilities are available. Allow outbound HTTPS to the upstream download hosts. Start with 8 GiB of free disk for a run and its retained working files. The script requires 6 GiB free before downloads, fetches about 700 MiB of pinned archives and caps build parallelism at four jobs. Reduce `DOWNWIND_BUILD_JOBS` to `2` or `1` if memory is limited. Use a work path without whitespace or shell metacharacters. From the checkout root run the same script used by the workflow.
 
@@ -52,3 +52,30 @@ tar -xzf ffmpeg-8.1.4-android-arm64-api29.tar.gz -C ffmpeg-review
 For a missing tool or low disk, check the runner preflight. A hash or signature mismatch stops the build. Investigate the input against the pinned upstream release before changing a pin. Configure/build failures print the log tail. On a VM, retain the run directory for the full logs. For an ELF failure, inspect the named file's report and dependency graph before approving packaging.
 
 The intended configuration is LGPL-2.1-or-later. Confirm `-buildconf` and `-L` on the target and review the actual linked code and license obligations before distribution. Preserve applicable notices, matching source and build materials, and address replacement or relinking requirements for the chosen distribution. Android runtime validation remains separate. Verify loading from the installed app, both merge paths, audio extraction, JSON results and playback on the approved ARM64 device. API 29 and a verified 16 KB Android environment remain compatibility gates. [FFmpeg licensing checklist](https://ffmpeg.org/legal.html) · [Android 16 KB verification](https://developer.android.com/guide/practices/page-sizes)
+
+## QuickJS-NG source and build
+
+Use **QuickJS-NG `v0.18.0`**, full commit `d7215b0ad3fc2c562e8317fd9bca058fd4863804`. The official HTTPS release and GitHub tag metadata agree. The tag is lightweight, and GitHub reports the commit as unsigned. The full source archive from the commit-specific URL is 910,727 bytes with measured SHA-256 `a49defe70cbcae9226d9fac025af116e87ebae2440dcff1ca3c80b79e1cdef0b`. No publisher signature, published digest or attestation was verified for that archive. The separately listed amalgamation ZIP has its own digest. The build checks the full source archive hash and the shared r28c NDK pins above before extraction. [Official release](https://github.com/quickjs-ng/quickjs/releases/tag/v0.18.0) · [Tag metadata](https://api.github.com/repos/quickjs-ng/quickjs/git/ref/tags/v0.18.0) · [Pinned source archive](https://codeload.github.com/quickjs-ng/quickjs/tar.gz/d7215b0ad3fc2c562e8317fd9bca058fd4863804)
+
+The build uses the NDK's CMake toolchain for `arm64-v8a` at API 29, with the runner's CMake and Ninja and a four-job cap. It builds only the upstream `qjs_exe` target in `MinSizeRel`, linking the QuickJS engine and CLI standard library into one executable. The JavaScript parser, REPL, native CLI helpers and standard modules remain available. The package contains an Android PIE named `libqjs.so`, with no intended bundled library dependencies. The ELF checker enforces 16 KB LOAD alignment, `/system/bin/linker64`, an executable file mode, RELRO, immediate binding, a non-executable stack, no RPATH/RUNPATH, and only Android `libc`, `libm` or `libdl` dependencies. [Pinned CMake configuration](https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/CMakeLists.txt) · [Android CMake guide](https://developer.android.com/ndk/guides/cmake)
+
+On an approved Ubuntu 24.04 x86-64 VM with CMake and Ninja already available, run from the checkout root. The working directory defaults to `.native-work/quickjs-android/`. The same 6 GiB free-space preflight applies. The source and NDK downloads total about 690 MiB.
+
+```bash
+bash tools/native-build/build-quickjs.sh
+```
+
+The expected artifact is `quickjs-ng-0.18.0-android-arm64-api29.tar.gz`. Inspect its run and verify its manifest using the same process as the FFmpeg artifact, with the QuickJS filename. It should contain `lib/arm64-v8a/libqjs.so`, `SHA256SUMS`, `evidence/` with the exact compiler and CMake records, logs and ELF results, and `licenses/` with the upstream MIT, compiled-source and Unicode data notices. Binary and artifact sizes remain unmeasured. [Upstream MIT license](https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/LICENSE) · [Unicode data notice](https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/libunicode-table.h)
+
+### Compatibility and next verification
+
+yt-dlp `2026.11.23` pins EJS `0.8.0`. It detects the runtime from `--help` using the `QuickJS-ng version` banner, and this pin exceeds the recommended QuickJS-NG minimum of `0.12.0`. The provider invokes the absolute executable path with `--script` and a temporary UTF-8 `.js` file, then reads JSON from stdout. It treats any stderr or nonzero exit as failure. The CLI provides `console.log` and standard JavaScript globals in classic-script mode without adding `--std`. The normal CLI also retains its built-in modules. Compatibility here is based on source inspection. [Runtime detector](https://github.com/yt-dlp/yt-dlp/blob/2026.11.23/yt_dlp/utils/_jsruntime.py) · [Provider invocation](https://github.com/yt-dlp/yt-dlp/blob/2026.11.23/yt_dlp/extractor/youtube/jsc/_builtin/quickjs.py) · [EJS script generation](https://github.com/yt-dlp/yt-dlp/blob/2026.11.23/yt_dlp/extractor/youtube/jsc/_builtin/ejs.py) · [EJS pin](https://github.com/yt-dlp/yt-dlp/blob/2026.11.23/pyproject.toml)
+
+The maintainer advisories checked on 2026-12-03 list fixes in older releases. The RegExp advisory has an open-ended affected range and names `0.16.0` as patched. The related RegExp change in PR #1615 is an ancestor of the selected commit. A separate public audit and later reports cover development snapshots that identify as `0.18.0`. Treat applicability to the exact pin as an open security question before using externally sourced scripts. The pin remains unchanged for the planned trusted offline probe. [Maintainer advisories](https://github.com/quickjs-ng/quickjs/security/advisories) · [RegExp advisory](https://github.com/quickjs-ng/quickjs/security/advisories/GHSA-rxpx-wj25-jhqq) · [Related fix](https://github.com/quickjs-ng/quickjs/pull/1615) · [Open upstream audit](https://github.com/quickjs-ng/quickjs/issues/1902)
+
+After build and integration approval, run these checks through the installed app on the physical ARM64 device.
+
+- Launch the installer-managed executable directly and through embedded Python. Check that `--help` reports `QuickJS-ng version 0.18.0` and that `--version` reports `0.18.0`. Record stdout, stderr and exit status separately on both paths.
+- Pass a private UTF-8 fixture by absolute path with the exact `libqjs.so --script <file>` invocation. Require the expected JSON on stdout, empty stderr and exit `0`. Check ordinary language features and the CLI console helper. Check standard-module access separately so the main fixture uses the same flags as yt-dlp.
+- Verify an invalid script returns nonzero with stderr. Use a bounded timeout on a separate trusted fixture, terminate and reap the child, remove temporary files, then run a valid fixture again. Repeat execution in the same app process.
+- Rerun the Python, FFmpeg and FFprobe probes. Compare the ARM64 debug APK size, installed package footprint and private app data against [Phase 1.2B.3B](FFMPEG_PROBE.md#build-and-device-checkpoint). API 29 and actual 16 KB runtime compatibility still require their own device checks.

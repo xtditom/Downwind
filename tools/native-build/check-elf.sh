@@ -4,13 +4,19 @@ export LC_ALL=C
 
 die() { printf 'ELF check failed: %s\n' "$*" >&2; exit 1; }
 
-[[ $# -eq 3 ]] || die 'Usage: bash check-elf.sh llvm-readelf native-lib-directory evidence-directory'
+[[ $# -eq 3 || $# -eq 4 ]] || die 'Usage: bash check-elf.sh llvm-readelf native-lib-directory evidence-directory [ffmpeg|quickjs]'
 readelf=$1
 lib_dir=$2
 evidence=$3
+component=${4:-ffmpeg}
 mkdir -p -- "$evidence"
 
-for required in libffmpeg.so libffprobe.so libavutil.so libavcodec.so libavformat.so; do
+case $component in
+    ffmpeg) required_files=(libffmpeg.so libffprobe.so libavutil.so libavcodec.so libavformat.so);;
+    quickjs) required_files=(libqjs.so);;
+    *) die "Unknown component: $component";;
+esac
+for required in "${required_files[@]}"; do
     [[ -f $lib_dir/$required ]] || die "Missing $required"
 done
 
@@ -19,12 +25,17 @@ graph="$evidence/needed.txt"
 for elf in "$lib_dir"/*.so; do
     name=${elf##*/}
     [[ -f $elf && ! -L $elf ]] || die "Expected a regular file for $name"
+    [[ $component == ffmpeg || $name == libqjs.so ]] || die "Unexpected QuickJS native file: $name"
     report="$evidence/$name.txt"
     "$readelf" --wide --file-header --program-headers --dynamic-table --notes "$elf" > "$report"
     grep -Eq 'Class:[[:space:]]+ELF64([[:space:]]|$)' "$report" || die "$name is not ELF64"
     grep -Eq 'Machine:[[:space:]]+AArch64([[:space:]]|$)' "$report" || die "$name is not AArch64"
     grep -Eq 'Type:[[:space:]]+DYN([[:space:]]|$)' "$report" || die "$name is neither PIE nor a shared object"
-    grep -Eq '\(RUNPATH\).*\[\$\{ORIGIN\}\]' "$report" || die "$name lacks the required relative RUNPATH"
+    if [[ $component == ffmpeg ]]; then
+        grep -Eq '\(RUNPATH\).*\[\$\{ORIGIN\}\]' "$report" || die "$name lacks the required relative RUNPATH"
+    elif grep -Eq '\(RUNPATH\)' "$report"; then
+        die "$name contains an unexpected RUNPATH"
+    fi
     if grep -Eq '\((RPATH|TEXTREL)\)|\(FLAGS\).*TEXTREL|^[[:space:]]*GNU_STACK[[:space:]].*R[[:space:]]*W[[:space:]]*E' "$report"; then
         die "$name contains RPATH, text relocations or an executable stack"
     fi
@@ -42,14 +53,22 @@ for elf in "$lib_dir"/*.so; do
 
     needed=$(sed -nE 's/.*\(NEEDED\).*\[([^]]+)\].*/\1/p' "$report")
     [[ -n $needed ]] || die "$name has no recorded shared dependencies"
-    case $name in
-        libffmpeg.so|libffprobe.so)
+    case "$component:$name" in
+        ffmpeg:libffmpeg.so|ffmpeg:libffprobe.so|quickjs:libqjs.so)
             grep -Fq '[Requesting program interpreter: /system/bin/linker64]' "$report" || die "$name has the wrong interpreter"
             grep -Eq '\(FLAGS_1\).*\bPIE\b' "$report" || die "$name lacks the PIE flag"
             [[ -x $elf ]] || die "$name is missing its executable file mode"
-            for shared in libavcodec.so libavformat.so libavutil.so; do
-                grep -Fxq "$shared" <<< "$needed" || die "$name does not link to $shared"
-            done
+            if [[ $component == ffmpeg ]]; then
+                for shared in libavcodec.so libavformat.so libavutil.so; do
+                    grep -Fxq "$shared" <<< "$needed" || die "$name does not link to $shared"
+                done
+            else
+                grep -Eq '^[[:space:]]*GNU_STACK[[:space:]].*[[:space:]]R[[:space:]]*W[[:space:]]+0x[0-9a-fA-F]+[[:space:]]*$' "$report" \
+                    || die "$name lacks a non-executable GNU_STACK"
+                grep -Eq '^[[:space:]]*GNU_RELRO[[:space:]]' "$report" || die "$name lacks GNU_RELRO"
+                grep -Eq '\(FLAGS(_1)?\).*\b(BIND_NOW|NOW)\b|\(BIND_NOW\)' "$report" || die "$name lacks immediate binding"
+                grep -Fxq 'libc.so' <<< "$needed" || die "$name does not link to Android libc"
+            fi
             ;;
         *)
             if grep -Eq 'Requesting program interpreter|\(FLAGS_1\).*\bPIE\b' "$report"; then
@@ -62,6 +81,12 @@ for elf in "$lib_dir"/*.so; do
 
     printf '%s\n' "$name" >> "$graph"
     while IFS= read -r library; do
+        if [[ $component == quickjs ]]; then
+            case $library in
+                libc.so|libdl.so|libm.so) ;;
+                *) die "$name requires unexpected library $library";;
+            esac
+        fi
         case $library in
             libc.so|libdl.so|libm.so|liblog.so|libz.so) location='Android API 29';;
             libavcodec.so|libavfilter.so|libavformat.so|libavutil.so|libswresample.so|libswscale.so)
