@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import me.ditom.downwind.probe.EvaluatorProtocol.Mode
 import me.ditom.downwind.probe.EvaluatorProtocol.Status
 
@@ -60,13 +61,14 @@ internal class IsolatedEvaluator(
         declaredLength: Int = source.size,
         budget: Long = 7000,
         cancellation: CancellationSignal? = null,
+        operationDeadline: Long = Long.MAX_VALUE,
         armed: (() -> Unit)? = null,
     ): Outcome {
         if (!inFlight.compareAndSet(false, true)) return Outcome(Status.BUSY)
         try {
             if (unsafeToRebind.get()) return Outcome(Status.TEARDOWN_ERROR)
             if (source.isEmpty() || source.size > EvaluatorProtocol.SOURCE_LIMIT) return Outcome(Status.BAD_INPUT)
-            return transact(source, mode, fixture, declaredLength, budget, cancellation, armed)
+            return transact(source, mode, fixture, declaredLength, budget, cancellation, operationDeadline, armed)
         } finally {
             inFlight.set(false)
         }
@@ -74,7 +76,7 @@ internal class IsolatedEvaluator(
 
     private fun transact(
         source: ByteArray, mode: Mode, fixture: String, declaredLength: Int, budget: Long,
-        cancellation: CancellationSignal?, armed: (() -> Unit)?,
+        cancellation: CancellationSignal?, operationDeadline: Long, armed: (() -> Unit)?,
     ): Outcome {
         val id = ids.incrementAndGet()
         val boundAt = SystemClock.elapsedRealtime()
@@ -82,7 +84,11 @@ internal class IsolatedEvaluator(
         val events = ArrayBlockingQueue<Event>(4)
         val accepting = AtomicBoolean(true)
         val death = CountDownLatch(1)
-        val recipient = IBinder.DeathRecipient { death.countDown() }
+        val diedAt = AtomicLong(-1)
+        val recipient = IBinder.DeathRecipient {
+            diedAt.set(SystemClock.elapsedRealtime())
+            death.countDown()
+        }
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, service: IBinder) { binder.complete(service) }
             override fun onServiceDisconnected(name: ComponentName) = Unit
@@ -110,6 +116,14 @@ internal class IsolatedEvaluator(
         var peak = -1
         var evalMillis = -1L
         var startup = -1L
+        var boundMillis = -1L
+        var jni = -1L
+        var inputMillis = -1L
+        var outputMillis = -1L
+        var validation = -1L
+        var resultAt = -1L
+        var resultLength = 0
+        var deadline = operationDeadline
         var armedAt = -1L
         var boundary = false
         var kernelDeath = false
@@ -125,9 +139,10 @@ internal class IsolatedEvaluator(
             val instance = "eval_" + UUID.randomUUID().toString().replace("-", "")
             bound = context.bindIsolatedService(intent, Context.BIND_AUTO_CREATE, instance, context.mainExecutor, connection)
             check(bound) { "Named evaluator bind rejected" }
-            peer = binder.get(5000, MILLISECONDS)
+            peer = binder.get(minOf(5000, maxOf(1, operationDeadline - SystemClock.elapsedRealtime())), MILLISECONDS)
+            boundMillis = SystemClock.elapsedRealtime() - boundAt
             peer.linkToDeath(recipient, 0)
-            val deadline = SystemClock.elapsedRealtime() + budget
+            deadline = minOf(operationDeadline, SystemClock.elapsedRealtime() + budget)
             Messenger(peer).send(Message.obtain(null, EvaluatorProtocol.JOB, id, EvaluatorProtocol.VERSION).apply {
                 replyTo = replies
                 data = Bundle().apply {
@@ -189,21 +204,18 @@ internal class IsolatedEvaluator(
                         boundary = event.data.getBoolean("boundary")
                         armedAt = SystemClock.elapsedRealtime()
                         startup = armedAt - boundAt
+                        jni = event.data.getLong("jni", -1)
                         armed?.invoke()
                     }
                     EvaluatorProtocol.RESULT -> {
                         status = Status.entries[event.data.getInt("status", -1)]
+                        resultAt = SystemClock.elapsedRealtime()
+                        inputMillis = event.data.getLong("read", -1)
+                        outputMillis = event.data.getLong("write", -1)
                         if (status == Status.OK) {
                             check(workerPid > 0)
-                            val length = event.data.getInt("length", -1)
-                            check(length in 1..EvaluatorProtocol.RESULT_LIMIT)
-                            writer.get(maxOf(1, deadline - SystemClock.elapsedRealtime()), MILLISECONDS)
-                            val drained = reader.get(maxOf(1, deadline - SystemClock.elapsedRealtime()), MILLISECONDS)
-                            check(drained.size == length)
-                            status = if (validJson(drained)) Status.OK else Status.BAD_JSON
-                            if (SystemClock.elapsedRealtime() >= deadline) status = Status.TIMEOUT
-                            if (cancellation?.isCanceled == true) status = Status.CANCELLED
-                            if (status == Status.OK) resultBytes = drained
+                            resultLength = event.data.getInt("length", -1)
+                            check(resultLength in 1..EvaluatorProtocol.RESULT_LIMIT)
                         }
                         evalMillis = event.data.getLong("eval", -1)
                         endPss = event.data.getInt("pss", -1)
@@ -216,7 +228,7 @@ internal class IsolatedEvaluator(
         } catch (_: TimeoutException) {
             status = Status.TIMEOUT
         } catch (error: Exception) {
-            report("Evaluator transport error | ${error.javaClass.simpleName}: ${error.message}")
+            report("Evaluator transport error | ${error.javaClass.simpleName}")
             status = Status.PROTOCOL_ERROR
         }
 
@@ -229,7 +241,27 @@ internal class IsolatedEvaluator(
         } catch (_: IllegalArgumentException) {
             false
         }
+        val releasedAt = SystemClock.elapsedRealtime()
         val confirmedDead = if (peer == null) !bound else death.await(2000, MILLISECONDS) && !peer.isBinderAlive
+        // The service can retain a duplicate write end in Binder parcel state until it exits.
+        // Finish the bounded drain after confirmed death, then validate the full result.
+        if (status == Status.OK && confirmedDead) {
+            try {
+                writer?.get(maxOf(1, deadline - SystemClock.elapsedRealtime()), MILLISECONDS)
+                val bytes = checkNotNull(reader).get(maxOf(1, deadline - SystemClock.elapsedRealtime()), MILLISECONDS)
+                check(bytes.size == resultLength)
+                val validateAt = SystemClock.elapsedRealtime()
+                status = if (validJson(bytes)) Status.OK else Status.BAD_JSON
+                validation = SystemClock.elapsedRealtime() - validateAt
+                if (SystemClock.elapsedRealtime() >= deadline) status = Status.TIMEOUT
+                if (cancellation?.isCanceled == true) status = Status.CANCELLED
+                if (status == Status.OK) resultBytes = bytes
+            } catch (_: TimeoutException) {
+                status = Status.TIMEOUT
+            } catch (_: Exception) {
+                status = Status.PROTOCOL_ERROR
+            }
+        }
         descriptors.forEach { it.closeQuietly() }
         if (reader == null) ioStopped.countDown()
         if (writer == null) ioStopped.countDown()
@@ -239,6 +271,14 @@ internal class IsolatedEvaluator(
             unsafeToRebind.set(true)
             status = Status.TEARDOWN_ERROR
         }
+        val completedAt = SystemClock.elapsedRealtime()
+        report("Evaluator timing $id | $mode $status pid=$workerPid startMono=$boundAt " +
+            "bound=${boundMillis}ms ready=${startup}ms jni=${jni}ms read=${inputMillis}ms " +
+            "eval=${evalMillis}ms write=${outputMillis}ms validate=${validation}ms " +
+            "reply=${if (resultAt < 0) -1 else resultAt - boundAt}ms " +
+            "release=${releasedAt - teardownAt}ms deathMono=${diedAt.get()} " +
+            "deathWait=${if (diedAt.get() < 0) -1 else maxOf(0, diedAt.get() - releasedAt)}ms " +
+            "total=${completedAt - boundAt}ms")
         report("Evaluator job $id | $mode $status uid=$workerUid pid=$workerPid bind=${startup}ms eval=${evalMillis}ms " +
             "source=${source.size}B result=${resultBytes.size}B mainPss=${Debug.getPss()}KiB " +
             "workerPss=$startPss/$endPss KiB peakRss=$peak KiB boundary=$boundary " +

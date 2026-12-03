@@ -3,6 +3,8 @@ package me.ditom.downwind.probe
 import android.content.Context
 import android.content.res.AssetManager
 import android.os.Process
+import android.os.CancellationSignal
+import android.os.SystemClock
 import android.util.Log
 import java.io.File
 import java.nio.file.Files
@@ -29,6 +31,47 @@ internal object PythonProbe {
 
     private fun interface EvaluationTransport {
         fun evaluate(source: ByteArray): ByteArray
+    }
+
+    fun runMetadataPreflight(
+        context: Context,
+        url: String?,
+        cancellation: CancellationSignal,
+        onResult: (String) -> Unit,
+    ) {
+        worker.execute {
+            val deadline = SystemClock.elapsedRealtime() + 30_000
+            val lines = mutableListOf<String>()
+            val result = try {
+                val home = prepareInterpreter(context, lines)
+                val script = File(home, "metadata_preflight.py")
+                context.assets.open("metadata_preflight.py").use { input ->
+                    script.outputStream().use { input.copyTo(it) }
+                }
+                IsolatedEvaluator(context, lines::add).use { evaluator ->
+                    val transport = EvaluationTransport { source ->
+                        when {
+                            cancellation.isCanceled -> byteArrayOf(EvaluatorProtocol.Status.CANCELLED.ordinal.toByte())
+                            SystemClock.elapsedRealtime() >= deadline -> byteArrayOf(EvaluatorProtocol.Status.TIMEOUT.ordinal.toByte())
+                            source.isEmpty() -> byteArrayOf(0)
+                            else -> {
+                                val outcome = evaluator.evaluate(source, cancellation = cancellation, operationDeadline = deadline)
+                                byteArrayOf(outcome.status.ordinal.toByte()) + outcome.bytes
+                            }
+                        }
+                    }
+                    runScript(script.absolutePath, if (url == null) "offline" else "url:$url", transport)
+                }
+            } catch (_: Exception) {
+                "Metadata preflight FAIL | internal_error"
+            } catch (_: LinkageError) {
+                "Metadata preflight FAIL | runtime_unavailable"
+            }
+            lines.forEach { Log.i(TAG, it) }
+            if (url == null) result.lines().forEach { Log.i(TAG, it) }
+            else Log.i(TAG, "Metadata gate check completed")
+            onResult(result)
+        }
     }
 
     fun runIsolatedEngine(context: Context, onResult: (String) -> Unit) {

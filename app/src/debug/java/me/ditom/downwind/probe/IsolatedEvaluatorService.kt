@@ -105,23 +105,29 @@ class IsolatedEvaluatorService : Service() {
         var status = EvaluatorProtocol.Status.LOAD_ERROR
         var size = 0
         var elapsed = 0L
+        var readMillis = -1L
+        var writeMillis = -1L
         try {
             ParcelFileDescriptor.AutoCloseInputStream(source).use { input ->
                 ParcelFileDescriptor.AutoCloseOutputStream(result).use outputScope@ { output ->
                     check(Process.myUid() != applicationInfo.uid &&
                         checkSelfPermission(Manifest.permission.INTERNET) != PackageManager.PERMISSION_GRANTED)
+                    val jniAt = SystemClock.elapsedRealtime()
                     System.loadLibrary("downwind_evaluator_jni")
                     val version = nativeVersion()
+                    val jniMillis = SystemClock.elapsedRealtime() - jniAt
                     check(version == EvaluatorProtocol.RUNTIME_VERSION)
                     check(armLimits(if (mode == EvaluatorProtocol.Mode.HARD_WALL) 700 else 6500,
                         if (mode == EvaluatorProtocol.Mode.HARD_CPU) 1 else 3))
                     send(reply, EvaluatorProtocol.ARMED, id, Bundle().apply {
                         putInt("pid", Process.myPid())
                         putString("version", version)
+                        putLong("jni", jniMillis)
                         putInt("pss", Debug.getPss().toInt())
                         if (fixture.isNotEmpty()) putBoolean("boundary", checkBoundary(fixture))
                     })
                     status = EvaluatorProtocol.Status.BAD_INPUT
+                    val readAt = SystemClock.elapsedRealtime()
                     val bytes = ByteArray(length)
                     var offset = 0
                     while (offset < length) {
@@ -131,6 +137,7 @@ class IsolatedEvaluatorService : Service() {
                     }
                     if (input.read() != -1 || bytes.contains(0)) return@outputScope
                     EvaluatorProtocol.utf8(bytes)
+                    readMillis = SystemClock.elapsedRealtime() - readAt
                     if (SystemClock.elapsedRealtime() >= deadline) {
                         status = EvaluatorProtocol.Status.TIMEOUT
                         return@outputScope
@@ -146,7 +153,9 @@ class IsolatedEvaluatorService : Service() {
                     status = EvaluatorProtocol.Status.entries[frame[0].toInt()]
                     if (status == EvaluatorProtocol.Status.OK) {
                         size = frame.size - 1
+                        val writeAt = SystemClock.elapsedRealtime()
                         output.write(frame, 1, size)
+                        writeMillis = SystemClock.elapsedRealtime() - writeAt
                     }
                 }
             }
@@ -164,6 +173,8 @@ class IsolatedEvaluatorService : Service() {
             putInt("status", status.ordinal)
             putInt("length", if (status == EvaluatorProtocol.Status.OK) size else 0)
             putLong("eval", elapsed)
+            putLong("read", readMillis)
+            putLong("write", writeMillis)
             putInt("pss", Debug.getPss().toInt())
             putInt("peak", peakRss())
         })
