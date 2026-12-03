@@ -1,5 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$Archive,
+    [Parameter(Mandatory)][string]$MediaArchive,
+    [Parameter(Mandatory)][string]$MediaFixtures,
     [Parameter(Mandatory)][string]$Toolchain,
     [Parameter(Mandatory)][string]$JniLibs,
     [Parameter(Mandatory)][string]$Assets,
@@ -34,6 +36,8 @@ foreach ($outputPath in @($JniLibs, $Assets, $Scratch)) {
 }
 
 $clang = Join-Path $Toolchain 'bin\clang.exe'
+$verifiedMedia = Join-Path $Scratch 'media'
+& (Join-Path $PSScriptRoot 'Verify-MediaArtifact.ps1') -Archive $MediaArchive -Destination $verifiedMedia
 $upstreamLibraries = @('libpython3.14.so', 'libcrypto_python.so', 'libssl_python.so', 'libsqlite3_python.so')
 $archivePaths = @('./prefix/include/python3.14', './prefix/lib/python3.14')
 $archivePaths += $upstreamLibraries | ForEach-Object { "./prefix/lib/$_" }
@@ -46,12 +50,21 @@ New-Item -ItemType Directory -Path $arm64 | Out-Null
 foreach ($library in $upstreamLibraries) {
     Copy-Item -LiteralPath (Join-Path $prefix "lib\$library") -Destination $arm64
 }
+Get-ChildItem -LiteralPath (Join-Path $verifiedMedia 'lib/arm64-v8a') -File | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination $arm64
+}
 
 $pythonAssets = Join-Path $Assets 'python-probe'
 $pythonLib = Join-Path $pythonAssets 'lib'
 New-Item -ItemType Directory -Path $pythonLib -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $prefix 'lib\python3.14') -Destination $pythonLib -Recurse
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'probe.py') -Destination $pythonAssets
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'media_probe.py') -Destination $pythonAssets
+$fixtures = (New-Item -ItemType Directory -Path (Join-Path $pythonAssets 'media-fixtures')).FullName
+foreach ($fixture in @('h264.mp4', 'aac.m4a', 'vp9.webm', 'opus.webm')) {
+    Copy-Item -LiteralPath (Join-Path $MediaFixtures $fixture) -Destination $fixtures
+}
+Copy-Item -LiteralPath (Join-Path $verifiedMedia 'licenses') -Destination (Join-Path $Assets 'ffmpeg-licenses') -Recurse
 
 $flags = @('--target=aarch64-linux-android29', '-O2', '-Wall', '-Wextra', '-Werror')
 & $clang @flags '-shared' '-fPIC' '-I' (Join-Path $prefix 'include\python3.14') (Join-Path $PSScriptRoot 'python_bridge.c') (Join-Path $arm64 'libpython3.14.so') '-o' (Join-Path $arm64 'libdownwind_python_probe.so')

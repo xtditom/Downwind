@@ -31,6 +31,14 @@ class PythonProbeActivity : ComponentActivity() {
             DownwindTheme {
                 var running by remember { mutableStateOf(false) }
                 var report by remember { mutableStateOf("Ready. Python is idle.") }
+                val showResult: (String) -> Unit = { result ->
+                    runOnUiThread {
+                        if (!isDestroyed) {
+                            report = result
+                            running = false
+                        }
+                    }
+                }
                 Scaffold { insets ->
                     Column(
                         modifier = Modifier.fillMaxSize().padding(insets).padding(20.dp),
@@ -41,18 +49,21 @@ class PythonProbeActivity : ComponentActivity() {
                             enabled = !running,
                             onClick = {
                                 running = true
-                                report = "Running offline probe…"
-                                PythonProbe.run(applicationContext) { result ->
-                                    runOnUiThread {
-                                        if (!isDestroyed) {
-                                            report = result
-                                            running = false
-                                        }
-                                    }
-                                }
+                                report = "Running Python probe…"
+                                PythonProbe.run(applicationContext, showResult)
                             },
                         ) {
                             Text("Run Probe")
+                        }
+                        Button(
+                            enabled = !running,
+                            onClick = {
+                                running = true
+                                report = "Running media probe…"
+                                PythonProbe.runMedia(applicationContext, showResult)
+                            },
+                        ) {
+                            Text("Run Media Probe")
                         }
                         Text(
                             text = report,

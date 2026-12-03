@@ -50,6 +50,14 @@ abstract class PreparePythonProbe @Inject constructor(
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val archive: RegularFileProperty
 
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val mediaArchive: RegularFileProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val mediaFixtures: DirectoryProperty
+
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val scripts: DirectoryProperty
@@ -74,6 +82,8 @@ abstract class PreparePythonProbe @Inject constructor(
                 "pwsh.exe", "-NoProfile", "-NonInteractive", "-File",
                 scripts.file("Prepare-Probe.ps1").get().asFile,
                 "-Archive", archive.get().asFile,
+                "-MediaArchive", mediaArchive.get().asFile,
+                "-MediaFixtures", mediaFixtures.get().asFile,
                 "-Toolchain", toolchain.get().asFile,
                 "-JniLibs", jniLibs.get().asFile,
                 "-Assets", assets.get().asFile,
@@ -88,6 +98,10 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
         archive.set(rootProject.layout.projectDirectory.file(
             ".native-work/inputs/python-3.14.10-aarch64-linux-android.tar.gz",
         ))
+        mediaArchive.set(rootProject.layout.projectDirectory.file(
+            ".native-work/downloads/ffmpeg-8.1.4-android-arm64-api29.zip",
+        ))
+        mediaFixtures.set(rootProject.layout.projectDirectory.dir(".native-work/media-fixtures"))
         scripts.set(rootProject.layout.projectDirectory.dir("tools/native-probe"))
         toolchain.set(androidComponents.sdkComponents.sdkDirectory.map {
             it.dir("ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64")
@@ -97,6 +111,9 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
         scratch.set(layout.buildDirectory.dir("tmp/pythonProbe"))
     }
     variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    variant.packaging.jniLibs.keepDebugSymbols.addAll(
+        "**/libffmpeg.so", "**/libffprobe.so", "**/libav*.so", "**/libsw*.so",
+    )
     variant.sources.jniLibs?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::jniLibs)
     variant.sources.assets?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::assets)
 }

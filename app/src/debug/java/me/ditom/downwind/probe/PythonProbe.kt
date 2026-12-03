@@ -15,6 +15,7 @@ internal object PythonProbe {
         Thread(task, "downwind-python-probe")
     }
     private var runNumber = 0
+    private var mediaRunNumber = 0
     private var initializationAttempted = false
     private var initialized = false
 
@@ -24,21 +25,9 @@ internal object PythonProbe {
     fun run(context: Context, onResult: (String) -> Unit) {
         worker.execute {
             val lines = mutableListOf("Run ${++runNumber} | pid=${Process.myPid()}")
-            val home = File(context.noBackupFilesDir, "python-probe-3.14.10")
             val executable = File(context.applicationInfo.nativeLibraryDir, "libdownwind_probe_child.so")
             val report = try {
-                System.loadLibrary("downwind_python_probe")
-                lines += "Native library load PASS"
-                if (!initialized) {
-                    check(!initializationAttempted) { "Restart the app after a failed Python initialization." }
-                    copyAssets(context.assets, ASSETS, home)
-                    initializationAttempted = true
-                    initialize(home.absolutePath)?.let { error(it) }
-                    initialized = true
-                    lines += "Python initialization PASS | first use on ${Thread.currentThread().name}"
-                } else {
-                    lines += "Python initialization PASS | interpreter reused"
-                }
+                val home = prepareInterpreter(context, lines)
                 runScript(File(home, "probe.py").absolutePath, executable.absolutePath)
             } catch (error: LinkageError) {
                 "Native library load FAIL | ${error.message}"
@@ -54,6 +43,45 @@ internal object PythonProbe {
             lines.forEach { Log.i(TAG, it) }
             onResult(lines.joinToString("\n"))
         }
+    }
+
+    fun runMedia(context: Context, onResult: (String) -> Unit) {
+        worker.execute {
+            val lines = mutableListOf("Media run ${++mediaRunNumber} | pid=${Process.myPid()}")
+            val nativeDirectory = File(context.applicationInfo.nativeLibraryDir)
+            val direct = MediaProbe.runDirect(nativeDirectory, context.cacheDir)
+            lines += direct
+            val report = try {
+                val home = prepareInterpreter(context, lines)
+                runScript(File(home, "media_probe.py").absolutePath, nativeDirectory.absolutePath)
+            } catch (error: LinkageError) {
+                "Python media setup FAIL | ${error.message}"
+            } catch (error: Exception) {
+                "Python media setup FAIL | ${error.message}"
+            }
+            lines += report.lines()
+            val passed = report.endsWith("Python media PASS") && direct.all { " PASS |" in it }
+            lines += "Media probe ${if (passed) "PASS" else "FAIL"}"
+            lines.forEach { Log.i(TAG, it) }
+            onResult(lines.joinToString("\n"))
+        }
+    }
+
+    private fun prepareInterpreter(context: Context, lines: MutableList<String>): File {
+        val home = File(context.noBackupFilesDir, "python-probe-3.14.10")
+        System.loadLibrary("downwind_python_probe")
+        lines += "Native library load PASS"
+        if (initialized) {
+            lines += "Python initialization PASS | interpreter reused"
+            return home
+        }
+        check(!initializationAttempted) { "Restart the app after a failed Python initialization." }
+        copyAssets(context.assets, ASSETS, home)
+        initializationAttempted = true
+        initialize(home.absolutePath)?.let { error(it) }
+        initialized = true
+        lines += "Python initialization PASS | first use on ${Thread.currentThread().name}"
+        return home
     }
 
     private fun copyAssets(assets: AssetManager, path: String, output: File) {
