@@ -1,6 +1,6 @@
 # Android native engine builds
 
-GitHub Actions is the primary Linux builder for FFmpeg/FFprobe and QuickJS-NG. An Ubuntu x86-64 VM can run the same scripts after approval. APK builds and physical-device tests stay local.
+GitHub Actions is the primary Linux builder for FFmpeg/FFprobe, QuickJS-NG and the OpenSSL candidate. An Ubuntu x86-64 VM can run the same scripts after approval. APK builds and physical-device tests stay local.
 
 ## Pinned inputs
 
@@ -21,7 +21,7 @@ GitHub Actions is the primary Linux builder for FFmpeg/FFprobe and QuickJS-NG. A
 
 ## Run after owner approval
 
-Once the reviewed workflow is on the default branch, open **Actions → Build native engines → Run workflow**, select `main`, choose `ffmpeg` or `quickjs`, and dispatch once. `ffmpeg` remains the default. The workflow runs one component at a time with read-only checkout and no persisted credentials. FFmpeg has a 60-minute timeout and QuickJS has 30 minutes. Each successful run uploads only its own artifact. Failed builds upload available allowlisted diagnostics. Both artifact types expire after three days. [GitHub manual dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
+Once the reviewed workflow is on the default branch, open **Actions → Build native engines → Run workflow**, select `main`, choose the approved component (`ffmpeg`, `quickjs` or `openssl`), and dispatch once. `ffmpeg` remains the default. The workflow runs one component at a time with read-only checkout and no persisted credentials. FFmpeg and OpenSSL have 60-minute timeouts, and QuickJS has 30 minutes. Each successful run uploads only its own artifact. Failed builds upload available allowlisted diagnostics. Both artifact types expire after three days. [GitHub manual dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 
 On an approved Ubuntu 24.04 x86-64 VM, check that Git, Bash, curl, GnuPG, GCC for host tools, GNU Make, unzip, xz, gzip, tar and standard GNU utilities are available. Allow outbound HTTPS to the upstream download hosts. Start with 8 GiB of free disk for a run and its retained working files. The script requires 6 GiB free before downloads, fetches about 700 MiB of pinned archives and caps build parallelism at four jobs. Reduce `DOWNWIND_BUILD_JOBS` to `2` or `1` if memory is limited. Use a work path without whitespace or shell metacharacters. From the checkout root run the same script used by the workflow.
 
@@ -79,3 +79,51 @@ For subsequent builds, repeat these checks through the installed app on the phys
 - Pass a private UTF-8 fixture by absolute path with the exact `libqjs.so --script <file>` invocation. Require the expected JSON on stdout, empty stderr and exit `0`. Check ordinary language features and the CLI console helper. Check standard-module access separately so the main fixture uses the same flags as yt-dlp.
 - Verify an invalid script returns nonzero with stderr. Use a bounded timeout on a separate trusted fixture, terminate and reap the child, remove temporary files, then run a valid fixture again. Repeat execution in the same app process.
 - Rerun the Python, FFmpeg and FFprobe probes. Compare the ARM64 debug APK size, installed package footprint and private app data against [Phase 1.2B.3B](FFMPEG_PROBE.md#build-and-device-checkpoint). API 29 and actual 16 KB runtime compatibility still require their own device checks.
+
+## OpenSSL 3.5.10 for embedded CPython
+
+### Verified baseline
+
+The official CPython 3.14.10 Android ARM64 archive and the Phase 1.2B.3C.2 debug APK contain byte-identical OpenSSL libraries, `_ssl` and `_hashlib`. The ELF strings identify **OpenSSL 3.5.9 (29 Sep 2026)**. The archive is pinned to SHA-256 `423c80b957330cf0ebb92b9b20f2294c292144a441bdb0ceb8c69d14928e569b`, the digest verified with PSF Sigstore in the Python probe. The cloud build checks this pinned digest before using the archive as the ABI reference. [Python provenance](PYTHON_PROBE.md) · [CPython Android dependency pins](https://github.com/python/cpython/blob/v3.14.10/Android/android.py)
+
+| File | Observed ABI |
+| --- | --- |
+| `libcrypto_python.so` | SONAME `libcrypto_python.so`, 4,544,368 bytes, needs `libm.so`, `libdl.so` and `libc.so`. Has 5,873 visible dynamic export records. |
+| `libssl_python.so` | SONAME `libssl_python.so`, 963,112 bytes, needs `libcrypto_python.so` and the same Android system libraries. Has 603 visible dynamic export records. |
+| `_ssl.cpython-314-aarch64-linux-android.so` | Needs both OpenSSL SONAMEs and `libpython3.14.so` in addition to the Android system libraries. Has 204 versioned OpenSSL imports at `OPENSSL_3.0.0` and `OPENSSL_3.3.0`, including `SSL_new@OPENSSL_3.0.0`. |
+| `_hashlib.cpython-314-aarch64-linux-android.so` | Needs `libcrypto_python.so`, `libpython3.14.so` and the same Android system libraries. Has 37 versioned OpenSSL imports at `OPENSSL_3.0.0` and `OPENSSL_3.4.0`, including `EVP_MD_fetch@OPENSSL_3.0.0`. |
+
+The crypto library defines `OPENSSL_3.0.0`, `3.0.3`, `3.0.8`, `3.0.9`, `3.1.0`, `3.2.0`, `3.3.0`, `3.4.0` and `3.5.0` version nodes. The SSL library defines `OPENSSL_3.0.0`, `3.2.0`, `3.3.0`, `3.4.0` and `3.5.0`. The CPython archive also contains identical linker aliases `libcrypto.so` and `libssl.so`, the `ossl-modules/legacy.so` provider and four `engines-3/` modules (`afalg`, `capi`, `loader_attic`, `padlock`). The five modules have no SONAME and link to `libcrypto_python.so` and the Android system libraries listed above. The debug APK omits aliases and modules. The replacement must preserve ELF names and versioned symbols. Changing filenames alone leaves the library identity and dependency names unchanged.
+
+### Source verification and build recipe
+
+- OpenSSL **3.5.10**, released December 1, 2026, is a 3.5 maintenance release with security fixes, including TLS 1.3 key-share handling. The source archive matched upstream SHA-256 `809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03`. Its detached PGP signature passed using the published release primary key `B146647E45A7B33947AB226B2A2C87D161692D40` and signing subkey `C46ED3F2CBEFDA1FDAADA44264ED7B1DCCE71CB2`. The build checks the digest and both exact fingerprints before extraction. [Official source and keys](https://openssl-library.org/source/) · [Signing policy](https://openssl-library.org/policies/general/artifact-signing-policy/) · [Release files](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10) · [3.5 advisories](https://openssl-library.org/news/vulnerabilities-3.5/)
+- CPython 3.14.10 selects the BeeWare `openssl-3.5.9-0` recipe at commit `5521f2c16ee87dd7f9d081421351f675fac2ee45`. GitHub identifies the commit as verified. The commit signature was not independently checked. The fetched `soname-3.patch` pin is `fca14d7d5e81d811f793ceae1c27e35367edf91b4b0cdf76b6d54bc084205e2d`, and the MIT license pin is `5ed9f6b90e2e69eb71741252a152b64c816da9fa461add29e73daeae83731e2e`. The patch preserves the `OPENSSL_*` version namespace while setting CPython-compatible shared names, SONAMEs and link dependencies. OpenSSL's `shlib_variant` would also change the version namespace. [BeeWare release](https://github.com/beeware/cpython-android-source-deps/releases/tag/openssl-3.5.9-0) · [Pinned recipe and patches](https://github.com/beeware/cpython-android-source-deps/tree/5521f2c16ee87dd7f9d081421351f675fac2ee45/openssl) · [CPython Android compiler environment](https://github.com/python/cpython/blob/v3.14.10/Android/android-env.sh)
+- [`build-openssl.sh`](../tools/native-build/build-openssl.sh) uses upstream `android-arm64` with the pinned r28c NDK and native API 29. BeeWare's original Linux-derived `android-python64` target needed a `.so` configuration patch. The upstream Android target already uses that suffix. The local AF_ALG patch enables building the matching engine module. It does not select it at runtime. Both patches applied to verified 3.5.10 source with zero fuzz. The build preserves upstream `AT_SECURE` handling and default algorithms and providers. It requests 16 KB ELF LOAD alignment, RELRO, immediate binding and a non-executable stack. It builds `build_libs` and `build_modules` with `no-tests`, without additional size optimizations. The exact command, configuration and tool versions go in the artifact. [OpenSSL Android target](https://github.com/openssl/openssl/blob/openssl-3.5.10/Configurations/15-android.conf)
+
+On an approved Ubuntu 24.04 x86-64 host, use Bash, Perl, GNU Make, patch, GnuPG, curl, Git, unzip and standard GNU utilities. The build downloads about 762 MiB, requires 6 GiB free before downloads and uses at most four jobs. Allow 8 GiB for retained work files. The default work root is `.native-work/openssl-android/`, ignored by Git. CI uses the runner's temporary directory.
+
+```bash
+bash tools/native-build/build-openssl.sh
+```
+
+The `openssl` workflow selection produces `openssl-3.5.10-android-arm64-api29.tar.gz` after both checkers pass. Review the authorized run and exact commit, compare the outer digest with the build log, then extract the tarball into a fresh directory and check `SHA256SUMS` as above.
+
+| Artifact path | Contents |
+| --- | --- |
+| `lib/arm64-v8a/` | `libcrypto_python.so`, `libssl_python.so`, `ossl-modules/legacy.so` and the four `engines-3/*.so` modules. Review which modules to package during integration. |
+| `SHA256SUMS` | Digest of every other packaged file. |
+| `evidence/` | Source pins and signature status, compiler versions, configure command and settings, applied patches, build logs, ELF reports, versioned symbol checks, dependency graph and binary sizes. |
+| `licenses/` | OpenSSL Apache-2.0 license and acknowledgements, plus the applicable BeeWare MIT notice. |
+
+### Compatibility gates
+
+The ELF checker enforces AArch64 shared-object format, 16 KB alignment, hardening, correct SONAMEs, permitted dependencies and an exact file allowlist across the native tree. The ABI checker compares the visible exports of the two libraries and five modules against the official archive, including version defaults, symbol types, and object or TLS symbol sizes. It checks the Python extension dependency graph and resolves versioned imports against the owning library. The 3.5.10 source ordinal lists contain the names and versions of all 6,476 baseline OpenSSL library exports. The verified 3.5.9 reference passed as a control with 895 distinct provider-qualified requirements. Altered fixtures were rejected for invalid ELF properties, extra libraries, missing or changed exports and a wrong symbol provider. The first 3.5.10 build must pass these checks before any packaging. If a drop-in replacement cannot preserve the ABI, stop for review of rebuilding CPython against 3.5.10.
+
+The reference paths are `/usr/local/ssl`, `/usr/local/ssl/cert.pem`, `/usr/local/ssl/certs`, `/usr/local/lib/ossl-modules` and `/usr/local/lib/engines-3`. No `openssl.cnf` was present in the CPython archive. Android trust-store access through these defaults is unverified. Secure execution can suppress environment overrides for config, providers and trust paths. Use explicit fixture CA loading through `SSLContext.load_verify_locations` for offline verification, with normal certificate and hostname checks. The default and base providers are built in. If a required provider needs a separate module, validate explicit module lookup from an installer-managed path before approving it.
+
+After separate APK integration approval, verify through the installed app on the ARM64 device.
+
+- Confirm exactly the intended OpenSSL libraries and module paths are packaged, with no generic aliases or competing copies. Recheck ELF and APK alignment. Initialize CPython, import `ssl`, `_ssl`, `hashlib` and `_hashlib`, and verify the loaded version is 3.5.10.
+- Run known-answer digest tests, parse a fixture certificate, create client and server SSL contexts and verify the required providers. Use an in-memory TLS exchange with a controlled CA and hostname. Require the trusted handshake to succeed and untrusted-certificate and wrong-hostname cases to fail. Keep live HTTPS and its trust-source decision behind separate approval.
+- Repeat the Python, FFmpeg/FFprobe and QuickJS probes. Compare debug ARM64 APK size, installed package size and private data separately against the QuickJS baseline. API 29, a real 16 KB device and release builds remain separate checks.

@@ -11,6 +11,7 @@ on:
         options:
           - ffmpeg
           - quickjs
+          - openssl
 
 permissions:
   contents: read
@@ -97,5 +98,48 @@ jobs:
             ${{ runner.temp }}/downwind-quickjs/run.*/artifact/evidence/elf-check.log
             ${{ runner.temp }}/downwind-quickjs/run.*/artifact/evidence/elf/libqjs.so.txt
             ${{ runner.temp }}/downwind-quickjs/run.*/artifact/evidence/elf/needed.txt
+          if-no-files-found: ignore
+          retention-days: 3
+
+  openssl-android-arm64:
+    if: ${{ inputs.engine == 'openssl' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the selected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and inspect Android OpenSSL
+        id: build
+        shell: bash
+        run: bash tools/native-build/build-openssl.sh "$RUNNER_TEMP/downwind-openssl"
+
+      - name: Upload native libraries and build evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openssl-3.5.10-android-arm64-api29
+          path: ${{ runner.temp }}/downwind-openssl/artifacts/openssl-3.5.10-android-arm64-api29.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+      - name: Upload OpenSSL build failure logs
+        if: ${{ failure() && steps.build.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openssl-android-arm64-failure-logs
+          path: |
+            ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/openssl-signature.txt
+            ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/soname-patch.log
+            ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/afalg-patch.log
+            ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/configure.log
+            ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/configdata.txt
+            ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/build.log
+            ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/elf-check.log
+            ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/abi-check.log
+            ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/abi/*.missing
+            ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/abi/unresolved-symbols.txt
           if-no-files-found: ignore
           retention-days: 3

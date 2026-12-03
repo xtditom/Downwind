@@ -4,7 +4,7 @@ export LC_ALL=C
 
 die() { printf 'ELF check failed: %s\n' "$*" >&2; exit 1; }
 
-[[ $# -eq 3 || $# -eq 4 ]] || die 'Usage: bash check-elf.sh llvm-readelf native-lib-directory evidence-directory [ffmpeg|quickjs]'
+[[ $# -eq 3 || $# -eq 4 ]] || die 'Usage: bash check-elf.sh llvm-readelf native-lib-directory evidence-directory [ffmpeg|quickjs|openssl]'
 readelf=$1
 lib_dir=$2
 evidence=$3
@@ -14,6 +14,8 @@ mkdir -p -- "$evidence"
 case $component in
     ffmpeg) required_files=(libffmpeg.so libffprobe.so libavutil.so libavcodec.so libavformat.so);;
     quickjs) required_files=(libqjs.so);;
+    openssl) required_files=(libcrypto_python.so libssl_python.so ossl-modules/legacy.so
+        engines-3/afalg.so engines-3/capi.so engines-3/loader_attic.so engines-3/padlock.so);;
     *) die "Unknown component: $component";;
 esac
 for required in "${required_files[@]}"; do
@@ -22,10 +24,24 @@ done
 
 graph="$evidence/needed.txt"
 : > "$graph"
-for elf in "$lib_dir"/*.so; do
+if [[ $component == openssl ]]; then
+    # Inspect the whole native tree so versioned aliases cannot evade the allowlist.
+    mapfile -d '' -t elf_files < <(find "$lib_dir" -mindepth 1 ! -type d -print0 | sort -z)
+else
+    elf_files=("$lib_dir"/*.so)
+fi
+for elf in "${elf_files[@]}"; do
     name=${elf##*/}
     [[ -f $elf && ! -L $elf ]] || die "Expected a regular file for $name"
-    [[ $component == ffmpeg || $name == libqjs.so ]] || die "Unexpected QuickJS native file: $name"
+    case $component in
+        quickjs) [[ $name == libqjs.so ]] || die "Unexpected QuickJS native file: $name";;
+        openssl)
+            case ${elf#"$lib_dir/"} in
+                libcrypto_python.so|libssl_python.so|ossl-modules/legacy.so|engines-3/afalg.so|engines-3/capi.so|engines-3/loader_attic.so|engines-3/padlock.so) ;;
+                *) die "Unexpected OpenSSL native file: $elf";;
+            esac
+            ;;
+    esac
     report="$evidence/$name.txt"
     "$readelf" --wide --file-header --program-headers --dynamic-table --notes "$elf" > "$report"
     grep -Eq 'Class:[[:space:]]+ELF64([[:space:]]|$)' "$report" || die "$name is not ELF64"
@@ -75,20 +91,42 @@ for elf in "$lib_dir"/*.so; do
                 die "$name is an executable, expected a shared library"
             fi
             soname=$(sed -nE 's/.*\(SONAME\).*\[([^]]+)\].*/\1/p' "$report")
-            [[ $soname == "$name" ]] || die "$name has incompatible SONAME: $soname"
+            if [[ $component == openssl && $elf != "$lib_dir/$name" ]]; then
+                [[ -z $soname || $soname == "$name" ]] || die "$name has incompatible module SONAME: $soname"
+            else
+                [[ $soname == "$name" ]] || die "$name has incompatible SONAME: $soname"
+            fi
+            if [[ $component == openssl ]]; then
+                grep -Eq '^[[:space:]]*GNU_STACK[[:space:]].*[[:space:]]R[[:space:]]*W[[:space:]]+0x[0-9a-fA-F]+[[:space:]]*$' "$report" \
+                    || die "$name lacks a non-executable GNU_STACK"
+                grep -Eq '^[[:space:]]*GNU_RELRO[[:space:]]' "$report" || die "$name lacks GNU_RELRO"
+                grep -Eq '\(FLAGS_1\).*\bNOW\b' "$report" || die "$name lacks immediate binding"
+                grep -Eq '\(FLAGS_1\).*\bNODELETE\b' "$report" || die "$name lacks NODELETE"
+                grep -Fxq 'libc.so' <<< "$needed" || die "$name does not link to Android libc"
+                if [[ $name != libcrypto_python.so ]]; then
+                    grep -Fxq 'libcrypto_python.so' <<< "$needed" || die "$name does not link to libcrypto_python.so"
+                fi
+            fi
             ;;
     esac
 
     printf '%s\n' "$name" >> "$graph"
     while IFS= read -r library; do
-        if [[ $component == quickjs ]]; then
+        if [[ $component == quickjs || $component == openssl ]]; then
             case $library in
                 libc.so|libdl.so|libm.so) ;;
+                libcrypto_python.so)
+                    [[ $component == openssl && $name != libcrypto_python.so ]] || die "$name requires unexpected library $library"
+                    ;;
                 *) die "$name requires unexpected library $library";;
             esac
         fi
         case $library in
             libc.so|libdl.so|libm.so|liblog.so|libz.so) location='Android API 29';;
+            libcrypto_python.so)
+                [[ $component == openssl && -f $lib_dir/$library ]] || die "$name requires unexpected library $library"
+                location='artifact'
+                ;;
             libavcodec.so|libavfilter.so|libavformat.so|libavutil.so|libswresample.so|libswscale.so)
                 [[ -f $lib_dir/$library ]] || die "$name requires missing peer $library"
                 location='artifact'

@@ -1,0 +1,12 @@
+--- a/Configurations/15-android.conf
++++ b/Configurations/15-android.conf
+@@ -230,6 +230,9 @@
+     },
+     "android-arm64" => {
+         inherit_from     => [ "android" ],
++        # Match the AF_ALG ENGINE present in the pinned CPython distribution.
++        # This keeps the module available without enabling it at runtime.
++        enable           => [ "afalgeng" ],
+         bn_ops           => add("RC4_CHAR"),
+         asm_arch         => 'aarch64',
+         perlasm_scheme   => "linux64",
