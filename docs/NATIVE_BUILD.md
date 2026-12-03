@@ -65,7 +65,7 @@ On an approved Ubuntu 24.04 x86-64 VM with CMake and Ninja already available, ru
 bash tools/native-build/build-quickjs.sh
 ```
 
-The expected artifact is `quickjs-ng-0.18.0-android-arm64-api29.tar.gz`. Inspect its run and verify its manifest using the same process as the FFmpeg artifact, with the QuickJS filename. It should contain `lib/arm64-v8a/libqjs.so`, `SHA256SUMS`, `evidence/` with the exact compiler and CMake records, logs and ELF results, and `licenses/` with the upstream MIT, compiled-source and Unicode data notices. Binary and artifact sizes remain unmeasured. [Upstream MIT license](https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/LICENSE) · [Unicode data notice](https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/libunicode-table.h)
+The artifact is `quickjs-ng-0.18.0-android-arm64-api29.tar.gz`. Inspect its run and verify its manifest using the same process as the FFmpeg artifact, with the QuickJS filename. It contains `lib/arm64-v8a/libqjs.so`, `SHA256SUMS`, `evidence/` with the exact compiler and CMake records, logs and ELF results, and `licenses/` with the upstream MIT, compiled-source and Unicode data notices. The first authenticated artifact, binary sizes and device results are recorded in the [QuickJS probe report](QUICKJS_PROBE.md). [Upstream MIT license](https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/LICENSE) · [Unicode data notice](https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/libunicode-table.h)
 
 ### Compatibility and next verification
 
@@ -73,7 +73,7 @@ yt-dlp `2026.11.23` pins EJS `0.8.0`. It detects the runtime from `--help` using
 
 The maintainer advisories checked on 2026-12-03 list fixes in older releases. The RegExp advisory has an open-ended affected range and names `0.16.0` as patched. The related RegExp change in PR #1615 is an ancestor of the selected commit. A separate public audit and later reports cover development snapshots that identify as `0.18.0`. Treat applicability to the exact pin as an open security question before using externally sourced scripts. The pin remains unchanged for the planned trusted offline probe. [Maintainer advisories](https://github.com/quickjs-ng/quickjs/security/advisories) · [RegExp advisory](https://github.com/quickjs-ng/quickjs/security/advisories/GHSA-rxpx-wj25-jhqq) · [Related fix](https://github.com/quickjs-ng/quickjs/pull/1615) · [Open upstream audit](https://github.com/quickjs-ng/quickjs/issues/1902)
 
-After build and integration approval, run these checks through the installed app on the physical ARM64 device.
+For subsequent builds, repeat these checks through the installed app on the physical ARM64 device.
 
 - Launch the installer-managed executable directly and through embedded Python. Check that `--help` reports `QuickJS-ng version 0.18.0` and that `--version` reports `0.18.0`. Record stdout, stderr and exit status separately on both paths.
 - Pass a private UTF-8 fixture by absolute path with the exact `libqjs.so --script <file>` invocation. Require the expected JSON on stdout, empty stderr and exit `0`. Check ordinary language features and the CLI console helper. Check standard-module access separately so the main fixture uses the same flags as yt-dlp.

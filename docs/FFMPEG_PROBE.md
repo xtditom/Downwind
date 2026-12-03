@@ -61,6 +61,8 @@ Logcat captured one `FBI` startup message about a missing `libmagtsync.so` befor
 
 ## Reproduce
 
+Current debug builds also require the pinned [QuickJS-NG artifact](QUICKJS_PROBE.md#reproduce).
+
 Place the verified GitHub ZIP at `.native-work/downloads/ffmpeg-8.1.4-android-arm64-api29.zip`. Keep the CPython inputs in their [existing locations](PYTHON_PROBE.md#inputs). From the repository root, generate the fixtures using the existing Windows FFmpeg with `libx264`, `libvpx-vp9` and `libopus`. The script uses only a generated test pattern and sine wave. The fixture generator ran with the host’s FFmpeg 7.1.1 for this test. Generated media and extracted artifacts stay under ignored paths.
 
 ```powershell

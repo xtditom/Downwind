@@ -65,6 +65,16 @@ class PythonProbeActivity : ComponentActivity() {
                         ) {
                             Text("Run Media Probe")
                         }
+                        Button(
+                            enabled = !running,
+                            onClick = {
+                                running = true
+                                report = "Running JavaScript probe…"
+                                PythonProbe.runJavaScript(applicationContext, showResult)
+                            },
+                        ) {
+                            Text("Run JavaScript Probe")
+                        }
                         Text(
                             text = report,
                             modifier = Modifier.verticalScroll(rememberScrollState()),

@@ -16,11 +16,12 @@ internal object PythonProbe {
     }
     private var runNumber = 0
     private var mediaRunNumber = 0
+    private var javascriptRunNumber = 0
     private var initializationAttempted = false
     private var initialized = false
 
     private external fun initialize(home: String): String?
-    private external fun runScript(script: String, executable: String): String
+    private external fun runScript(script: String, argument: String): String
 
     fun run(context: Context, onResult: (String) -> Unit) {
         worker.execute {
@@ -62,6 +63,28 @@ internal object PythonProbe {
             lines += report.lines()
             val passed = report.endsWith("Python media PASS") && direct.all { " PASS |" in it }
             lines += "Media probe ${if (passed) "PASS" else "FAIL"}"
+            lines.forEach { Log.i(TAG, it) }
+            onResult(lines.joinToString("\n"))
+        }
+    }
+
+    fun runJavaScript(context: Context, onResult: (String) -> Unit) {
+        worker.execute {
+            val lines = mutableListOf("JavaScript run ${++javascriptRunNumber} | pid=${Process.myPid()}")
+            val executable = File(context.applicationInfo.nativeLibraryDir, "libqjs.so")
+            val pythonScript by lazy {
+                File(prepareInterpreter(context, lines), "javascript_subprocess.py").absolutePath
+            }
+            val report = try {
+                JavaScriptProbe.run(context, executable) { request -> runScript(pythonScript, request) }
+            } catch (error: LinkageError) {
+                listOf("JavaScript setup FAIL | ${error.message}")
+            } catch (error: Exception) {
+                listOf("JavaScript setup FAIL | ${error.message}")
+            }
+            lines += report
+            val passed = report.isNotEmpty() && report.all { " PASS |" in it }
+            lines += "JavaScript probe ${if (passed) "PASS" else "FAIL"}"
             lines.forEach { Log.i(TAG, it) }
             onResult(lines.joinToString("\n"))
         }

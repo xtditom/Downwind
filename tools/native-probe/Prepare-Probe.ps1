@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$Archive,
     [Parameter(Mandatory)][string]$MediaArchive,
+    [Parameter(Mandatory)][string]$QuickJsArchive,
     [Parameter(Mandatory)][string]$MediaFixtures,
     [Parameter(Mandatory)][string]$Toolchain,
     [Parameter(Mandatory)][string]$JniLibs,
@@ -37,7 +38,9 @@ foreach ($outputPath in @($JniLibs, $Assets, $Scratch)) {
 
 $clang = Join-Path $Toolchain 'bin\clang.exe'
 $verifiedMedia = Join-Path $Scratch 'media'
+$verifiedQuickJs = Join-Path $Scratch 'quickjs'
 & (Join-Path $PSScriptRoot 'Verify-MediaArtifact.ps1') -Archive $MediaArchive -Destination $verifiedMedia
+& (Join-Path $PSScriptRoot 'Verify-MediaArtifact.ps1') -Engine quickjs -Archive $QuickJsArchive -Destination $verifiedQuickJs
 $upstreamLibraries = @('libpython3.14.so', 'libcrypto_python.so', 'libssl_python.so', 'libsqlite3_python.so')
 $archivePaths = @('./prefix/include/python3.14', './prefix/lib/python3.14')
 $archivePaths += $upstreamLibraries | ForEach-Object { "./prefix/lib/$_" }
@@ -53,6 +56,7 @@ foreach ($library in $upstreamLibraries) {
 Get-ChildItem -LiteralPath (Join-Path $verifiedMedia 'lib/arm64-v8a') -File | ForEach-Object {
     Copy-Item -LiteralPath $_.FullName -Destination $arm64
 }
+Copy-Item -LiteralPath (Join-Path $verifiedQuickJs 'lib/arm64-v8a/libqjs.so') -Destination $arm64
 
 $pythonAssets = Join-Path $Assets 'python-probe'
 $pythonLib = Join-Path $pythonAssets 'lib'
@@ -60,11 +64,14 @@ New-Item -ItemType Directory -Path $pythonLib -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $prefix 'lib\python3.14') -Destination $pythonLib -Recurse
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'probe.py') -Destination $pythonAssets
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'media_probe.py') -Destination $pythonAssets
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'javascript_subprocess.py') -Destination $pythonAssets
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'javascript-probe') -Destination $Assets -Recurse
 $fixtures = (New-Item -ItemType Directory -Path (Join-Path $pythonAssets 'media-fixtures')).FullName
 foreach ($fixture in @('h264.mp4', 'aac.m4a', 'vp9.webm', 'opus.webm')) {
     Copy-Item -LiteralPath (Join-Path $MediaFixtures $fixture) -Destination $fixtures
 }
 Copy-Item -LiteralPath (Join-Path $verifiedMedia 'licenses') -Destination (Join-Path $Assets 'ffmpeg-licenses') -Recurse
+Copy-Item -LiteralPath (Join-Path $verifiedQuickJs 'licenses') -Destination (Join-Path $Assets 'quickjs-licenses') -Recurse
 
 $flags = @('--target=aarch64-linux-android29', '-O2', '-Wall', '-Wextra', '-Werror')
 & $clang @flags '-shared' '-fPIC' '-I' (Join-Path $prefix 'include\python3.14') (Join-Path $PSScriptRoot 'python_bridge.c') (Join-Path $arm64 'libpython3.14.so') '-o' (Join-Path $arm64 'libdownwind_python_probe.so')

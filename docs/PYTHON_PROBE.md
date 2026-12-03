@@ -4,7 +4,7 @@ This debug-only experiment uses the existing `:app` module and a physical ARM64 
 
 ## Inputs
 
-Current debug builds also require the pinned media archive and generated fixtures described in the [offline FFmpeg probe](FFMPEG_PROBE.md#reproduce).
+Current debug builds also require the pinned media archive and generated fixtures from the [offline FFmpeg probe](FFMPEG_PROBE.md#reproduce) and the pinned [QuickJS-NG artifact](QUICKJS_PROBE.md#reproduce).
 
 Place the Python archive and its bundle under `.native-work/inputs/`. Place the Cosign executable under `.native-work/tools/`. Both folders are ignored by Git.
 
