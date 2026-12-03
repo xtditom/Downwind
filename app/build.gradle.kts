@@ -1,3 +1,7 @@
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -20,6 +24,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            ndk.abiFilters += "arm64-v8a"
+        }
         release {
             optimization {
                 enable = true
@@ -34,6 +41,64 @@ android {
     buildFeatures {
         compose = true
     }
+}
+
+abstract class PreparePythonProbe @Inject constructor(
+    private val execOperations: ExecOperations,
+) : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val archive: RegularFileProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val scripts: DirectoryProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val toolchain: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val jniLibs: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @get:LocalState
+    abstract val scratch: DirectoryProperty
+
+    @TaskAction
+    fun prepare() {
+        execOperations.exec {
+            commandLine(
+                "pwsh.exe", "-NoProfile", "-NonInteractive", "-File",
+                scripts.file("Prepare-Probe.ps1").get().asFile,
+                "-Archive", archive.get().asFile,
+                "-Toolchain", toolchain.get().asFile,
+                "-JniLibs", jniLibs.get().asFile,
+                "-Assets", assets.get().asFile,
+                "-Scratch", scratch.get().asFile,
+            )
+        }
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    val prepareProbe = tasks.register<PreparePythonProbe>("prepareDebugPythonProbe") {
+        archive.set(rootProject.layout.projectDirectory.file(
+            ".native-work/inputs/python-3.14.10-aarch64-linux-android.tar.gz",
+        ))
+        scripts.set(rootProject.layout.projectDirectory.dir("tools/native-probe"))
+        toolchain.set(androidComponents.sdkComponents.sdkDirectory.map {
+            it.dir("ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64")
+        })
+        jniLibs.set(layout.buildDirectory.dir("generated/pythonProbe/jniLibs"))
+        assets.set(layout.buildDirectory.dir("generated/pythonProbe/assets"))
+        scratch.set(layout.buildDirectory.dir("tmp/pythonProbe"))
+    }
+    variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    variant.sources.jniLibs?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::jniLibs)
+    variant.sources.assets?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::assets)
 }
 
 dependencies {

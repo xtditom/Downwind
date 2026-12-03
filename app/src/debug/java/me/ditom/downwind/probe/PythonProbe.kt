@@ -1,0 +1,92 @@
+package me.ditom.downwind.probe
+
+import android.content.Context
+import android.content.res.AssetManager
+import android.os.Process
+import android.util.Log
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+internal object PythonProbe {
+    private const val TAG = "DownwindProbe"
+    private const val ASSETS = "python-probe"
+    private val worker = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "downwind-python-probe")
+    }
+    private var runNumber = 0
+    private var initializationAttempted = false
+    private var initialized = false
+
+    private external fun initialize(home: String): String?
+    private external fun runScript(script: String, executable: String): String
+
+    fun run(context: Context, onResult: (String) -> Unit) {
+        worker.execute {
+            val lines = mutableListOf("Run ${++runNumber} | pid=${Process.myPid()}")
+            val home = File(context.noBackupFilesDir, "python-probe-3.14.10")
+            val executable = File(context.applicationInfo.nativeLibraryDir, "libdownwind_probe_child.so")
+            val report = try {
+                System.loadLibrary("downwind_python_probe")
+                lines += "Native library load PASS"
+                if (!initialized) {
+                    check(!initializationAttempted) { "Restart the app after a failed Python initialization." }
+                    copyAssets(context.assets, ASSETS, home)
+                    initializationAttempted = true
+                    initialize(home.absolutePath)?.let { error(it) }
+                    initialized = true
+                    lines += "Python initialization PASS | first use on ${Thread.currentThread().name}"
+                } else {
+                    lines += "Python initialization PASS | interpreter reused"
+                }
+                runScript(File(home, "probe.py").absolutePath, executable.absolutePath)
+            } catch (error: LinkageError) {
+                "Native library load FAIL | ${error.message}"
+            } catch (error: Exception) {
+                "Python setup FAIL | ${error.message}"
+            }
+
+            lines += report.lines()
+            if (lines.last() != "Python probe PASS") {
+                lines += directLaunch(executable)
+                lines += "Python probe FAIL"
+            }
+            lines.forEach { Log.i(TAG, it) }
+            onResult(lines.joinToString("\n"))
+        }
+    }
+
+    private fun copyAssets(assets: AssetManager, path: String, output: File) {
+        val children = assets.list(path).orEmpty()
+        if (children.isEmpty()) {
+            assets.open(path).use { input -> output.outputStream().use { input.copyTo(it) } }
+        } else {
+            check(output.isDirectory || output.mkdirs()) { "Could not create the private Python asset directory." }
+            for (child in children) {
+                copyAssets(assets, "$path/$child", File(output, child))
+            }
+        }
+    }
+
+    private fun directLaunch(executable: File): String {
+        return try {
+            // The fixed helper writes one short line to each pipe.
+            val child = ProcessBuilder(executable.absolutePath, "ok").start()
+            try {
+                check(child.waitFor(5, TimeUnit.SECONDS)) { "Timed out" }
+                val stdout = child.inputStream.bufferedReader().use { it.readText().trim() }
+                val stderr = child.errorStream.bufferedReader().use { it.readText().trim() }
+                val exit = child.exitValue()
+                val ok = exit == 0 && stdout == "downwind-child-stdout" && stderr == "downwind-child-stderr"
+                "Direct app launch ${if (ok) "PASS" else "FAIL"} | exit=$exit, stdout=$stdout, stderr=$stderr"
+            } finally {
+                if (child.isAlive) {
+                    child.destroyForcibly()
+                    child.waitFor(5, TimeUnit.SECONDS)
+                }
+            }
+        } catch (error: Exception) {
+            "Direct app launch FAIL | ${error.message}"
+        }
+    }
+}

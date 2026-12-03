@@ -1,0 +1,60 @@
+param(
+    [Parameter(Mandatory)][string]$Archive,
+    [Parameter(Mandatory)][string]$Toolchain,
+    [Parameter(Mandatory)][string]$JniLibs,
+    [Parameter(Mandatory)][string]$Assets,
+    [Parameter(Mandatory)][string]$Scratch
+)
+
+$ErrorActionPreference = 'Stop'
+$expectedHash = '423c80b957330cf0ebb92b9b20f2294c292144a441bdb0ceb8c69d14928e569b'
+if ((Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne $expectedHash) {
+    throw 'CPython archive SHA-256 does not match the pinned upstream digest.'
+}
+
+$workspace = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
+$buildRoot = [IO.Path]::GetFullPath((Join-Path $workspace 'app\build'))
+foreach ($outputPath in @($JniLibs, $Assets, $Scratch)) {
+    $absolutePath = [IO.Path]::GetFullPath($outputPath)
+    if (-not $absolutePath.StartsWith("$buildRoot\", [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Generated output must be under app/build. Received $outputPath"
+    }
+    $currentPath = $absolutePath
+    while ($currentPath.Length -ge $workspace.Length) {
+        if ((Test-Path -LiteralPath $currentPath) -and
+            ((Get-Item -LiteralPath $currentPath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Generated output cannot use a reparse point. Found $currentPath"
+        }
+        $currentPath = Split-Path -Parent $currentPath
+    }
+    if (Test-Path -LiteralPath $absolutePath) {
+        Remove-Item -LiteralPath (Resolve-Path -LiteralPath $absolutePath).Path -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $absolutePath | Out-Null
+}
+
+$clang = Join-Path $Toolchain 'bin\clang.exe'
+$upstreamLibraries = @('libpython3.14.so', 'libcrypto_python.so', 'libssl_python.so', 'libsqlite3_python.so')
+$archivePaths = @('./prefix/include/python3.14', './prefix/lib/python3.14')
+$archivePaths += $upstreamLibraries | ForEach-Object { "./prefix/lib/$_" }
+& tar.exe -xf $Archive -C $Scratch @archivePaths
+if ($LASTEXITCODE -ne 0) { throw 'Could not extract the pinned CPython embedding package.' }
+
+$prefix = Join-Path $Scratch 'prefix'
+$arm64 = Join-Path $JniLibs 'arm64-v8a'
+New-Item -ItemType Directory -Path $arm64 | Out-Null
+foreach ($library in $upstreamLibraries) {
+    Copy-Item -LiteralPath (Join-Path $prefix "lib\$library") -Destination $arm64
+}
+
+$pythonAssets = Join-Path $Assets 'python-probe'
+$pythonLib = Join-Path $pythonAssets 'lib'
+New-Item -ItemType Directory -Path $pythonLib -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $prefix 'lib\python3.14') -Destination $pythonLib -Recurse
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'probe.py') -Destination $pythonAssets
+
+$flags = @('--target=aarch64-linux-android29', '-O2', '-Wall', '-Wextra', '-Werror')
+& $clang @flags '-shared' '-fPIC' '-I' (Join-Path $prefix 'include\python3.14') (Join-Path $PSScriptRoot 'python_bridge.c') (Join-Path $arm64 'libpython3.14.so') '-o' (Join-Path $arm64 'libdownwind_python_probe.so')
+if ($LASTEXITCODE -ne 0) { throw 'JNI bridge compilation failed.' }
+& $clang @flags '-fPIE' '-pie' (Join-Path $PSScriptRoot 'probe_child.c') '-o' (Join-Path $arm64 'libdownwind_probe_child.so')
+if ($LASTEXITCODE -ne 0) { throw 'Probe executable compilation failed.' }
