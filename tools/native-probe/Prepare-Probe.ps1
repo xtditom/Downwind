@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory)][string]$Archive,
     [Parameter(Mandatory)][string]$MediaArchive,
     [Parameter(Mandatory)][string]$QuickJsArchive,
+    [Parameter(Mandatory)][string]$EvaluatorArchive,
     [Parameter(Mandatory)][string]$OpenSslArchive,
     [Parameter(Mandatory)][string]$PythonWheels,
     [Parameter(Mandatory)][string]$MediaFixtures,
@@ -41,9 +42,11 @@ foreach ($outputPath in @($JniLibs, $Assets, $Scratch)) {
 $clang = Join-Path $Toolchain 'bin\clang.exe'
 $verifiedMedia = Join-Path $Scratch 'media'
 $verifiedQuickJs = Join-Path $Scratch 'quickjs'
+$verifiedEvaluator = Join-Path $Scratch 'quickjs-evaluator'
 $verifiedOpenSsl = Join-Path $Scratch 'openssl'
 & (Join-Path $PSScriptRoot 'Verify-MediaArtifact.ps1') -Archive $MediaArchive -Destination $verifiedMedia
 & (Join-Path $PSScriptRoot 'Verify-MediaArtifact.ps1') -Engine quickjs -Archive $QuickJsArchive -Destination $verifiedQuickJs
+& (Join-Path $PSScriptRoot 'Verify-MediaArtifact.ps1') -Engine quickjs-evaluator -Archive $EvaluatorArchive -Destination $verifiedEvaluator
 & (Join-Path $PSScriptRoot 'Verify-MediaArtifact.ps1') -Engine openssl -Archive $OpenSslArchive -Destination $verifiedOpenSsl
 $upstreamLibraries = @('libpython3.14.so', 'libsqlite3_python.so')
 $archivePaths = @('./prefix/include/python3.14', './prefix/lib/python3.14')
@@ -64,6 +67,8 @@ Get-ChildItem -LiteralPath (Join-Path $verifiedMedia 'lib/arm64-v8a') -File | Fo
     Copy-Item -LiteralPath $_.FullName -Destination $arm64
 }
 Copy-Item -LiteralPath (Join-Path $verifiedQuickJs 'lib/arm64-v8a/libqjs.so') -Destination $arm64
+$evaluator = Join-Path $arm64 'libdownwind_quickjs.so'
+Copy-Item -LiteralPath (Join-Path $verifiedEvaluator 'lib/arm64-v8a/libdownwind_quickjs.so') -Destination $evaluator
 
 $pythonAssets = Join-Path $Assets 'python-probe'
 $pythonLib = Join-Path $pythonAssets 'lib'
@@ -86,6 +91,7 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'javascript_subprocess.py') -Des
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tls_probe.py') -Destination $pythonAssets
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'https_probe.py') -Destination $pythonAssets
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'engine_probe.py') -Destination $pythonAssets
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'isolated_engine_probe.py') -Destination $pythonAssets
 & (Join-Path $PSScriptRoot 'New-TlsFixtures.ps1') -Destination (Join-Path $Assets 'tls-probe')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'javascript-probe') -Destination $Assets -Recurse
 $fixtures = (New-Item -ItemType Directory -Path (Join-Path $pythonAssets 'media-fixtures')).FullName
@@ -94,6 +100,7 @@ foreach ($fixture in @('h264.mp4', 'aac.m4a', 'vp9.webm', 'opus.webm')) {
 }
 Copy-Item -LiteralPath (Join-Path $verifiedMedia 'licenses') -Destination (Join-Path $Assets 'ffmpeg-licenses') -Recurse
 Copy-Item -LiteralPath (Join-Path $verifiedQuickJs 'licenses') -Destination (Join-Path $Assets 'quickjs-licenses') -Recurse
+Copy-Item -LiteralPath (Join-Path $verifiedEvaluator 'licenses') -Destination (Join-Path $Assets 'quickjs-evaluator-licenses') -Recurse
 Copy-Item -LiteralPath (Join-Path $verifiedOpenSsl 'licenses') -Destination (Join-Path $Assets 'openssl-licenses') -Recurse
 
 $flags = @('--target=aarch64-linux-android29', '-O2', '-Wall', '-Wextra', '-Werror')
@@ -103,3 +110,7 @@ if ($LASTEXITCODE -ne 0) { throw 'JNI bridge compilation failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Probe executable compilation failed.' }
 & $clang @flags '-shared' '-fPIC' '-Wl,-z,max-page-size=16384,-z,relro,-z,now,-z,noexecstack' (Join-Path $PSScriptRoot 'isolation_probe.c') '-o' (Join-Path $arm64 'libdownwind_isolation_probe.so')
 if ($LASTEXITCODE -ne 0) { throw 'Isolation probe JNI compilation failed.' }
+$hardening = @('-fvisibility=hidden', '-fstack-protector-strong', '-D_FORTIFY_SOURCE=2',
+    '-Wl,--no-undefined,-z,max-page-size=16384,-z,relro,-z,now,-z,noexecstack,-soname,libdownwind_evaluator_jni.so')
+& $clang @flags @hardening '-shared' '-fPIC' '-I' (Join-Path $verifiedEvaluator 'include') (Join-Path $PSScriptRoot 'quickjs_evaluator_jni.c') $evaluator '-o' (Join-Path $arm64 'libdownwind_evaluator_jni.so')
+if ($LASTEXITCODE -ne 0) { throw 'Evaluator JNI compilation failed.' }

@@ -1,12 +1,24 @@
 param(
     [Parameter(Mandatory)][string]$Archive,
     [Parameter(Mandatory)][string]$Destination,
-    [ValidateSet('ffmpeg', 'quickjs', 'openssl')][string]$Engine = 'ffmpeg'
+    [ValidateSet('ffmpeg', 'quickjs', 'openssl', 'quickjs-evaluator')][string]$Engine = 'ffmpeg'
 )
 
 $ErrorActionPreference = 'Stop'
 $directories = @('./', './evidence/', './evidence/elf/', './licenses/', './lib/', './lib/arm64-v8a/')
-if ($Engine -eq 'openssl') {
+$headers = @()
+if ($Engine -eq 'quickjs-evaluator') {
+    $zipHash = 'e5ecc9bd3a3caf8f74424afb68873621bbb0f3396289474ad88ec9e45b9236c2'
+    $tarHash = '2d657edfe4f24be012141b8eb003e084fae939cad6bb8526b2cca116dffef921'
+    $tarName = 'quickjs-evaluator-ba8db47-android-arm64-api29.tar.gz'
+    $libraries = @('libdownwind_quickjs.so')
+    $headers = @('include/quickjs.h')
+    $directories += './include/'
+    $licenses = @('licenses/LICENSE', 'licenses/UNICODE-LICENSE.txt', 'licenses/SOURCE-NOTICES.txt')
+    $evidenceFiles = @('check-elf.sh', 'strip.log', 'native-sizes.txt', 'imports.txt', 'expected-exports.txt',
+        'ndk-source.properties', 'elf/needed.txt', 'build.log', 'exports.txt', 'provenance.txt',
+        'quickjs-evaluator.map', 'build-command.sh', 'elf-check.log', 'build-quickjs-evaluator.sh')
+} elseif ($Engine -eq 'openssl') {
     $zipHash = '4ab71c7f442b54a0b5a73f029a84bf676936464901a602da5653c7d6ecc5b309'
     $tarHash = '7d06c01bedce0abbd898dc9f4cfa4be258ed063fa36c8dc0db396562862c8479'
     $tarName = 'openssl-3.5.10-android-arm64-api29.tar.gz'
@@ -53,7 +65,7 @@ if ($Engine -eq 'openssl') {
 }
 $nativeFiles = @($libraries | ForEach-Object { "lib/arm64-v8a/$_" })
 $evidenceFiles += @($libraries | ForEach-Object { "elf/$([IO.Path]::GetFileName($_)).txt" })
-$files = @('SHA256SUMS') + $licenses + $nativeFiles +
+$files = @('SHA256SUMS') + $licenses + $headers + $nativeFiles +
     @($evidenceFiles | ForEach-Object { "evidence/$_" })
 
 if ((Get-FileHash -LiteralPath $Archive).Hash -ne $zipHash) { throw 'Media artifact ZIP digest mismatch.' }

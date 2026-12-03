@@ -25,7 +25,38 @@ internal object PythonProbe {
     private var initialized = false
 
     private external fun initialize(home: String): String?
-    private external fun runScript(script: String, argument: String): String
+    private external fun runScript(script: String, argument: String, transport: EvaluationTransport? = null): String
+
+    private fun interface EvaluationTransport {
+        fun evaluate(source: ByteArray): ByteArray
+    }
+
+    fun runIsolatedEngine(context: Context, onResult: (String) -> Unit) {
+        worker.execute {
+            val lines = mutableListOf("Isolated evaluator ${EvaluatorProtocol.REVISION} | main pid=${Process.myPid()}")
+            try {
+                val home = prepareInterpreter(context, lines)
+                IsolatedEvaluator(context, lines::add).use { evaluator ->
+                    IsolatedEvaluatorProbe.verify(context, evaluator, lines)
+                    val transport = EvaluationTransport { source ->
+                        val result = evaluator.evaluate(source)
+                        byteArrayOf(result.status.ordinal.toByte()) + result.bytes
+                    }
+                    val report = runScript(File(home, "isolated_engine_probe.py").absolutePath,
+                        context.applicationInfo.nativeLibraryDir, transport)
+                    lines.addAll(report.lines())
+                    check(report.endsWith("Offline EJS PASS")) { "EJS provider verification failed" }
+                }
+                lines += "Isolated Engine probe PASS"
+            } catch (error: Exception) {
+                lines += "Isolated Engine probe FAIL | ${error.javaClass.simpleName}: ${error.message}"
+            } catch (error: LinkageError) {
+                lines += "Isolated Engine probe FAIL | ${error.javaClass.simpleName}: ${error.message}"
+            }
+            lines.forEach { Log.i(TAG, it) }
+            onResult(lines.joinToString("\n"))
+        }
+    }
 
     fun run(context: Context, onResult: (String) -> Unit) {
         worker.execute {

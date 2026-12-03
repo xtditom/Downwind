@@ -1,0 +1,209 @@
+package me.ditom.downwind.probe
+
+import android.Manifest
+import android.app.Service
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Debug
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.os.RemoteException
+import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.util.concurrent.Executors
+
+internal object EvaluatorProtocol {
+    const val VERSION = 1
+    const val JOB = 1
+    const val ARMED = 2
+    const val RESULT = 3
+    const val SOURCE_LIMIT = 8 * 1024 * 1024
+    const val RESULT_LIMIT = 256 * 1024
+    const val REVISION = "ba8db47f2ed77b73cee26d3beb5a82ddaa4318ed"
+    const val RUNTIME_VERSION = "0.18.0"
+    val fixtureName = Regex("evaluator-[0-9a-f]{32}")
+
+    enum class Mode { NORMAL, INTERRUPT, HARD_CPU, HARD_WALL, DELAY }
+    // Keep the first six values in sync with the JNI result frame.
+    enum class Status {
+        OK, EVALUATION_ERROR, OUTPUT_LIMIT, INTERRUPTED, NO_OUTPUT, BAD_INPUT, BAD_JSON,
+        TIMEOUT, CANCELLED, WORKER_DIED, BUSY, PROTOCOL_ERROR, LOAD_ERROR, TEARDOWN_ERROR,
+    }
+
+    fun utf8(bytes: ByteArray, offset: Int = 0): String =
+        Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes, offset, bytes.size - offset)).toString()
+}
+
+class IsolatedEvaluatorService : Service() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private val messenger = Messenger(Handler(Looper.getMainLooper(), ::receive))
+    private var used = false
+
+    override fun onBind(intent: Intent): IBinder = messenger.binder
+
+    override fun onDestroy() {
+        worker.shutdownNow()
+        super.onDestroy()
+    }
+
+    private external fun nativeVersion(): String
+    private external fun armLimits(wallMillis: Int, cpuSeconds: Int): Boolean
+    private external fun blockForWallProbe()
+    private external fun nativeEvaluate(source: ByteArray, deadline: Long): ByteArray
+
+    @Suppress("DEPRECATION")
+    private fun receive(message: Message): Boolean {
+        val data = message.data
+        val source = data.getParcelable<ParcelFileDescriptor>("source")
+        val result = data.getParcelable<ParcelFileDescriptor>("result")
+        val reply = message.replyTo
+        val id = message.arg1
+        val length = data.getInt("length")
+        val deadline = data.getLong("deadline")
+        val mode = EvaluatorProtocol.Mode.entries.getOrNull(data.getInt("mode", -1))
+        val fixture = data.getString("fixture").orEmpty()
+        val valid = message.sendingUid == applicationInfo.uid && reply != null && id > 0 &&
+            message.what == EvaluatorProtocol.JOB && message.arg2 == EvaluatorProtocol.VERSION &&
+            source != null && result != null && length in 1..EvaluatorProtocol.SOURCE_LIMIT &&
+            deadline - SystemClock.elapsedRealtime() in 1..8000 && mode != null &&
+            (fixture.isEmpty() || EvaluatorProtocol.fixtureName.matches(fixture))
+        if (!valid || used) {
+            source?.closeQuietly()
+            result?.closeQuietly()
+            if (message.sendingUid == applicationInfo.uid && reply != null) {
+                val status = if (used) EvaluatorProtocol.Status.BUSY else EvaluatorProtocol.Status.BAD_INPUT
+                send(reply, EvaluatorProtocol.RESULT, id, Bundle().apply { putInt("status", status.ordinal) })
+            }
+            return true
+        }
+        used = true
+        worker.execute {
+            runJob(checkNotNull(reply), id, checkNotNull(source), checkNotNull(result),
+                length, deadline, checkNotNull(mode), fixture)
+        }
+        return true
+    }
+
+    private fun runJob(
+        reply: Messenger, id: Int, source: ParcelFileDescriptor, result: ParcelFileDescriptor,
+        length: Int, deadline: Long, mode: EvaluatorProtocol.Mode, fixture: String,
+    ) {
+        var status = EvaluatorProtocol.Status.LOAD_ERROR
+        var size = 0
+        var elapsed = 0L
+        try {
+            ParcelFileDescriptor.AutoCloseInputStream(source).use { input ->
+                ParcelFileDescriptor.AutoCloseOutputStream(result).use outputScope@ { output ->
+                    check(Process.myUid() != applicationInfo.uid &&
+                        checkSelfPermission(Manifest.permission.INTERNET) != PackageManager.PERMISSION_GRANTED)
+                    System.loadLibrary("downwind_evaluator_jni")
+                    val version = nativeVersion()
+                    check(version == EvaluatorProtocol.RUNTIME_VERSION)
+                    check(armLimits(if (mode == EvaluatorProtocol.Mode.HARD_WALL) 700 else 6500,
+                        if (mode == EvaluatorProtocol.Mode.HARD_CPU) 1 else 3))
+                    send(reply, EvaluatorProtocol.ARMED, id, Bundle().apply {
+                        putInt("pid", Process.myPid())
+                        putString("version", version)
+                        putInt("pss", Debug.getPss().toInt())
+                        if (fixture.isNotEmpty()) putBoolean("boundary", checkBoundary(fixture))
+                    })
+                    status = EvaluatorProtocol.Status.BAD_INPUT
+                    val bytes = ByteArray(length)
+                    var offset = 0
+                    while (offset < length) {
+                        val read = input.read(bytes, offset, length - offset)
+                        if (read < 0) return@outputScope
+                        offset += read
+                    }
+                    if (input.read() != -1 || bytes.contains(0)) return@outputScope
+                    EvaluatorProtocol.utf8(bytes)
+                    if (SystemClock.elapsedRealtime() >= deadline) {
+                        status = EvaluatorProtocol.Status.TIMEOUT
+                        return@outputScope
+                    }
+                    if (mode == EvaluatorProtocol.Mode.HARD_WALL) blockForWallProbe()
+                    if (mode == EvaluatorProtocol.Mode.DELAY) Thread.sleep(600)
+                    val started = SystemClock.elapsedRealtime()
+                    val evalDeadline = if (mode == EvaluatorProtocol.Mode.INTERRUPT) {
+                        minOf(deadline, started + 125)
+                    } else deadline
+                    val frame = nativeEvaluate(bytes, evalDeadline)
+                    elapsed = SystemClock.elapsedRealtime() - started
+                    status = EvaluatorProtocol.Status.entries[frame[0].toInt()]
+                    if (status == EvaluatorProtocol.Status.OK) {
+                        size = frame.size - 1
+                        output.write(frame, 1, size)
+                    }
+                }
+            }
+        } catch (_: LinkageError) {
+            status = EvaluatorProtocol.Status.LOAD_ERROR
+        } catch (_: IOException) {
+            if (status == EvaluatorProtocol.Status.OK) status = EvaluatorProtocol.Status.PROTOCOL_ERROR
+        } catch (_: RuntimeException) {
+            if (status != EvaluatorProtocol.Status.LOAD_ERROR) status = EvaluatorProtocol.Status.PROTOCOL_ERROR
+        } finally {
+            source.closeQuietly()
+            result.closeQuietly()
+        }
+        send(reply, EvaluatorProtocol.RESULT, id, Bundle().apply {
+            putInt("status", status.ordinal)
+            putInt("length", if (status == EvaluatorProtocol.Status.OK) size else 0)
+            putLong("eval", elapsed)
+            putInt("pss", Debug.getPss().toInt())
+            putInt("peak", peakRss())
+        })
+    }
+
+    private fun peakRss(): Int = try {
+        File("/proc/self/status").useLines { lines ->
+            lines.firstOrNull { it.startsWith("VmHWM:") }
+                ?.split(Regex("\\s+"))?.getOrNull(1)?.toIntOrNull() ?: -1
+        }
+    } catch (_: IOException) {
+        -1
+    }
+
+    private fun checkBoundary(name: String): Boolean {
+        val base = File(applicationInfo.dataDir)
+        fun denied(directory: String): Boolean = try {
+            Os.close(Os.open(File(base, "$directory/$name").path, OsConstants.O_RDONLY, 0))
+            false
+        } catch (error: ErrnoException) {
+            error.errno in listOf(OsConstants.EACCES, OsConstants.EPERM, OsConstants.ENOENT)
+        }
+        val socketDenied = try {
+            Os.close(Os.socket(OsConstants.AF_INET, OsConstants.SOCK_STREAM, 0))
+            false
+        } catch (error: ErrnoException) {
+            error.errno in listOf(OsConstants.EACCES, OsConstants.EPERM)
+        }
+        return denied("files") && denied("cache") && socketDenied
+    }
+
+    private fun send(reply: Messenger, kind: Int, id: Int, data: Bundle) {
+        try {
+            reply.send(Message.obtain(null, kind, id, EvaluatorProtocol.VERSION).apply { this.data = data })
+        } catch (_: RemoteException) {
+            // The named binding and kernel timer own worker lifetime if the caller disappears.
+        }
+    }
+}
+
+internal fun ParcelFileDescriptor.closeQuietly() {
+    try { close() } catch (_: IOException) { }
+}

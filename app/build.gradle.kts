@@ -60,6 +60,10 @@ abstract class PreparePythonProbe @Inject constructor(
 
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
+    abstract val evaluatorArchive: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
     abstract val opensslArchive: RegularFileProperty
 
     @get:InputFiles
@@ -96,6 +100,7 @@ abstract class PreparePythonProbe @Inject constructor(
                 "-Archive", archive.get().asFile,
                 "-MediaArchive", mediaArchive.get().asFile,
                 "-QuickJsArchive", quickJsArchive.get().asFile,
+                "-EvaluatorArchive", evaluatorArchive.get().asFile,
                 "-OpenSslArchive", opensslArchive.get().asFile,
                 "-PythonWheels", pythonWheels.files.first().parentFile,
                 "-MediaFixtures", mediaFixtures.get().asFile,
@@ -119,6 +124,9 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
         quickJsArchive.set(rootProject.layout.projectDirectory.file(
             ".native-work/downloads/quickjs-ng-0.18.0-android-arm64-api29.zip",
         ))
+        evaluatorArchive.set(rootProject.layout.projectDirectory.file(
+            ".native-work/downloads/quickjs-evaluator-ba8db47-android-arm64-api29.zip",
+        ))
         opensslArchive.set(rootProject.layout.projectDirectory.file(
             ".native-work/downloads/openssl-3.5.10-android-arm64-api29.zip",
         ))
@@ -139,7 +147,7 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
     variant.packaging.jniLibs.useLegacyPackaging.set(true)
     variant.packaging.jniLibs.keepDebugSymbols.addAll(
         "**/libffmpeg.so", "**/libffprobe.so", "**/libav*.so", "**/libsw*.so", "**/libqjs.so",
-        "**/libcrypto_python.so", "**/libssl_python.so",
+        "**/libcrypto_python.so", "**/libssl_python.so", "**/libdownwind_quickjs.so",
     )
     variant.sources.jniLibs?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::jniLibs)
     variant.sources.assets?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::assets)

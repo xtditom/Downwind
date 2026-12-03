@@ -1,0 +1,307 @@
+package me.ditom.downwind.probe
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.Debug
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Message
+import android.os.Messenger
+import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.Os
+import android.util.JsonReader
+import android.util.JsonToken
+import java.io.ByteArrayOutputStream
+import java.io.Closeable
+import java.io.File
+import java.io.IOException
+import java.io.StringReader
+import java.util.UUID
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit.MILLISECONDS
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import me.ditom.downwind.probe.EvaluatorProtocol.Mode
+import me.ditom.downwind.probe.EvaluatorProtocol.Status
+
+internal class IsolatedEvaluator(
+    private val context: Context,
+    private val report: (String) -> Unit,
+) : Closeable {
+    private val io = Executors.newFixedThreadPool(2)
+    private val callbacks = HandlerThread("evaluator-replies").apply { start() }
+
+    data class Outcome(
+        val status: Status,
+        val bytes: ByteArray = byteArrayOf(),
+        val workerPid: Int = -1,
+        val boundary: Boolean = false,
+        val diedBeforeUnbind: Boolean = false,
+    )
+    private data class Event(val kind: Int, val uid: Int, val data: Bundle)
+
+    fun evaluate(
+        source: ByteArray,
+        mode: Mode = Mode.NORMAL,
+        fixture: String = "",
+        declaredLength: Int = source.size,
+        budget: Long = 7000,
+        cancellation: CancellationSignal? = null,
+        armed: (() -> Unit)? = null,
+    ): Outcome {
+        if (!inFlight.compareAndSet(false, true)) return Outcome(Status.BUSY)
+        try {
+            if (unsafeToRebind.get()) return Outcome(Status.TEARDOWN_ERROR)
+            if (source.isEmpty() || source.size > EvaluatorProtocol.SOURCE_LIMIT) return Outcome(Status.BAD_INPUT)
+            return transact(source, mode, fixture, declaredLength, budget, cancellation, armed)
+        } finally {
+            inFlight.set(false)
+        }
+    }
+
+    private fun transact(
+        source: ByteArray, mode: Mode, fixture: String, declaredLength: Int, budget: Long,
+        cancellation: CancellationSignal?, armed: (() -> Unit)?,
+    ): Outcome {
+        val id = ids.incrementAndGet()
+        val boundAt = SystemClock.elapsedRealtime()
+        val binder = CompletableFuture<IBinder>()
+        val events = ArrayBlockingQueue<Event>(4)
+        val accepting = AtomicBoolean(true)
+        val death = CountDownLatch(1)
+        val recipient = IBinder.DeathRecipient { death.countDown() }
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, service: IBinder) { binder.complete(service) }
+            override fun onServiceDisconnected(name: ComponentName) = Unit
+            override fun onNullBinding(name: ComponentName) {
+                binder.completeExceptionally(IllegalStateException("Evaluator returned no Binder"))
+            }
+        }
+        val replies = Messenger(Handler(callbacks.looper) { message ->
+            if (accepting.get() && message.arg1 == id && message.arg2 == EvaluatorProtocol.VERSION) {
+                events.offer(Event(message.what, message.sendingUid, message.data))
+            }
+            true
+        })
+        val intent = Intent(context, IsolatedEvaluatorService::class.java)
+        val descriptors = mutableListOf<ParcelFileDescriptor>()
+        val pipeTargets = mutableSetOf<String>()
+        var bound = false
+        var peer: IBinder? = null
+        var reader: Future<ByteArray>? = null
+        var writer: Future<*>? = null
+        var workerUid: Int? = null
+        var workerPid = -1
+        var startPss = -1
+        var endPss = -1
+        var peak = -1
+        var evalMillis = -1L
+        var startup = -1L
+        var armedAt = -1L
+        var boundary = false
+        var kernelDeath = false
+        var resultBytes = byteArrayOf()
+        var status: Status
+        val ioStopped = CountDownLatch(2)
+        try {
+            val input = ParcelFileDescriptor.createPipe().also { descriptors.addAll(it) }
+            val output = ParcelFileDescriptor.createPipe().also { descriptors.addAll(it) }
+            pipeTargets += Os.readlink("/proc/self/fd/${input[0].fd}")
+            pipeTargets += Os.readlink("/proc/self/fd/${output[0].fd}")
+            check(pipeTargets.size == 2 && pipeTargets.all { it.startsWith("pipe:[") })
+            val instance = "eval_" + UUID.randomUUID().toString().replace("-", "")
+            bound = context.bindIsolatedService(intent, Context.BIND_AUTO_CREATE, instance, context.mainExecutor, connection)
+            check(bound) { "Named evaluator bind rejected" }
+            peer = binder.get(5000, MILLISECONDS)
+            peer.linkToDeath(recipient, 0)
+            val deadline = SystemClock.elapsedRealtime() + budget
+            Messenger(peer).send(Message.obtain(null, EvaluatorProtocol.JOB, id, EvaluatorProtocol.VERSION).apply {
+                replyTo = replies
+                data = Bundle().apply {
+                    putParcelable("source", input[0])
+                    putParcelable("result", output[1])
+                    putInt("length", declaredLength)
+                    putLong("deadline", deadline)
+                    putInt("mode", mode.ordinal)
+                    putString("fixture", fixture)
+                }
+            })
+            input[0].closeQuietly()
+            output[1].closeQuietly()
+            reader = io.submit<ByteArray> {
+                try {
+                    ParcelFileDescriptor.AutoCloseInputStream(output[0]).use { stream ->
+                        val bytes = ByteArrayOutputStream()
+                        val chunk = ByteArray(8192)
+                        val ceiling = EvaluatorProtocol.RESULT_LIMIT + 1
+                        while (bytes.size() < ceiling) {
+                            val length = stream.read(chunk, 0, minOf(chunk.size, ceiling - bytes.size()))
+                            if (length < 0) break
+                            bytes.write(chunk, 0, length)
+                        }
+                        bytes.toByteArray()
+                    }
+                } finally { ioStopped.countDown() }
+            }
+            writer = io.submit {
+                try {
+                    ParcelFileDescriptor.AutoCloseOutputStream(input[1]).use { it.write(source) }
+                } finally { ioStopped.countDown() }
+            }
+            while (true) {
+                val left = deadline - SystemClock.elapsedRealtime()
+                if (cancellation?.isCanceled == true || left <= 0 || !peer.isBinderAlive) {
+                    kernelDeath = death.count == 0L || !peer.isBinderAlive
+                    status = when {
+                        cancellation?.isCanceled == true -> Status.CANCELLED
+                        left <= 0 -> Status.TIMEOUT
+                        else -> Status.WORKER_DIED
+                    }
+                    break
+                }
+                val event = events.poll(minOf(left, 25), MILLISECONDS) ?: continue
+                if (SystemClock.elapsedRealtime() >= deadline) {
+                    status = Status.TIMEOUT
+                    break
+                }
+                check(event.uid > 0 && event.uid != Process.myUid() && (workerUid == null || event.uid == workerUid))
+                workerUid = event.uid
+                when (event.kind) {
+                    EvaluatorProtocol.ARMED -> {
+                        check(workerPid == -1)
+                        workerPid = event.data.getInt("pid", -1)
+                        check(workerPid > 0 && workerPid != Process.myPid())
+                        check(event.data.getString("version") == EvaluatorProtocol.RUNTIME_VERSION)
+                        startPss = event.data.getInt("pss", -1)
+                        boundary = event.data.getBoolean("boundary")
+                        armedAt = SystemClock.elapsedRealtime()
+                        startup = armedAt - boundAt
+                        armed?.invoke()
+                    }
+                    EvaluatorProtocol.RESULT -> {
+                        status = Status.entries[event.data.getInt("status", -1)]
+                        if (status == Status.OK) {
+                            check(workerPid > 0)
+                            val length = event.data.getInt("length", -1)
+                            check(length in 1..EvaluatorProtocol.RESULT_LIMIT)
+                            writer.get(maxOf(1, deadline - SystemClock.elapsedRealtime()), MILLISECONDS)
+                            val drained = reader.get(maxOf(1, deadline - SystemClock.elapsedRealtime()), MILLISECONDS)
+                            check(drained.size == length)
+                            status = if (validJson(drained)) Status.OK else Status.BAD_JSON
+                            if (SystemClock.elapsedRealtime() >= deadline) status = Status.TIMEOUT
+                            if (cancellation?.isCanceled == true) status = Status.CANCELLED
+                            if (status == Status.OK) resultBytes = drained
+                        }
+                        evalMillis = event.data.getLong("eval", -1)
+                        endPss = event.data.getInt("pss", -1)
+                        peak = event.data.getInt("peak", -1)
+                        break
+                    }
+                    else -> error("Invalid evaluator response")
+                }
+            }
+        } catch (_: TimeoutException) {
+            status = Status.TIMEOUT
+        } catch (error: Exception) {
+            report("Evaluator transport error | ${error.javaClass.simpleName}: ${error.message}")
+            status = Status.PROTOCOL_ERROR
+        }
+
+        // Close Binder control before teardown so any late reply from this job is ignored.
+        accepting.set(false)
+        val teardownAt = SystemClock.elapsedRealtime()
+        val unbound = try {
+            if (bound) context.unbindService(connection)
+            true
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+        val confirmedDead = if (peer == null) !bound else death.await(2000, MILLISECONDS) && !peer.isBinderAlive
+        descriptors.forEach { it.closeQuietly() }
+        if (reader == null) ioStopped.countDown()
+        if (writer == null) ioStopped.countDown()
+        val drained = ioStopped.await(1000, MILLISECONDS)
+        val pipesClosed = drained && noLivePipes(pipeTargets)
+        if (!unbound || !confirmedDead || !pipesClosed) {
+            unsafeToRebind.set(true)
+            status = Status.TEARDOWN_ERROR
+        }
+        report("Evaluator job $id | $mode $status uid=$workerUid pid=$workerPid bind=${startup}ms eval=${evalMillis}ms " +
+            "source=${source.size}B result=${resultBytes.size}B mainPss=${Debug.getPss()}KiB " +
+            "workerPss=$startPss/$endPss KiB peakRss=$peak KiB boundary=$boundary " +
+            "death=$confirmedDead beforeUnbind=$kernelDeath " +
+            "armedToExit=${if (kernelDeath && armedAt >= 0) teardownAt - armedAt else -1}ms " +
+            "teardown=${SystemClock.elapsedRealtime() - teardownAt}ms pipesClosed=$pipesClosed")
+        return Outcome(status, if (status == Status.OK) resultBytes else byteArrayOf(), workerPid, boundary, kernelDeath)
+    }
+
+    override fun close() {
+        io.shutdown()
+        callbacks.quitSafely()
+        callbacks.join(1000)
+    }
+
+    private fun noLivePipes(targets: Set<String>): Boolean {
+        val fds = File("/proc/self/fd").list() ?: return false
+        return fds.none { fd ->
+            try {
+                Os.readlink("/proc/self/fd/$fd") in targets
+            } catch (_: ErrnoException) {
+                false // The descriptor can disappear between listing and readlink.
+            }
+        }
+    }
+
+    companion object {
+        private val inFlight = AtomicBoolean()
+        private val unsafeToRebind = AtomicBoolean()
+        private val ids = AtomicInteger()
+
+        private fun validJson(bytes: ByteArray): Boolean = try {
+            JsonReader(StringReader(EvaluatorProtocol.utf8(bytes))).use { reader ->
+                reader.peek() == JsonToken.BEGIN_OBJECT && readValue(reader, 0) && reader.peek() == JsonToken.END_DOCUMENT
+            }
+        } catch (_: IOException) {
+            false
+        } catch (_: IllegalStateException) {
+            false
+        }
+
+        private fun readValue(reader: JsonReader, depth: Int): Boolean {
+            if (depth > 32) return false
+            when (reader.peek()) {
+                JsonToken.BEGIN_OBJECT -> {
+                    reader.beginObject()
+                    val keys = mutableSetOf<String>()
+                    while (reader.hasNext()) {
+                        if (!keys.add(reader.nextName()) || !readValue(reader, depth + 1)) return false
+                    }
+                    reader.endObject()
+                }
+                JsonToken.BEGIN_ARRAY -> {
+                    reader.beginArray()
+                    while (reader.hasNext()) if (!readValue(reader, depth + 1)) return false
+                    reader.endArray()
+                }
+                JsonToken.STRING, JsonToken.NUMBER -> reader.nextString()
+                JsonToken.BOOLEAN -> reader.nextBoolean()
+                JsonToken.NULL -> reader.nextNull()
+                else -> return false
+            }
+            return true
+        }
+    }
+}
