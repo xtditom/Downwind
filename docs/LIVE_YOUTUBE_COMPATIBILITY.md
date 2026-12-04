@@ -1,0 +1,41 @@
+# Controlled live YouTube compatibility
+
+Phase 1.2E.2 began from clean `main` at `ea1b1c4`. The owner approved one metadata and HTTPS format-listing operation for the prior reference video `FaX-uawBMJw` on the Infinix X6837 (Android 13 / API 33, ARM64, 4 KB pages). The direct HTTPS transfer and publication path was outside this test. [Compatibility reassessment](YOUTUBE_COMPATIBILITY_REASSESSMENT.md) · [Prior Termux reference](REFERENCE_EXTRACTION.md)
+
+The temporary build reused the authenticated QuickJS-NG allocation diagnostic core and reproduced the previous 5-second CPU / 96 MiB shim. It kept the 6.5-second independent wall timer, 5-second bind budget, 7-second parent job budget, 30-second operation deadline, 512 KiB stack, and 8 MiB source and 256 KiB result ceilings. The existing pinned yt-dlp and bundled EJS ran with the compact result adapter, without the offline timing wrapper. The two evaluator libraries matched the Phase 1.2E.1 upper profile by SHA-256. The APK passed static 16 KB ZIP alignment. The manifest, bundled wheels and the other 84 native files matched the ordinary APK.
+
+The ordinary live flag stayed false. Only the temporary probe could admit the approved video by consuming an app-private one-use ticket. The unarmed build returned the approval lock. Before arming, the device passed the isolated evaluator and resource suite, including a deliberate rejection at the 96 MiB heap ceiling, the small trusted CLI comparison, the separate isolation probe and the offline metadata and endpoint-policy checks. The temporary logger records numeric worker stages and projected format fields, without raw player source, challenge answers or media URLs.
+
+## Single live result
+
+The app stopped after **10,938 ms** with `evaluator_failed`. The isolated readiness job returned successfully. The extractor dispatched **one** actual EJS job and received `EVALUATION_ERROR` with **zero result bytes**. It entered the first HTTPS candidate, retained zero rows and stopped before final format projection. Eligible format count was unavailable, and the app returned no format IDs, codecs, resolutions, containers or sizes. The direct URL fields below are raw response counts and do not establish eligibility.
+
+| Response | HTTP / playability | Formats / adaptive | Direct URLs | Signature / legacy cipher | HLS / DASH reference |
+| --- | --- | ---: | ---: | ---: | --- |
+| Web watch page | 200 / `OK` | 0 / 7 | 0 | 0 / 0 | No / No |
+| `tv_samsung` player API | 200 / `OK` | 1 / 7 | 8 | 0 / 0 | No / No |
+| `visionos` player API | 200 / `OK` | 0 / 8 | 8 | 0 / 0 | Yes / No |
+
+The fourth response was the default `tv` player script, also HTTP 200. All four requests passed the existing policy and used verified TLS 1.3 with HTTP/1.1 ALPN. The same-video anonymous POSTs used the existing origin and visitor-header policy. The HLS reference was counted in the response and never opened. No access denial, unexpected destination, redirect, retry, remote component, fallback runtime or media request occurred.
+
+## Worker evidence
+
+The actual player job ran in PID `7559`, isolated UID `99349`. The source was **2,866,722 B**. JNI setup took 3 ms, pipe read 9 ms and UTF-8 validation 11 ms. `JS_Eval` returned after **4,196 ms wall time** and **4,350 ms of additional process CPU**. Cumulative CPU was 4,901 ms at the exception and 4,921 ms when the worker sent its result. Total job wall time including binding and teardown was 4,624 ms. The worker sent its result 4,241 ms after arming, with about 79 ms of CPU allowance and 2,259 ms on the independent wall timer remaining.
+
+QuickJS recorded **four heap-ceiling rejections and zero underlying allocator failures** during `JS_Eval`. The first rejection was an 88-byte allocation at 100,663,230 B against the 100,663,296 B ceiling. Peak engine allocation was 100,663,286 B, 10 B below the ceiling. The account fell to 1,348,831 B after the call returned and 1,348,567 B at the final snapshot. Peak process RSS was 227,388 KiB and final worker PSS was 135,470 KiB. The main app separately sampled 260,848 KiB PSS. These are different measurements and do not establish a concurrent peak total.
+
+The engine reported `exception_unknown_null` before result encoding. The allocation telemetry confirms a heap-ceiling failure in this live attempt. The exact EJS statement remains unknown. Source transport, CPU termination, an underlying allocator failure and an Android kill during evaluation were not the observed failure path. Android logged both workers as `ISOLATED NOT NEEDED` after unbind. ActivityManager recorded both deaths and the client confirmed pipe closure for both jobs. The network worker had returned. This outcome does not identify the sender of the earlier Phase 1.2C.6 `SIGKILL`. [Earlier live result](NETWORK_COMPATIBILITY.md#single-live-result)
+
+## Engineering decision
+
+The pinned isolated QuickJS stack remains useful as the small Android reference and the known-answer offline control. The actual reference listing exhausted the approved 96 MiB profile before producing output. The trace found no transport, output-encoding or cleanup defect that accounts for the failure. Keep the current product pipeline and ordinary evaluator defaults. The next approval should cover a bounded comparison against one authenticated Android V8-based runtime candidate in equivalent isolation. Node.js on the same Infinix through Termux is the prior functional reference for the EJS workload. An Android candidate still needs a verified build and runtime contract. Skip another ceiling ladder with the same QuickJS build.
+
+| Approach | Trade-off and gate |
+| --- | --- |
+| Current isolated QuickJS-NG | Small, verified ARM64 evaluator with an established source-only interface, lifecycle and cleanup checks. Its live result fell short at the approved budget. Retain it as the comparison control and revisit a targeted integration correction if a trace demonstrates one. |
+| One Android V8-based candidate | Use the same pinned EJS, result contract and parent networking policy. Establish provenance, reproducible Bionic ARM64 builds, API 29 and 16 KB support, APK and installed sizes, cold-start and evaluation CPU, whole-process memory, file and network denial, hard timeout, cancellation and pipe cleanup before deciding whether to adopt it. A Termux result does not qualify an app build. |
+| Packaging patterns from existing Android tools | Use YTDLnis's independently versioned companion packages as a distribution reference, Seal as an example of consuming a wrapper from the UI, and youtubedl-android's installed-binary lifecycle as a packaging reference. Their different payloads and process permissions do not provide comparable APK sizes or establish Downwind's isolated boundary. A wrapper replacement alone would not identify or resolve the measured evaluator bottleneck. [Prior engine research](ENGINE_RESEARCH.md) · [Runtime security review](JS_SECURITY_REVIEW.md) |
+
+## Restoration
+
+The ordinary ARM64 debug APK was reinstalled and matched its local SHA-256. The metadata screen displayed the owner approval lock, the cached metadata script matched the checked-in source, and the one-use ticket and diagnostic APK were removed. The permanent evaluator remains at 3 CPU seconds and 64 MiB, with allocation diagnostics opt-in. Only the main app process remained, with an empty cache. The two existing Downloads files matched their earlier checksums. The ordinary APK measured 59,009,148 B and its installed directory 78,283 KiB. The temporary diagnostic measured 58,705,498 B and 77,987 KiB installed. These are APK-profile measurements, with no new runtime size estimate. One live operation occurred, with no media download, repeat or production code change.
