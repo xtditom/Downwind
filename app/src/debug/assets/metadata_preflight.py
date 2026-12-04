@@ -30,7 +30,8 @@ from yt_dlp.version import __version__ as YTDLP_VERSION
 LIVE_ENABLED = False
 DIAGNOSTICS = None
 HOST = "www.youtube.com"
-PLAYER_PATH = re.compile(r"/s/player/[0-9a-f]{8}/player_ias\.vflset/en_US/base\.js")
+PLAYER_PATH = re.compile(
+    r"/s/player/[0-9a-f]{8}/(?:player_ias\.vflset/en_US/base\.js|tv-player-ias\.vflset/tv-player-ias\.js)")
 RESPONSE_LIMIT = 7 * 1024 * 1024
 READY_SOURCE = b'console.log(JSON.stringify({ready:true}));'
 REQUEST_LIMIT = 6
@@ -115,7 +116,7 @@ def validate_request(request, video_id):
             check(len(keys) == len(dict(keys)) and dict(keys).get("v") == video_id
                   and all(allowed.get(k) == v for k, v in keys), "watch_query_denied")
         else:
-            check(not query and (parts.path == "/iframe_api" or PLAYER_PATH.fullmatch(parts.path)),
+            check("?" not in request.url and (parts.path == "/iframe_api" or PLAYER_PATH.fullmatch(parts.path)),
                   "endpoint_denied")
     elif method == "POST" and parts.path in ("/youtubei/v1/player", "/youtubei/v1/next"):
         check(query == "prettyPrint=false" and isinstance(data, bytes) and len(data) <= 32768,
@@ -382,6 +383,7 @@ class MetadataDownloader(YoutubeDL):
         if standard_players:
             youtube = dict(OPTIONS["extractor_args"]["youtube"])
             youtube.pop("player_client")
+            youtube.pop("player_js_variant")
             options["extractor_args"] = {"youtube": youtube}
         super().__init__(options, auto_init=False)
         self.video_id = video_id
@@ -510,6 +512,7 @@ class MetadataExtractor(YoutubeIE):
             self.diagnostics.selection = {
                 "mode": "anonymous_defaults" if self._downloader.standard_players else "web_override",
                 "webpage_client": self._configuration_arg("webpage_client", [self._DEFAULT_WEBPAGE_CLIENT])[0],
+                "player_js_variant": self._configuration_arg("player_js_variant", [self._DEFAULT_PLAYER_JS_VARIANT])[0],
                 "player_clients": clients, "isolated_provider_available": True,
             }
         return clients
@@ -617,9 +620,12 @@ def format_summary(formats):
             continue
         exact = positive_number(raw.get("filesize"), 2**53 - 1, integer=True)
         estimate = positive_number(raw.get("filesize_approx"), 2**53 - 1, integer=True)
+        url = raw.get("url")
         entries.append({
             "format_id": label(raw.get("format_id"), r"[0-9]{1,6}(?:-(?:drc|sr|dashy|[0-9]{1,3})){0,4}"),
             "kind": kind,
+            "protocol": "https" if raw.get("protocol") in (None, "https")
+            and isinstance(url, str) and url.startswith("https://") else None,
             "width": positive_number(raw.get("width"), 32768, integer=True),
             "height": height,
             "fps": positive_number(raw.get("fps"), 1000),
@@ -674,6 +680,7 @@ def read_metadata(url, transport, evaluate, diagnostics=None, *, standard_player
 FIXTURE_VIDEO = "DwFixture01"
 FIXTURE_URL = f"https://{HOST}/watch?v={FIXTURE_VIDEO}"
 FIXTURE_PLAYER = "/s/player/0123abcd/player_ias.vflset/en_US/base.js"
+FIXTURE_TV_PLAYER = "/s/player/0123abcd/tv-player-ias.vflset/tv-player-ias.js"
 PLAYER = b"""
 (function () {
     var fixtureConfig = {signatureTimestamp:12345};
@@ -713,7 +720,7 @@ def fixture_response(request, path, headers, *, sabr_only=False):
                 + "); var ytInitialData = {\"contents\":{\"fixture\":true}}; var ytInitialPlayerResponse = "
                 + json.dumps(player) + ";</script></html>")
         return 200, page.encode(), {"Content-Type": "text/html; charset=utf-8"}
-    if path == FIXTURE_PLAYER:
+    if path in (FIXTURE_PLAYER, FIXTURE_TV_PLAYER):
         return 200, PLAYER, {"Content-Type": "application/javascript"}
     if path == "/youtubei/v1/player?prettyPrint=false":
         return 200, json.dumps(player).encode(), {"Content-Type": "application/json"}
@@ -753,7 +760,10 @@ def verify_format_projection():
           and (video["size_bytes"], video["size_kind"]) == (4000, "exact"), "fixture_video_format")
     check(audio["kind"] == "audio_only" and audio["video_codec"] is None and audio["bitrate_kbps"] == 128.5
           and (audio["size_bytes"], audio["size_kind"]) == (3000, "estimated"), "fixture_audio_format")
-    check(combined["kind"] == "combined" and combined["size_kind"] is None, "fixture_combined_format")
+    check(combined["kind"] == "combined" and combined["protocol"] == "https"
+          and combined["size_kind"] is None, "fixture_combined_format")
+    check(format_summary([dict(mixed[2], protocol="m3u8_native")])["formats"][0]["protocol"] is None,
+          "fixture_https_classification")
     check(malformed["kind"] == "unknown" and all(x is None for k, x in malformed.items() if k != "kind")
           and format_summary(None)["format_count"] == 0, "fixture_malformed_format")
     check(all(secret not in json.dumps(data, allow_nan=False)
@@ -768,19 +778,28 @@ def verify_format_projection():
 def verify_standard_players(evaluate):
     profiles = ("tv_samsung", "visionos")
     payload_clients = []
+    player_sources = []
 
     def fetch(request, path, headers):
         if request.method == "POST":
-            payload_clients.append(json.loads(request.data)["context"]["client"]["clientName"])
+            client = json.loads(request.data)["context"]["client"]
+            headers = {name.lower(): value for name, value in headers.items()}
+            check(headers.get("user-agent") == client["userAgent"]
+                  and headers.get("x-youtube-client-version") == client["clientVersion"], "fixture_client_headers")
+            payload_clients.append((client["clientName"], headers.get("x-youtube-client-name")))
+        if path.startswith("/s/player/"):
+            player_sources.append(path)
         return fixture_response(request, path, headers)
 
     diagnostics = FormatDiagnostics()
     fields, request_kinds = read_metadata(FIXTURE_URL, fetch, evaluate, diagnostics, standard_players=True)
     check(diagnostics.selection == {"mode": "anonymous_defaults", "webpage_client": "web",
-                                    "player_clients": list(profiles), "isolated_provider_available": True}
-          and diagnostics.attempted_clients == list(profiles) and payload_clients == ["TVHTML5", "VISIONOS"],
+                                    "player_js_variant": "tv", "player_clients": list(profiles),
+                                    "isolated_provider_available": True}
+          and diagnostics.attempted_clients == list(profiles) and payload_clients == [("TVHTML5", "7"), ("VISIONOS", "101")],
           "fixture_default_players")
     check(request_kinds == ["GET watch", "GET player_source", "POST player_api", "POST player_api"]
+          and player_sources == [FIXTURE_TV_PLAYER] and fields["formats"][0]["protocol"] == "https"
           and fields["format_count"] == diagnostics.projected_formats == 1
           and len(diagnostics.player_api) == 2 and diagnostics.challenge_requests == diagnostics.evaluation_jobs == 1
           and diagnostics.stages["https_retained"] == 1, "fixture_standard_projection")
@@ -801,8 +820,8 @@ def verify_standard_players(evaluate):
     with MetadataDownloader(FIXTURE_VIDEO, fetch, standard_players=True, diagnostics=diagnostics) as ydl:
         extractor = MetadataExtractor(ydl, evaluate, diagnostics)
         extractor.initialize()
-        check(not extractor._configuration_arg("player_client") and
-              extractor._configuration_arg("skip") == ["hls", "dash"], "fixture_standard_options")
+        check(not extractor._configuration_arg("player_client") and not extractor._configuration_arg("player_js_variant")
+              and extractor._configuration_arg("skip") == ["hls", "dash"], "fixture_standard_options")
         expect("unselected_player_denied", lambda: extractor._extract_player_response("web_embedded"))
         extractor._jsc_director.providers.clear()
         expect("evaluator_selection", lambda: extractor._get_requested_clients(FIXTURE_URL, {}, False))
@@ -814,6 +833,24 @@ def verify_standard_players(evaluate):
     tls = DirectHttps().tls
     check(tls.verify_mode == ssl.CERT_REQUIRED and tls.check_hostname and tls.cert_store_stats()["x509_ca"] > 0,
           "fixture_verified_tls")
+
+
+def verify_player_paths():
+    origin = f"https://{HOST}"
+    tv_url = origin + FIXTURE_TV_PLAYER
+    for path in (FIXTURE_PLAYER, FIXTURE_TV_PLAYER):
+        request = Request(origin + path, headers={"X-Goog-Visitor-Id": "fixture", "Origin": origin})
+        check(validate_request(request, FIXTURE_VIDEO) == (path, {"Accept-Encoding": "identity"}),
+              "fixture_player_path")
+    for request in (Request(tv_url + "?sample=1"), Request(tv_url + ".map"), Request(tv_url, method="HEAD"),
+                    Request(tv_url, data=b"{}"), Request(tv_url.replace("0123abcd", "0123abcde")),
+                    Request(tv_url.replace("tv-player-ias.vflset", "tv-player-es6.vflset")),
+                    Request(tv_url.replace("tv-player-ias.js", "%74v-player-ias.js"))):
+        expect("endpoint_denied", lambda: validate_request(request, FIXTURE_VIDEO))
+    for url in (tv_url.replace(HOST, "m.youtube.com"), tv_url.replace(HOST, f"{HOST}:443"),
+                tv_url.replace("https:", "http:")):
+        expect("destination_denied", lambda: validate_request(Request(url), FIXTURE_VIDEO))
+    expect("credentials_denied", lambda: validate_request(Request(tv_url, headers={"Cookie": "fixture"}), FIXTURE_VIDEO))
 
 
 def offline():
@@ -865,6 +902,8 @@ def offline():
     report.append("Format projection PASS | classification, unavailable fields, size provenance, bounds and URL redaction")
     verify_standard_players(evaluate)
     report.append("Standard players PASS | anonymous defaults, isolated challenge, denial stop, verified TLS and download lock")
+    verify_player_paths()
+    report.append("Player script policy PASS | pinned main and TV paths, exact HTTPS host, method and path, no session headers")
 
     for frame, code in ((b"\x0c", "evaluator_init"), (b"\x07", "evaluator_timeout"),
                         (b"\x08", "cancelled"), (b"\x06", "evaluator_invalid_output"),
