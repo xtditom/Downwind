@@ -12,6 +12,17 @@ Each milestone needs owner approval before implementation. The acceptance checks
 
 Within the bundled proof of concept, private staging, cancellation and FFprobe passed with a local fixture. The foreground coordinator also downloaded one approved HTTPS artifact and saved it in Android Downloads on the primary device. Offline tests verified fault handling, duplicate start rejection and recovery. The YouTube, audio extraction and stream merge acceptance checks remain open. [End-to-end download](END_TO_END_DOWNLOAD.md)
 
+## Release sequence
+
+| Stage | Approval gate |
+| --- | --- |
+| **Internal functional prototype** | Demonstrate an authorized YouTube listing and download through the bundled stack, then verify playback, cancellation and cleanup on supported devices. Keep development private. |
+| **Alpha release (required)** | Obtain separate owner approval for an early test release with a defined audience, known limitations and a feedback path. Qualify the signed build, supported device matrix, licenses, privacy and evaluator security before distributing it. |
+| **Beta release (optional)** | Schedule additional external testing only if alpha results justify it. Qualify any changes before wider distribution. |
+| **Stable release** | Resolve release blockers and pass the applicable reliability, compatibility, privacy and security checks. Confirm the update path, signing and distribution scope before publication. |
+
+Polished production UI and UX remain a deliberate later milestone after the core downloader flow is functional.
+
 ## Later milestones
 
 The proof of concept uses fixed output choices and one job at a time. The following features require approval in later milestones.
