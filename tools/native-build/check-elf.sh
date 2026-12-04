@@ -4,7 +4,7 @@ export LC_ALL=C
 
 die() { printf 'ELF check failed: %s\n' "$*" >&2; exit 1; }
 
-[[ $# -eq 3 || $# -eq 4 ]] || die 'Usage: bash check-elf.sh llvm-readelf native-lib-directory evidence-directory [ffmpeg|quickjs|openssl|quickjs-evaluator]'
+[[ $# -eq 3 || $# -eq 4 ]] || die 'Usage: bash check-elf.sh llvm-readelf native-lib-directory evidence-directory [ffmpeg|quickjs|openssl|quickjs-evaluator|node-android]'
 readelf=$1
 lib_dir=$2
 evidence=$3
@@ -15,6 +15,7 @@ case $component in
     ffmpeg) required_files=(libffmpeg.so libffprobe.so libavutil.so libavcodec.so libavformat.so);;
     quickjs) required_files=(libqjs.so);;
     quickjs-evaluator) required_files=(libdownwind_quickjs.so);;
+    node-android) required_files=(libnode.so);;
     openssl) required_files=(libcrypto_python.so libssl_python.so ossl-modules/legacy.so
         engines-3/afalg.so engines-3/capi.so engines-3/loader_attic.so engines-3/padlock.so);;
     *) die "Unknown component: $component";;
@@ -25,7 +26,7 @@ done
 
 graph="$evidence/needed.txt"
 : > "$graph"
-if [[ $component == openssl || $component == quickjs-evaluator ]]; then
+if [[ $component == openssl || $component == quickjs-evaluator || $component == node-android ]]; then
     # Inspect the whole native tree so versioned aliases cannot evade the allowlist.
     mapfile -d '' -t elf_files < <(find "$lib_dir" -mindepth 1 ! -type d -print0 | sort -z)
 else
@@ -37,6 +38,7 @@ for elf in "${elf_files[@]}"; do
     case $component in
         quickjs) [[ $name == libqjs.so ]] || die "Unexpected QuickJS native file: $name";;
         quickjs-evaluator) [[ $elf == "$lib_dir/libdownwind_quickjs.so" ]] || die "Unexpected evaluator native file: $elf";;
+        node-android) [[ $elf == "$lib_dir/libnode.so" ]] || die "Unexpected Node native file: $elf";;
         openssl)
             case ${elf#"$lib_dir/"} in
                 libcrypto_python.so|libssl_python.so|ossl-modules/legacy.so|engines-3/afalg.so|engines-3/capi.so|engines-3/loader_attic.so|engines-3/padlock.so) ;;
@@ -98,7 +100,7 @@ for elf in "${elf_files[@]}"; do
             else
                 [[ $soname == "$name" ]] || die "$name has incompatible SONAME: $soname"
             fi
-            if [[ $component == openssl || $component == quickjs-evaluator ]]; then
+            if [[ $component == openssl || $component == quickjs-evaluator || $component == node-android ]]; then
                 grep -Eq '^[[:space:]]*GNU_STACK[[:space:]].*[[:space:]]R[[:space:]]*W[[:space:]]+0x[0-9a-fA-F]+[[:space:]]*$' "$report" \
                     || die "$name lacks a non-executable GNU_STACK"
                 grep -Eq '^[[:space:]]*GNU_RELRO[[:space:]]' "$report" || die "$name lacks GNU_RELRO"
@@ -116,6 +118,12 @@ for elf in "${elf_files[@]}"; do
 
     printf '%s\n' "$name" >> "$graph"
     while IFS= read -r library; do
+        if [[ $component == node-android ]]; then
+            case $library in
+                libc.so|libdl.so|libm.so|liblog.so) ;;
+                *) die "$name requires unexpected library $library";;
+            esac
+        fi
         if [[ $component == quickjs || $component == openssl || $component == quickjs-evaluator ]]; then
             case $library in
                 libc.so|libdl.so|libm.so) ;;

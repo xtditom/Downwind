@@ -1,0 +1,16 @@
+# Build-time pins. Loaded by build-node-android.sh.
+readonly node_version=24.23.0
+readonly node_release_commit=77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5
+readonly node_source_bytes=58003852
+readonly node_source_sha256=762120ef4b869f99a4225f6b5c469a6f62e103569b4888ae0f56da82e14b404e
+readonly node_signer=5BE8A3F6C8A5C01D106C0AD820B1A390B168D356
+readonly node_keys_revision=481637f813e912c4aa3622d7964ab426c97b8e8d
+readonly node_key_sha256=5115095e2f8010c75da052ecb1cfb3af630e084f0f8daa93a863557b01b0f90a
+readonly mobile_recipe_revision=d4aedf536d035bf4eeab7a7a6e18b73d154d0ea5
+readonly ndk_archive=android-ndk-r28c-linux.zip
+readonly ndk_version=28.2.13676358
+readonly ndk_bytes=722261334
+readonly ndk_sha1=a7b54a5de87fecd125a17d54f73c446199e72a64
+readonly ndk_sha256=dfb20d396df28ca02a8c708314b814a4d961dc9074f9a161932746f815aa552f
+readonly android_api=29
+readonly jobs=2

@@ -1,0 +1,33 @@
+diff --git a/common.gypi b/common.gypi
+index b772d92..e8f2446 100644
+--- a/common.gypi
++++ b/common.gypi
+@@ -740,7 +740,8 @@
+       ['OS=="android"', {
+         'target_conditions': [
+           ['_toolset=="target"', {
+-            'defines': [ '_GLIBCXX_USE_C99_MATH' ],
++            'defines': [ '_GLIBCXX_USE_C99_MATH', '_FORTIFY_SOURCE=2' ],
++            'cflags': [ '-fstack-protector-strong' ],
+             'libraries': [ '-llog' ],
+           }],
+           ['_toolset=="host"', {
+diff --git a/node.gyp b/node.gyp
+index 930a567..ea0c6f8 100644
+--- a/node.gyp
++++ b/node.gyp
+@@ -1142,6 +1142,14 @@
+             # No need to add the flags again here.
+           ],
+         }],
++        [ 'node_shared=="true" and OS=="android"', {
++          'ldflags': [
++            '-static-libstdc++',
++            '-Wl,--exclude-libs,libc++_static.a:libc++abi.a:libunwind.a',
++            '-Wl,--build-id=sha1,--no-undefined',
++            '-Wl,-z,relro,-z,now,-z,noexecstack,-z,max-page-size=16384',
++          ],
++        }],
+         [ 'node_shared=="true" and node_module_version!="" and OS!="win"', {
+           'product_extension': '<(shlib_suffix)',
+           'xcode_settings': {

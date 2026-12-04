@@ -13,6 +13,7 @@ on:
           - quickjs
           - openssl
           - quickjs-evaluator
+          - node-android
 
 permissions:
   contents: read
@@ -184,5 +185,52 @@ jobs:
             ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/abi-check.log
             ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/abi/*.missing
             ${{ runner.temp }}/downwind-openssl/run.*/artifact/evidence/abi/unresolved-symbols.txt
+          if-no-files-found: ignore
+          retention-days: 3
+
+  node-android-arm64:
+    if: ${{ inputs.engine == 'node-android' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out the selected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and inspect the offline Node Android candidate
+        id: build
+        shell: bash
+        run: timeout --kill-after=30s 82m bash tools/native-build/build-node-android.sh "$RUNNER_TEMP/downwind-node-android"
+
+      - name: Upload qualified build outputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: node-android-arm64-api29-offline-candidate
+          path: |
+            ${{ runner.temp }}/downwind-node-android/artifacts/node-android-arm64-api29.tar.gz
+            ${{ runner.temp }}/downwind-node-android/artifacts/node-android-arm64-api29.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+      - name: Upload Node build failure logs
+        if: ${{ failure() && steps.build.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: node-android-arm64-failure-logs
+          path: |
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/verification.log
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/signature.txt
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/patch.log
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/configure.log
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/build.log
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/build-time.txt
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/strip.log
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/elf-check.log
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/elf/libnode.so.txt
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/elf/needed.txt
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/abi-check.log
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/unresolved-symbols.txt
           if-no-files-found: ignore
           retention-days: 3

@@ -1,0 +1,104 @@
+diff --git a/deps/uv/uv.gyp b/deps/uv/uv.gyp
+index 760a3cd..ad07a9d 100644
+--- a/deps/uv/uv.gyp
++++ b/deps/uv/uv.gyp
+@@ -291,8 +291,12 @@
+           'defines': [
+             '_GNU_SOURCE',
+           ],
+-          'sources': [
+-            '<@(uv_sources_android)',
++          'target_conditions': [
++            ['_toolset=="target"', {
++              'sources': ['<@(uv_sources_android)'],
++            }, {
++              'sources': ['<@(uv_sources_linux)'],
++            }],
+           ],
+           'link_settings': {
+             'libraries': [ '-ldl' ],
+diff --git a/deps/v8/src/trap-handler/trap-handler.h b/deps/v8/src/trap-handler/trap-handler.h
+index bd6f195..3ea2ded 100644
+--- a/deps/v8/src/trap-handler/trap-handler.h
++++ b/deps/v8/src/trap-handler/trap-handler.h
+@@ -15,8 +15,11 @@
+ 
+ namespace v8::internal::trap_handler {
+ 
++// Disable the trap handler for Android and its cross-build snapshot tools.
++#if V8_OS_ANDROID || defined(V8_TARGET_OS_ANDROID)
++#define V8_TRAP_HANDLER_SUPPORTED false
+ // X64 on Linux, Windows, MacOS, FreeBSD.
+-#if V8_HOST_ARCH_X64 && V8_TARGET_ARCH_X64 &&                        \
++#elif V8_HOST_ARCH_X64 && V8_TARGET_ARCH_X64 &&                        \
+     ((V8_OS_LINUX && !V8_OS_ANDROID) || V8_OS_WIN || V8_OS_DARWIN || \
+      V8_OS_FREEBSD)
+ #define V8_TRAP_HANDLER_SUPPORTED true
+diff --git a/deps/zlib/zlib.gyp b/deps/zlib/zlib.gyp
+index 12449e7..1c7ca64 100644
+--- a/deps/zlib/zlib.gyp
++++ b/deps/zlib/zlib.gyp
+@@ -186,6 +186,9 @@
+             'include_dirs': [ '<(ZLIB_ROOT)' ],
+           },
+           'conditions': [
++            ['OS=="android" and _toolset=="target"', {
++              'include_dirs': ['<(android_ndk_path)/sources/android/cpufeatures'],
++            }],
+             ['OS!="win"', {
+               'cflags!': [ '-ansi' ],
+               'cflags': [ '-Wno-implicit-fallthrough' ],
+diff --git a/tools/v8_gypfiles/v8.gyp b/tools/v8_gypfiles/v8.gyp
+index 3700018..98ac2e5 100644
+--- a/tools/v8_gypfiles/v8.gyp
++++ b/tools/v8_gypfiles/v8.gyp
+@@ -1327,7 +1327,7 @@
+         # Platforms that don't have Compare-And-Swap (CAS) support need to link atomic library
+         # to implement atomic memory access.
+         # Clang needs it for some atomic operations (https://clang.llvm.org/docs/Toolchain.html#atomics-library).
+-        ['(OS=="linux" and clang==1) or (v8_current_cpu in ["mips64", "mips64el", "arm", "riscv64", "loong64"])', {
++        ['(OS in ("linux", "android") and clang==1) or (v8_current_cpu in ["mips64", "mips64el", "arm", "riscv64", "loong64"])', {
+           'link_settings': {
+             'libraries': ['-latomic', ],
+           },
+@@ -2294,11 +2294,40 @@
+       },
+     },  # postmortem-metadata
+ 
++    {
++      'target_name': 'copy_android_cpufeatures',
++      'type': 'none',
++      'conditions': [
++        ['OS=="android"', {
++          'copies': [{
++            'files': ['<(android_ndk_path)/sources/android/cpufeatures/cpu-features.c'],
++            'destination': '<(SHARED_INTERMEDIATE_DIR)/android-cpufeatures',
++          }],
++        }],
++      ],
++    },
++    {
++      'target_name': 'android_cpufeatures',
++      'type': 'static_library',
++      'toolsets': ['target'],
++      'conditions': [
++        ['OS=="android"', {
++          'dependencies': ['copy_android_cpufeatures'],
++          'sources': ['<(SHARED_INTERMEDIATE_DIR)/android-cpufeatures/cpu-features.c'],
++          'direct_dependent_settings': {
++            'include_dirs': ['<(android_ndk_path)/sources/android/cpufeatures'],
++          },
++        }],
++      ],
++    },
+     {
+       'target_name': 'v8_zlib',
+       'type': 'static_library',
+       'toolsets': ['host', 'target'],
+       'conditions': [
++        ['OS=="android" and _toolset=="target"', {
++          'dependencies': ['android_cpufeatures#target'],
++        }],
+         ['OS=="win"', {
+           'conditions': [
+             ['"<(target_arch)"=="arm64" and _toolset=="target"', {

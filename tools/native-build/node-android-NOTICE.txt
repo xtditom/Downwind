@@ -1,0 +1,15 @@
+Node.js Android build notes
+
+The Android libuv source selection and NDK CPU-feature support adapt
+the nodejs-mobile recipe at d4aedf536d035bf4eeab7a7a6e18b73d154d0ea5.
+See https://github.com/Fogtape/nodejs-mobile/tree/d4aedf536d035bf4eeab7a7a6e18b73d154d0ea5
+and the source patch history for contributor attribution. That project's
+Node.js license is included as Node-LICENSE from the official release.
+The Android WebAssembly trap-handler guard follows the intent of the
+upstream release's android-patches/trap-handler.h.patch.
+
+The artifact includes Node-LICENSE with the Node MIT and bundled
+dependency notices, including V8, ICU and zlib. It also includes NDK
+notices for the CPU feature source and statically linked C++ runtime.
+Review the final APK's licenses, corresponding-source duties and
+notices before any distribution.
