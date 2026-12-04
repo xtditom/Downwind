@@ -191,7 +191,7 @@ jobs:
   node-android-arm64:
     if: ${{ inputs.engine == 'node-android' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 300
     steps:
       - name: Check out the selected revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -201,7 +201,7 @@ jobs:
       - name: Build and inspect the offline Node Android candidate
         id: build
         shell: bash
-        run: timeout --kill-after=30s 82m bash tools/native-build/build-node-android.sh "$RUNNER_TEMP/downwind-node-android"
+        run: timeout --kill-after=30s 290m bash tools/native-build/build-node-android.sh "$RUNNER_TEMP/downwind-node-android"
 
       - name: Upload qualified build outputs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
