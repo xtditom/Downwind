@@ -88,6 +88,19 @@ def submitted_video(url):
     return match[1]
 
 
+def request_class(request):
+    try:
+        endpoint = urlsplit(request.url).path
+    except ValueError:
+        endpoint = ""
+    kind = {"/watch": "watch", "/youtubei/v1/player": "player_api",
+            "/youtubei/v1/next": "next_api", "/iframe_api": "iframe_api"}.get(endpoint)
+    if kind is None:
+        kind = "player_source" if endpoint.startswith("/s/player/") else "other"
+    method = request.method if request.method in ("GET", "POST", "HEAD") else "OTHER"
+    return f"{method} {kind}"
+
+
 def validate_request(request, video_id):
     parts = parsed_url(request.url)
     data, method = request.data, request.method
@@ -144,16 +157,18 @@ def check_status(status):
 
 class DirectHttps:
     """Origin TLS with a pinned DNS answer per job and no automatic redirects."""
-    def __init__(self):
+    def __init__(self, diagnostics=None):
         self.tls = ssl.create_default_context(cafile=certifi.where())
         check(self.tls.verify_mode == ssl.CERT_REQUIRED and self.tls.check_hostname, "tls_configuration")
         self.addresses = None
+        self.diagnostics = diagnostics
 
     def __call__(self, request, path, headers):
         check(not any(thread.name == NETWORK_THREAD for thread in threads()), "network_busy")
         done, abandoned, lock = Event(), Event(), Lock()
         active, outcome = [], []
         deadline = monotonic() + 5
+        evidence = self.diagnostics.requests[-1] if self.diagnostics is not None else None
 
         def remaining():
             remaining_time = deadline - monotonic()
@@ -189,8 +204,12 @@ class DirectHttps:
                     connection.sock = secured
                 secured.settimeout(remaining())
                 secured.do_handshake()
+                if evidence is not None:
+                    evidence["verified_tls"] = secured.version()
                 connection.request(request.method, path, body=request.data, headers=headers)
                 with connection.getresponse() as response:
+                    if evidence is not None:
+                        evidence["http_status"] = response.status
                     check_status(response.status)
                     check(response.headers.get("Content-Encoding", "identity").lower() == "identity",
                           "response_encoding_denied")
@@ -258,6 +277,11 @@ class FormatDiagnostics:
 
     def __init__(self):
         check(YTDLP_VERSION == "2026.11.23", "diagnostic_version_mismatch")
+        self.selection = None
+        self.attempted_clients = []
+        self.requests = []
+        self.elapsed_ms = None
+        self.network_worker_remaining = None
         self.watch = None
         self.player_api = []
         self.format_inputs = []
@@ -341,6 +365,9 @@ class FormatDiagnostics:
 
     def snapshot(self):
         return {
+            "selection": self.selection, "attempted_clients": self.attempted_clients,
+            "requests": self.requests, "elapsed_ms": self.elapsed_ms,
+            "network_worker_remaining": self.network_worker_remaining,
             "watch": self.watch, "player_api": self.player_api, "format_inputs": self.format_inputs,
             "stages": self.stages, "messages": self.messages, "challenge_requests": self.challenge_requests,
             "evaluation_jobs": self.evaluation_jobs, "extractor_formats": self.extractor_formats,
@@ -349,11 +376,18 @@ class FormatDiagnostics:
 
 
 class MetadataDownloader(YoutubeDL):
-    def __init__(self, video_id, transport):
+    def __init__(self, video_id, transport, *, standard_players=False, diagnostics=None):
         plugin_dirs.value = []
-        super().__init__({**OPTIONS, "logger": QuietLogger()}, auto_init=False)
+        options = {**OPTIONS, "logger": QuietLogger()}
+        if standard_players:
+            youtube = dict(OPTIONS["extractor_args"]["youtube"])
+            youtube.pop("player_client")
+            options["extractor_args"] = {"youtube": youtube}
+        super().__init__(options, auto_init=False)
         self.video_id = video_id
         self.transport = transport
+        self.standard_players = standard_players
+        self.diagnostics = diagnostics
         self.requests = 0
         self.request_kinds = []
 
@@ -361,13 +395,18 @@ class MetadataDownloader(YoutubeDL):
         still_running()
         request = Request(request) if isinstance(request, str) else request
         check(isinstance(request, Request), "request_type_denied")
-        path, headers = validate_request(request, self.video_id)
-        check(self.requests < REQUEST_LIMIT, "request_limit")
+        kind = request_class(request)
+        try:
+            path, headers = validate_request(request, self.video_id)
+            check(self.requests < REQUEST_LIMIT, "request_limit")
+        except Stop as error:
+            if self.diagnostics is not None:
+                self.diagnostics.requests.append({"kind": kind, "denied": str(error)})
+            raise
+        if self.diagnostics is not None:
+            self.diagnostics.requests.append({"kind": kind, "allowed": True})
         self.requests += 1
-        endpoint = path.split("?", 1)[0]
-        kind = {"/watch": "watch", "/youtubei/v1/player": "player_api",
-                "/youtubei/v1/next": "next_api", "/iframe_api": "iframe_api"}.get(endpoint, "player_source")
-        self.request_kinds.append(f"{request.method} {kind}")
+        self.request_kinds.append(kind)
         status, contents, response_headers = self.transport(request, path, headers)
         check_status(status)
         return Response(BytesIO(contents), request.url, response_headers)
@@ -408,11 +447,15 @@ def result_text(frame):
 class MetadataDirector(JsChallengeRequestDirector):
     diagnostics = None
 
+    def require_isolated_provider(self):
+        provider = next(iter(self.providers.values()), None)
+        check(len(self.providers) == 1 and isinstance(provider, MetadataQuickJSJCP)
+              and provider.is_available(), "evaluator_selection")
+
     def bulk_solve(self, requests):
         if self.diagnostics is not None:
             self.diagnostics.challenge_requests += len(requests)
-        check(len(self.providers) == 1 and isinstance(next(iter(self.providers.values())), MetadataQuickJSJCP),
-              "evaluator_selection")
+        self.require_isolated_provider()
         results = super().bulk_solve(requests)
         check(len(results) == len(requests), "evaluator_challenge_failed")
         return results
@@ -423,6 +466,7 @@ class MetadataExtractor(YoutubeIE):
         self.diagnostics = diagnostics
         super().__init__(downloader)
         self.evaluate = evaluate
+        self.selected_players = ()
 
     @classmethod
     def ie_key(cls):
@@ -456,16 +500,48 @@ class MetadataExtractor(YoutubeIE):
         self._jsc_director = director
         self._downloader.add_close_hook(director.close)
 
+    def _get_requested_clients(self, url, smuggled_data, is_premium_subscriber):
+        if self._downloader.standard_players:
+            check(not self.is_authenticated and not is_premium_subscriber, "session_policy")
+            self._jsc_director.require_isolated_provider()
+        clients = super()._get_requested_clients(url, smuggled_data, is_premium_subscriber)
+        self.selected_players = tuple(clients)
+        if self.diagnostics is not None:
+            self.diagnostics.selection = {
+                "mode": "anonymous_defaults" if self._downloader.standard_players else "web_override",
+                "webpage_client": self._configuration_arg("webpage_client", [self._DEFAULT_WEBPAGE_CLIENT])[0],
+                "player_clients": clients, "isolated_provider_available": True,
+            }
+        return clients
+
+    def _check_playability(self, response, *, required):
+        if self._downloader.standard_players and isinstance(response, dict):
+            playability = response.get("playabilityStatus")
+            status = playability.get("status") if isinstance(playability, dict) else None
+            details = response.get("videoDetails")
+            check((status == "OK" or (status is None and not required)) and not self._is_agegated(response)
+                  and not (isinstance(details, dict) and details.get("isPrivate")), "player_access_denied")
+
     def _search_json(self, pattern, *args, **kwargs):
         value = super()._search_json(pattern, *args, **kwargs)
-        if self.diagnostics is not None and pattern == self._YT_INITIAL_PLAYER_RESPONSE_RE:
-            self.diagnostics.watch = self.diagnostics.response(value)
+        if pattern == self._YT_INITIAL_PLAYER_RESPONSE_RE:
+            if self.diagnostics is not None:
+                self.diagnostics.watch = self.diagnostics.response(value)
+            self._check_playability(value, required=False)
         return value
 
-    def _extract_player_response(self, *args, **kwargs):
-        result = super()._extract_player_response(*args, **kwargs)
+    def _extract_player_response(self, client, *args, **kwargs):
+        if self._downloader.standard_players:
+            # Refuse extra profiles appended by upstream in response to access errors.
+            check(client in self.selected_players, "unselected_player_denied")
+        if self.diagnostics is not None and client in self.selected_players:
+            self.diagnostics.attempted_clients.append(client)
+        result = super()._extract_player_response(client, *args, **kwargs)
         if self.diagnostics is not None:
             self.diagnostics.player_api.append(self.diagnostics.response(result))
+        if self._downloader.standard_players:
+            check(isinstance(result, dict), "player_response_missing")
+            self._check_playability(result, required=True)
         return result
 
     def _list_formats(self, video_id, microformats, video_details, player_responses, player_url, duration=None):
@@ -518,7 +594,7 @@ def format_summary(formats):
     for index, raw in enumerate(formats if isinstance(formats, list) else []):
         if index % 64 == 0:
             still_running()
-        if not isinstance(raw, dict):
+        if not isinstance(raw, dict) or raw.get("has_drm"):
             continue
         video = label(raw.get("vcodec"), VIDEO_CODEC)
         audio = label(raw.get("acodec"), AUDIO_CODEC)
@@ -565,7 +641,7 @@ def format_summary(formats):
     }
 
 
-def read_metadata(url, transport, evaluate, diagnostics=None):
+def read_metadata(url, transport, evaluate, diagnostics=None, *, standard_players=False):
     video_id = submitted_video(url)
     check(json.loads(result_text(evaluate(READY_SOURCE))) == {"ready": True}, "evaluator_unavailable")
 
@@ -574,7 +650,7 @@ def read_metadata(url, transport, evaluate, diagnostics=None):
             diagnostics.evaluation_jobs += 1
         return evaluate(source)
 
-    with MetadataDownloader(video_id, transport) as ydl:
+    with MetadataDownloader(video_id, transport, standard_players=standard_players, diagnostics=diagnostics) as ydl:
         # Call the one exact extractor. Skip YoutubeDL's download and result-expansion pipeline.
         info = MetadataExtractor(ydl, evaluate_player, diagnostics).extract(url)
         still_running()
@@ -667,6 +743,7 @@ def verify_format_projection():
          "ext": "https://media.invalid", "width": -1, "height": "720", "fps": True,
          "tbr": float("inf"), "filesize": 0, "filesize_approx": float("nan")},
         {"format_id": "sb0", "vcodec": "none", "acodec": "none", "ext": "mhtml"},
+        {"format_id": "22", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2", "has_drm": True},
         "invalid",
     ]
     data = format_summary(mixed)
@@ -686,6 +763,57 @@ def verify_format_projection():
           and len(many["available"]["heights"]) == FORMAT_VALUE_LIMIT
           and many["entries_truncated"] and many["summary_truncated"]
           and len(json.dumps(many, allow_nan=False)) < 16_000, "fixture_format_bound")
+
+
+def verify_standard_players(evaluate):
+    profiles = ("tv_samsung", "visionos")
+    payload_clients = []
+
+    def fetch(request, path, headers):
+        if request.method == "POST":
+            payload_clients.append(json.loads(request.data)["context"]["client"]["clientName"])
+        return fixture_response(request, path, headers)
+
+    diagnostics = FormatDiagnostics()
+    fields, request_kinds = read_metadata(FIXTURE_URL, fetch, evaluate, diagnostics, standard_players=True)
+    check(diagnostics.selection == {"mode": "anonymous_defaults", "webpage_client": "web",
+                                    "player_clients": list(profiles), "isolated_provider_available": True}
+          and diagnostics.attempted_clients == list(profiles) and payload_clients == ["TVHTML5", "VISIONOS"],
+          "fixture_default_players")
+    check(request_kinds == ["GET watch", "GET player_source", "POST player_api", "POST player_api"]
+          and fields["format_count"] == diagnostics.projected_formats == 1
+          and len(diagnostics.player_api) == 2 and diagnostics.challenge_requests == diagnostics.evaluation_jobs == 1
+          and diagnostics.stages["https_retained"] == 1, "fixture_standard_projection")
+
+    def deny_first_player(request, path, headers):
+        if request.method == "POST":
+            body = b'{"playabilityStatus":{"status":"LOGIN_REQUIRED"}}'
+            return 200, body, {"Content-Type": "application/json"}
+        return fixture_response(request, path, headers)
+
+    diagnostics = FormatDiagnostics()
+    expect("player_access_denied", lambda: read_metadata(FIXTURE_URL, deny_first_player, evaluate, diagnostics,
+                                                          standard_players=True))
+    check(diagnostics.attempted_clients == [profiles[0]] and diagnostics.player_api[0]["playability"] == "LOGIN_REQUIRED",
+          "fixture_player_denial_continued")
+
+    diagnostics = FormatDiagnostics()
+    with MetadataDownloader(FIXTURE_VIDEO, fetch, standard_players=True, diagnostics=diagnostics) as ydl:
+        extractor = MetadataExtractor(ydl, evaluate, diagnostics)
+        extractor.initialize()
+        check(not extractor._configuration_arg("player_client") and
+              extractor._configuration_arg("skip") == ["hls", "dash"], "fixture_standard_options")
+        expect("unselected_player_denied", lambda: extractor._extract_player_response("web_embedded"))
+        extractor._jsc_director.providers.clear()
+        expect("evaluator_selection", lambda: extractor._get_requested_clients(FIXTURE_URL, {}, False))
+        expect("download_denied", lambda: ydl.process_info({}))
+        expect("download_denied", lambda: ydl.dl())
+        expect("endpoint_denied", lambda: ydl.urlopen(f"https://{HOST}/s/player/0123abcd/unsupported/base.js"))
+        check(ydl.requests == 0 and diagnostics.requests == [{"kind": "GET player_source", "denied": "endpoint_denied"}],
+              "fixture_standard_policy")
+    tls = DirectHttps().tls
+    check(tls.verify_mode == ssl.CERT_REQUIRED and tls.check_hostname and tls.cert_store_stats()["x509_ca"] > 0,
+          "fixture_verified_tls")
 
 
 def offline():
@@ -735,6 +863,8 @@ def offline():
     report.append("Format diagnostics PASS | raw responses, missing URL, SABR and manifest flags, stage counts and redaction")
     verify_format_projection()
     report.append("Format projection PASS | classification, unavailable fields, size provenance, bounds and URL redaction")
+    verify_standard_players(evaluate)
+    report.append("Standard players PASS | anonymous defaults, isolated challenge, denial stop, verified TLS and download lock")
 
     for frame, code in ((b"\x0c", "evaluator_init"), (b"\x07", "evaluator_timeout"),
                         (b"\x08", "cancelled"), (b"\x06", "evaluator_invalid_output"),
@@ -839,7 +969,7 @@ def run():
     submitted_video(url)
     check(LIVE_ENABLED, "owner_approval_required")
     DIAGNOSTICS = FormatDiagnostics()
-    clock = monotonic()
+    started = clock = monotonic()
 
     def poll(frame, event, arg):
         nonlocal clock
@@ -854,9 +984,12 @@ def run():
     previous = sys.gettrace()
     sys.settrace(poll)
     try:
-        fields, request_kinds = read_metadata(url, DirectHttps(), evaluate_isolated, DIAGNOSTICS)
+        fields, request_kinds = read_metadata(url, DirectHttps(DIAGNOSTICS), evaluate_isolated, DIAGNOSTICS,
+                                               standard_players=True)
     finally:
         sys.settrace(previous)
+        DIAGNOSTICS.elapsed_ms = round((monotonic() - started) * 1000)
+        DIAGNOSTICS.network_worker_remaining = any(thread.name == NETWORK_THREAD for thread in threads())
     return json.dumps({"status": "ok", **fields, "request_kinds": request_kinds}, ensure_ascii=True, allow_nan=False)
 
 
