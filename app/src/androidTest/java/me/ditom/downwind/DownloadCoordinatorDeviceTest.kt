@@ -93,7 +93,8 @@ class DownloadCoordinatorDeviceTest {
             failWrite = false
             val updates = mutableListOf<DownloadUpdate>()
             val success = runJob(coordinator, valid, afterCompletion = DownloadJob::cancel) { _, update -> updates += update }
-            assertEquals(DownloadStage.entries, updates.map { it.stage }.distinct())
+            assertEquals(listOf(DownloadStage.PREPARING, DownloadStage.TRANSFERRING, DownloadStage.VALIDATING,
+                DownloadStage.PUBLISHING), updates.map { it.stage }.distinct())
             val bytes = updates.filter { it.stage == DownloadStage.TRANSFERRING }.mapNotNull { it.progress?.downloadedBytes }
             assertTrue(bytes.zipWithNext().all { (a, b) -> a < b })
             assertEquals(15_063L, bytes.last())

@@ -16,7 +16,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
-import me.ditom.downwind.transfer.TransferResult
 
 internal enum class PublicationFailure {
     INVALID_NAME, INVALID_SOURCE, CREATE_FAILED, COPY_FAILED, VERIFICATION_FAILED, COMMIT_FAILED, CANCELLED,
@@ -40,7 +39,7 @@ internal class MediaPublisher(
 
     /** Run off the UI thread. The caller keeps the staged source open and unchanged until this call returns. */
     fun publish(
-        source: TransferResult.Staged,
+        source: StagedMedia,
         requestedName: String,
         cancellation: CancellationSignal = CancellationSignal(),
         onProgress: (Long) -> Unit = {},

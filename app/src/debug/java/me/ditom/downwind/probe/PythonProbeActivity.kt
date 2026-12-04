@@ -241,6 +241,7 @@ class PythonProbeActivity : ComponentActivity() {
             val stage = when (update?.stage) {
                 DownloadStage.TRANSFERRING -> "Downloading"
                 DownloadStage.VALIDATING -> "Checking SHA-256 and media"
+                DownloadStage.PROCESSING -> "Processing media"
                 DownloadStage.PUBLISHING -> "Saving to Downloads"
                 else -> "Preparing Python and download engine"
             }
@@ -268,6 +269,7 @@ class PythonProbeActivity : ComponentActivity() {
                     else -> "Transfer failed (${outcome.reason.name.lowercase().replace('_', ' ')})."
                 }
                 is DownloadOutcome.PublicationFailed -> "Could not save to Downloads (${outcome.failure.reason.name.lowercase().replace('_', ' ')})."
+                is DownloadOutcome.PostprocessingFailed -> "Could not process media (${outcome.failure.reason.name.lowercase().replace('_', ' ')})."
             })
             if (completed.stagingCleanupFailed) Text("Private staging cleanup could not be confirmed.")
             if ((outcome is DownloadOutcome.Cancelled && outcome.pendingCleanupUnconfirmed != null) ||

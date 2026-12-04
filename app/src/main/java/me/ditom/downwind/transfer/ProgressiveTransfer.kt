@@ -1,12 +1,12 @@
 package me.ditom.downwind.transfer
 
-import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.net.URI
-import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import me.ditom.downwind.storage.MediaStaging
+import me.ditom.downwind.storage.StagedMedia
 
 internal data class TransferRequest(val url: String, val maxBytes: Long, val timeoutMillis: Long) {
     override fun toString() = "TransferRequest(maxBytes=$maxBytes, timeoutMillis=$timeoutMillis)"
@@ -24,13 +24,10 @@ internal sealed interface TransferResult {
 
     // The caller owns this private artifact until it closes it, including after publishing a copy.
     class Staged internal constructor(
-        val file: File,
-        val media: MediaInspection,
-    ) : TransferResult, Closeable {
-        override fun close() {
-            if (!file.parentFile!!.deleteRecursively()) throw IOException("Could not remove transfer staging")
-        }
-    }
+        file: File,
+        media: MediaInspection,
+        staging: MediaStaging,
+    ) : TransferResult, StagedMedia(file, media, staging)
 }
 
 internal class TransferJob {
@@ -64,30 +61,26 @@ internal class ProgressiveTransfer(
             if (System.nanoTime() - start >= budget) throw TransferException(TransferFailure.DEADLINE)
             progress?.let(onProgress)
         }
-        var directory: File? = null
+        var directory: MediaStaging? = null
         try {
             checkpoint(null)
-            val staging = Files.createTempDirectory(privateCache.toPath(), "transfer-").toFile()
+            val staging = MediaStaging.create(privateCache, "transfer-")
             directory = staging
-            val file = File(staging, "media.mp4")
+            val file = staging.file("media.mp4")
             val media = transferAndInspect(request, file, ::checkpoint)
             if (!file.isFile || file.length() != media.bytes || media.bytes !in 1..request.maxBytes) {
                 throw TransferException(TransferFailure.INVALID_MEDIA)
             }
             checkpoint(null)
             directory = null
-            return TransferResult.Staged(file, media)
+            return TransferResult.Staged(file, media, staging)
         } catch (error: Exception) {
             val reason = when (error) {
                 is TransferException -> error.failure
                 is IOException, is SecurityException -> TransferFailure.STORAGE
                 else -> TransferFailure.ENGINE
             }
-            val cleaned = try {
-                directory?.deleteRecursively() ?: true
-            } catch (_: SecurityException) {
-                false
-            }
+            val cleaned = directory?.discard() ?: true
             return TransferResult.Failure(if (cleaned) reason else TransferFailure.CLEANUP)
         } finally {
             active.set(false)
