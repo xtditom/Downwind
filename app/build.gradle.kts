@@ -63,10 +63,12 @@ abstract class PreparePythonProbe @Inject constructor(
     abstract val evaluatorArchive: RegularFileProperty
 
     @get:InputFile
+    @get:Optional
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val evaluatorSource: RegularFileProperty
 
     @get:InputFile
+    @get:Optional
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val evaluatorExports: RegularFileProperty
 
@@ -109,8 +111,6 @@ abstract class PreparePythonProbe @Inject constructor(
                 "-MediaArchive", mediaArchive.get().asFile,
                 "-QuickJsArchive", quickJsArchive.get().asFile,
                 "-EvaluatorArchive", evaluatorArchive.get().asFile,
-                "-EvaluatorSource", evaluatorSource.get().asFile,
-                "-EvaluatorExports", evaluatorExports.get().asFile,
                 "-OpenSslArchive", opensslArchive.get().asFile,
                 "-PythonWheels", pythonWheels.files.first().parentFile,
                 "-MediaFixtures", mediaFixtures.get().asFile,
@@ -119,11 +119,15 @@ abstract class PreparePythonProbe @Inject constructor(
                 "-Assets", assets.get().asFile,
                 "-Scratch", scratch.get().asFile,
             )
+            if (evaluatorSource.isPresent) {
+                args("-EvaluatorSource", evaluatorSource.get().asFile, "-EvaluatorExports", evaluatorExports.get().asFile)
+            }
         }
     }
 }
 
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    val allocationDiagnostics = providers.gradleProperty("downwindEvaluatorDiagnostics").map(String::toBoolean)
     val prepareProbe = tasks.register<PreparePythonProbe>("prepareDebugPythonProbe") {
         archive.set(rootProject.layout.projectDirectory.file(
             ".native-work/inputs/python-3.14.10-aarch64-linux-android.tar.gz",
@@ -137,8 +141,10 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
         evaluatorArchive.set(rootProject.layout.projectDirectory.file(
             ".native-work/downloads/quickjs-evaluator-ba8db47-android-arm64-api29.zip",
         ))
-        evaluatorSource.set(rootProject.layout.projectDirectory.file(".native-work/inputs/quickjs-ng-ba8db47.tar.gz"))
-        evaluatorExports.set(rootProject.layout.projectDirectory.file("tools/native-build/quickjs-evaluator.map"))
+        if (allocationDiagnostics.getOrElse(false)) {
+            evaluatorSource.set(rootProject.layout.projectDirectory.file(".native-work/inputs/quickjs-ng-ba8db47.tar.gz"))
+            evaluatorExports.set(rootProject.layout.projectDirectory.file("tools/native-build/quickjs-evaluator.map"))
+        }
         opensslArchive.set(rootProject.layout.projectDirectory.file(
             ".native-work/downloads/openssl-3.5.10-android-arm64-api29.zip",
         ))

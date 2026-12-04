@@ -9,7 +9,9 @@
 #include <sys/resource.h>
 #include <time.h>
 #include "quickjs.h"
+#ifdef DOWNWIND_ALLOCATION_DIAGNOSTICS
 #include "downwind-allocation.h"
+#endif
 
 enum {
     OK, EVALUATION_ERROR, OUTPUT_LIMIT, INTERRUPTED, NO_OUTPUT,
@@ -24,13 +26,16 @@ enum {
 
 typedef struct {
     int64_t deadline_ms;
+#ifdef DOWNWIND_ALLOCATION_DIAGNOSTICS
     JSRuntime *sampling_runtime;
     int64_t next_allocation_sample_ms;
+#endif
     int status;
     char *output;
     size_t length;
 } Evaluation;
 
+#ifdef DOWNWIND_ALLOCATION_DIAGNOSTICS
 static void report_allocations(JSRuntime *runtime, const char *phase) {
     DownwindAllocationStats stats;
     Downwind_GetAllocationStats(runtime, &stats);
@@ -41,6 +46,9 @@ static void report_allocations(JSRuntime *runtime, const char *phase) {
         phase, stats.current, stats.peak, stats.limit, stats.limit_rejections, stats.allocator_failures,
         stats.first_failure_kind, stats.first_failure_current, stats.first_failure_request, stats.first_failure_credit);
 }
+#else
+#define report_allocations(runtime, phase) ((void)0)
+#endif
 
 static void stage(const char *name) {
     struct timespec clock;
@@ -66,11 +74,13 @@ static int interrupt(JSContext *context, void *opaque) {
     if (clock_gettime(CLOCK_BOOTTIME, &now) != 0) return 1;
     int64_t mono = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
     if (mono >= job->deadline_ms) return 1;
+#ifdef DOWNWIND_ALLOCATION_DIAGNOSTICS
     // Read engine state from its owning thread, including jobs killed before reply.
     if (job->sampling_runtime && mono >= job->next_allocation_sample_ms) {
         job->next_allocation_sample_ms = mono + 250;
         report_allocations(job->sampling_runtime, "eval_sample");
     }
+#endif
     return 0;
 }
 
@@ -187,9 +197,13 @@ static void evaluate(Evaluation *job, const char *source, size_t length) {
                     // The pinned export exposes parsing, compilation and execution as one call.
                     report_allocations(runtime, "eval_begin");
                     stage("js_eval_start");
+#ifdef DOWNWIND_ALLOCATION_DIAGNOSTICS
                     job->sampling_runtime = runtime;
+#endif
                     JSValue value = JS_Eval(context, source, length, "<ejs>", JS_EVAL_TYPE_GLOBAL);
+#ifdef DOWNWIND_ALLOCATION_DIAGNOSTICS
                     job->sampling_runtime = NULL;
+#endif
                     stage("js_eval_done");
                     report_allocations(runtime, "eval_end");
                     if (interrupt(context, job)) {

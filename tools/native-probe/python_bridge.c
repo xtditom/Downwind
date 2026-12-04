@@ -51,6 +51,74 @@ static PyObject *evaluate_isolated(PyObject *self, PyObject *source) {
 
 static PyMethodDef isolated_method = { "evaluate_isolated", evaluate_isolated, METH_O, NULL };
 
+static PyObject *poll_transfer(PyObject *self, PyObject *args) {
+    long long downloaded, total;
+    if (!PyArg_ParseTuple(args, "LL", &downloaded, &total)) return NULL;
+    IsolatedTransport *transport = PyCapsule_GetPointer(self, "downwind.transfer");
+    if (!transport) return NULL;
+    JNIEnv *env = transport->env;
+    jint status;
+    Py_BEGIN_ALLOW_THREADS
+    status = (*env)->CallIntMethod(env, transport->callback, transport->method, (jlong)downloaded, (jlong)total);
+    Py_END_ALLOW_THREADS
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        status = 3;
+    }
+    return PyLong_FromLong(status);
+}
+
+static PyMethodDef transfer_method = { "poll_transfer", poll_transfer, METH_VARARGS, NULL };
+
+static PyObject *transfer_string(JNIEnv *env, jstring value) {
+    const char *bytes = (*env)->GetStringUTFChars(env, value, NULL);
+    if (!bytes) return NULL;
+    PyObject *string = PyUnicode_DecodeFSDefault(bytes);
+    (*env)->ReleaseStringUTFChars(env, value, bytes);
+    return string;
+}
+
+JNIEXPORT jstring JNICALL
+Java_me_ditom_downwind_probe_PythonProbe_runTransfer(
+    JNIEnv *env, jobject instance, jstring native_dir, jstring file, jstring url,
+    jlong max_bytes, jstring scenario, jobject callback
+) {
+    (void)instance;
+    jclass type = (*env)->GetObjectClass(env, callback);
+    if (!type) return NULL;
+    jmethodID method = (*env)->GetMethodID(env, type, "poll", "(JJ)I");
+    (*env)->DeleteLocalRef(env, type);
+    if (!method) return NULL;
+
+    PyGILState_STATE gil = PyGILState_Ensure();
+    IsolatedTransport bridge = { .env = env, .callback = callback, .method = method };
+    // The fixture and downloader call synchronously. The capsule expires before JNI returns.
+    PyObject *capsule = PyCapsule_New(&bridge, "downwind.transfer", NULL);
+    PyObject *poll = capsule ? PyCFunction_New(&transfer_method, capsule) : NULL;
+    PyObject *args[6] = {
+        transfer_string(env, native_dir), transfer_string(env, file), transfer_string(env, url),
+        PyLong_FromLongLong(max_bytes), transfer_string(env, scenario), poll,
+    };
+    PyObject *module = PyImport_ImportModule("downwind_transfer_fixture");
+    PyObject *run = module ? PyObject_GetAttrString(module, "run") : NULL;
+    PyObject *report = NULL;
+    jstring result = NULL;
+    if (run && args[0] && args[1] && args[2] && args[3] && args[4] && args[5]) {
+        report = PyObject_Vectorcall(run, args, 6, NULL);
+        const char *json = report ? PyUnicode_AsUTF8(report) : NULL;
+        if (json) result = (*env)->NewStringUTF(env, json);
+    }
+    if (capsule) PyCapsule_SetName(capsule, "downwind.transfer.expired");
+    Py_XDECREF(report);
+    Py_XDECREF(run);
+    Py_XDECREF(module);
+    for (size_t i = 0; i < 6; i++) Py_XDECREF(args[i]);
+    Py_XDECREF(capsule);
+    PyErr_Clear();
+    PyGILState_Release(gil);
+    return result;
+}
+
 static jstring python_error(JNIEnv *env) {
     PyObject *error = PyErr_GetRaisedException();
     PyObject *description = error ? PyObject_Str(error) : NULL;

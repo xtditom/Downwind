@@ -10,6 +10,8 @@ Each milestone needs owner approval before implementation. The acceptance checks
 | **1.4 · Interface and reliability** | Light, standard dark and true-black OLED themes pass a readability and accessibility smoke test. Test the agreed lifecycle and background behavior, backup rules and failure recovery. Measure release-candidate startup, APK size, installed size and memory. Verify the app again with release optimizations enabled. |
 | **1.5 · First release readiness** | A signed architecture-specific APK passes install, update and download checks and runs on a verified 16 KB `arm64-v8a` environment. Approve dependency licenses, notices and source obligations, the project license and distribution access. Verify that the app checks the intended GitHub Releases source and that Android requires the user to approve installation. Obtain owner approval before publication. |
 
+Within the bundled proof of concept, verify private staging, cancellation and FFprobe first with a local progressive fixture. The next gate is one owner-approved direct HTTPS artifact with a fixed endpoint policy and a known expected result. Keep the YouTube, audio extraction and stream merge acceptance checks for the full milestone.
+
 ## Later milestones
 
 The proof of concept uses fixed output choices and one job at a time. The following features require approval in later milestones.

@@ -3,8 +3,8 @@ param(
     [Parameter(Mandatory)][string]$MediaArchive,
     [Parameter(Mandatory)][string]$QuickJsArchive,
     [Parameter(Mandatory)][string]$EvaluatorArchive,
-    [Parameter(Mandatory)][string]$EvaluatorSource,
-    [Parameter(Mandatory)][string]$EvaluatorExports,
+    [string]$EvaluatorSource,
+    [string]$EvaluatorExports,
     [Parameter(Mandatory)][string]$OpenSslArchive,
     [Parameter(Mandatory)][string]$PythonWheels,
     [Parameter(Mandatory)][string]$MediaFixtures,
@@ -70,8 +70,14 @@ Get-ChildItem -LiteralPath (Join-Path $verifiedMedia 'lib/arm64-v8a') -File | Fo
 }
 Copy-Item -LiteralPath (Join-Path $verifiedQuickJs 'lib/arm64-v8a/libqjs.so') -Destination $arm64
 $evaluator = Join-Path $arm64 'libdownwind_quickjs.so'
-& (Join-Path $PSScriptRoot 'Build-DiagnosticEvaluator.ps1') -SourceArchive $EvaluatorSource `
-    -ExportMap $EvaluatorExports -Toolchain $Toolchain -Scratch $Scratch -Library $evaluator
+$evaluatorFlags = @()
+if ($EvaluatorSource) {
+    & (Join-Path $PSScriptRoot 'Build-DiagnosticEvaluator.ps1') -SourceArchive $EvaluatorSource `
+        -ExportMap $EvaluatorExports -Toolchain $Toolchain -Scratch $Scratch -Library $evaluator
+    $evaluatorFlags += '-DDOWNWIND_ALLOCATION_DIAGNOSTICS'
+} else {
+    Copy-Item -LiteralPath (Join-Path $verifiedEvaluator 'lib/arm64-v8a/libdownwind_quickjs.so') -Destination $evaluator
+}
 
 $pythonAssets = Join-Path $Assets 'python-probe'
 $pythonLib = Join-Path $pythonAssets 'lib'
@@ -96,6 +102,9 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'https_probe.py') -Destination $
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'engine_probe.py') -Destination $pythonAssets
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'isolated_engine_probe.py') -Destination $pythonAssets
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'downwind_ejs.py') -Destination $stdlib
+foreach ($module in @('downwind_transfer.py', 'downwind_transfer_fixture.py')) {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $module) -Destination $stdlib
+}
 & (Join-Path $PSScriptRoot 'New-TlsFixtures.ps1') -Destination (Join-Path $Assets 'tls-probe')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'javascript-probe') -Destination $Assets -Recurse
 $fixtures = (New-Item -ItemType Directory -Path (Join-Path $pythonAssets 'media-fixtures')).FullName
@@ -116,5 +125,5 @@ if ($LASTEXITCODE -ne 0) { throw 'Probe executable compilation failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Isolation probe JNI compilation failed.' }
 $hardening = @('-fvisibility=hidden', '-fstack-protector-strong', '-D_FORTIFY_SOURCE=2',
     '-Wl,--no-undefined,-z,max-page-size=16384,-z,relro,-z,now,-z,noexecstack,-soname,libdownwind_evaluator_jni.so')
-& $clang @flags @hardening '-shared' '-fPIC' '-I' (Join-Path $verifiedEvaluator 'include') (Join-Path $PSScriptRoot 'quickjs_evaluator_jni.c') $evaluator '-llog' '-o' (Join-Path $arm64 'libdownwind_evaluator_jni.so')
+& $clang @flags @hardening @evaluatorFlags '-shared' '-fPIC' '-I' (Join-Path $verifiedEvaluator 'include') (Join-Path $PSScriptRoot 'quickjs_evaluator_jni.c') $evaluator '-llog' '-o' (Join-Path $arm64 'libdownwind_evaluator_jni.so')
 if ($LASTEXITCODE -ne 0) { throw 'Evaluator JNI compilation failed.' }

@@ -1,0 +1,70 @@
+package me.ditom.downwind
+
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import me.ditom.downwind.transfer.MediaInspection
+import me.ditom.downwind.transfer.ProgressiveTransfer
+import me.ditom.downwind.transfer.TransferFailure
+import me.ditom.downwind.transfer.TransferJob
+import me.ditom.downwind.transfer.TransferProgress
+import me.ditom.downwind.transfer.TransferRequest
+import me.ditom.downwind.transfer.TransferResult
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ProgressiveTransferTest {
+    @get:Rule val cache = TemporaryFolder()
+    private val valid = TransferRequest("https://transfer.invalid/video.mp4", 10, 10_000)
+
+    @Test fun rejectsInvalidRequestsBeforeStagingOrCallingEngine() {
+        val transfer = ProgressiveTransfer(cache.root) { _, _, _ -> error("Unexpected engine call") }
+        val requests = listOf("http://a.invalid/b", "https://user@a.invalid/b", "https://a.invalid/b#fragment",
+            "https://a.invalid:8080/b", "https://a.invalid", "https://a.invalid/a b", "https://a.invalid/" + "x".repeat(2048))
+            .map { valid.copy(url = it) } + listOf(valid.copy(maxBytes = 0), valid.copy(timeoutMillis = 30_001))
+        requests.forEach { assertEquals(TransferResult.Failure(TransferFailure.INVALID_INPUT), transfer.stage(it)) }
+        assertTrue(cache.root.list().orEmpty().isEmpty())
+    }
+
+    @Test fun deniesASecondActiveJobAndRecoversAfterCancellation() {
+        val started = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val engine = ProgressiveTransfer(cache.root) { _, output, poll ->
+            output.writeBytes(byteArrayOf(1))
+            started.countDown()
+            check(resume.await(5, TimeUnit.SECONDS))
+            poll(TransferProgress(1, null))
+            MediaInspection(1, 1000, setOf("h264"))
+        }
+        val worker = Executors.newSingleThreadExecutor()
+        val job = TransferJob()
+        try {
+            val first = worker.submit<TransferResult> { engine.stage(valid, job) }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            assertEquals(TransferResult.Failure(TransferFailure.BUSY), engine.stage(valid))
+            job.cancel()
+            resume.countDown()
+            assertEquals(TransferResult.Failure(TransferFailure.CANCELLED), first.get(5, TimeUnit.SECONDS))
+            assertTrue(cache.root.list().orEmpty().isEmpty())
+            (engine.stage(valid) as TransferResult.Staged).use { assertTrue(it.file.exists()) }
+            assertTrue(cache.root.list().orEmpty().isEmpty())
+        } finally {
+            resume.countDown()
+            worker.shutdownNow()
+        }
+    }
+
+    @Test fun surfacesStagingFailureAndRejectsMismatchedOutput() {
+        val file = cache.newFile()
+        val missingCache = ProgressiveTransfer(file) { _, _, _ -> error("Unexpected engine call") }
+        assertEquals(TransferResult.Failure(TransferFailure.STORAGE), missingCache.stage(valid))
+        val transfer = ProgressiveTransfer(cache.root) { _, output, _ ->
+            output.writeBytes(byteArrayOf(1))
+            MediaInspection(2, 1000, setOf("h264"))
+        }
+        assertEquals(TransferResult.Failure(TransferFailure.INVALID_MEDIA), transfer.stage(valid))
+        assertEquals(listOf(file.name), cache.root.list().orEmpty().toList())
+    }
+}

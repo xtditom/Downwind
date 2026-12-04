@@ -11,6 +11,17 @@ import java.nio.file.Files
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
+import me.ditom.downwind.transfer.MediaInspection
+import me.ditom.downwind.transfer.ProgressiveTransfer
+import me.ditom.downwind.transfer.TransferException
+import me.ditom.downwind.transfer.TransferFailure
+import me.ditom.downwind.transfer.TransferJob
+import me.ditom.downwind.transfer.TransferProgress
+import me.ditom.downwind.transfer.TransferRequest
+import me.ditom.downwind.transfer.TransferResult
+import org.json.JSONObject
+
+internal enum class OfflineTransferCase { VALID, INTERRUPTED, UNKNOWN_LENGTH, STORAGE, INVALID_MEDIA, INCOMPLETE_MEDIA }
 
 internal object PythonProbe {
     private const val TAG = "DownwindProbe"
@@ -28,6 +39,53 @@ internal object PythonProbe {
 
     private external fun initialize(home: String): String?
     private external fun runScript(script: String, argument: String, transport: EvaluationTransport? = null): String
+    private external fun runTransfer(
+        nativeDir: String, file: String, url: String, maxBytes: Long, scenario: String, callback: TransferPoll,
+    ): String?
+
+    private fun interface TransferPoll {
+        fun poll(downloaded: Long, total: Long): Int
+    }
+
+    fun runOfflineTransfer(
+        context: Context,
+        request: TransferRequest,
+        scenario: OfflineTransferCase,
+        job: TransferJob,
+        onProgress: (TransferProgress) -> Unit,
+        onResult: (TransferResult) -> Unit,
+    ) {
+        worker.execute {
+            val engine = ProgressiveTransfer(context.cacheDir) { input, file, checkpoint ->
+                try {
+                    prepareInterpreter(context, mutableListOf())
+                    checkpoint(null)
+                    val callback = TransferPoll { downloaded, total ->
+                        try {
+                            checkpoint(if (downloaded < 0) null else TransferProgress(downloaded, total.takeIf { it >= 0 }))
+                            0
+                        } catch (error: TransferException) {
+                            when (error.failure) {
+                                TransferFailure.CANCELLED -> 1
+                                TransferFailure.DEADLINE -> 2
+                                else -> 3
+                            }
+                        }
+                    }
+                    val json = runTransfer(context.applicationInfo.nativeLibraryDir, file.absolutePath, input.url,
+                        input.maxBytes, scenario.name, callback) ?: throw TransferException(TransferFailure.ENGINE)
+                    val report = JSONObject(json)
+                    if (report.has("failure")) throw TransferException(TransferFailure.valueOf(report.getString("failure")))
+                    val codecs = report.getJSONArray("codecs")
+                    MediaInspection(report.getLong("bytes"), report.getLong("duration_ms"),
+                        (0 until codecs.length()).map(codecs::getString).toSet())
+                } catch (_: LinkageError) {
+                    throw TransferException(TransferFailure.ENGINE)
+                }
+            }
+            onResult(engine.stage(request, job, onProgress))
+        }
+    }
 
     private fun interface EvaluationTransport {
         fun evaluate(source: ByteArray): ByteArray
