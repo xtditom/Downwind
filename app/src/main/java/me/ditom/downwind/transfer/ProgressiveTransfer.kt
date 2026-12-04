@@ -22,7 +22,7 @@ internal enum class TransferFailure {
 internal sealed interface TransferResult {
     data class Failure(val reason: TransferFailure) : TransferResult
 
-    // The caller owns this private artifact until it closes it or publishes a copy.
+    // The caller owns this private artifact until it closes it, including after publishing a copy.
     class Staged internal constructor(
         val file: File,
         val media: MediaInspection,
@@ -41,7 +41,7 @@ internal class TransferJob {
 
 internal class TransferException(val failure: TransferFailure) : Exception()
 
-// Call on a background thread. A staged result is ready for publication by a later milestone.
+// Call on a background thread. A staged result is ready for publication.
 internal class ProgressiveTransfer(
     private val privateCache: File,
     private val transferAndInspect: (

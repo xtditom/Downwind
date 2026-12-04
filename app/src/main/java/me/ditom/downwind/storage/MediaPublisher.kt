@@ -1,0 +1,154 @@
+package me.ditom.downwind.storage
+
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.net.Uri
+import android.os.CancellationSignal
+import android.os.Environment
+import android.os.OperationCanceledException
+import android.provider.BaseColumns._ID
+import android.provider.MediaStore
+import android.provider.MediaStore.MediaColumns.DISPLAY_NAME
+import android.provider.MediaStore.MediaColumns.IS_PENDING
+import android.provider.MediaStore.MediaColumns.MIME_TYPE
+import android.provider.MediaStore.MediaColumns.RELATIVE_PATH
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
+import me.ditom.downwind.transfer.TransferResult
+
+internal enum class PublicationFailure {
+    INVALID_NAME, INVALID_SOURCE, CREATE_FAILED, COPY_FAILED, VERIFICATION_FAILED, COMMIT_FAILED, CANCELLED,
+}
+
+internal sealed interface PublicationResult {
+    data class Published(val uri: Uri, val displayName: String, val mimeType: String, val bytes: Long) : PublicationResult
+
+    // The file is committed. A failed metadata read must not trigger another publication.
+    data class CommittedMetadataUnavailable(val uri: Uri, val bytes: Long) : PublicationResult
+
+    // A non-null URI means the provider did not confirm removal of the new entry.
+    data class Failure(val reason: PublicationFailure, val cleanupUnconfirmed: Uri? = null) : PublicationResult
+}
+
+internal class MediaPublisher(
+    private val resolver: ContentResolver,
+    private val openOutput: (Uri) -> OutputStream? = { resolver.openOutputStream(it, "wt") },
+) {
+    private val downloads = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+
+    /** Run off the UI thread. The caller keeps the staged source open and unchanged until this call returns. */
+    fun publish(
+        source: TransferResult.Staged,
+        requestedName: String,
+        cancellation: CancellationSignal = CancellationSignal(),
+        onProgress: (Long) -> Unit = {},
+    ): PublicationResult {
+        val name = PublicationName.parse(requestedName) ?: return PublicationResult.Failure(PublicationFailure.INVALID_NAME)
+        val bytes = source.media.bytes
+        var pending: Uri? = null
+        var commitStarted = false
+        var failure = PublicationFailure.INVALID_SOURCE
+        try {
+            cancellation.throwIfCanceled()
+            if (bytes <= 0 || !source.file.isFile || source.file.length() != bytes) {
+                return PublicationResult.Failure(failure)
+            }
+
+            failure = PublicationFailure.CREATE_FAILED
+            // MediaStore assigns a unique on-disk name when inserting a new row.
+            val uri = resolver.insert(downloads, ContentValues().apply {
+                put(DISPLAY_NAME, name.displayName)
+                put(MIME_TYPE, name.mimeType)
+                put(RELATIVE_PATH, DESTINATION)
+                put(IS_PENDING, 1)
+            }) ?: return PublicationResult.Failure(failure)
+            pending = uri
+            val entry = readEntry(uri) ?: throw IOException("Missing pending entry")
+            if (!entry.pending || entry.path != DESTINATION || entry.mimeType != name.mimeType ||
+                entry.displayName.isBlank()
+            ) throw IOException("Unexpected pending entry metadata")
+
+            failure = PublicationFailure.COPY_FAILED
+            cancellation.throwIfCanceled()
+            val original = source.file.inputStream().use { input ->
+                val output = openOutput(uri) ?: throw IOException("Provider did not open the pending file")
+                output.use { fingerprint(input, bytes, cancellation, it, onProgress) }
+            }
+
+            failure = PublicationFailure.VERIFICATION_FAILED
+            val copy = resolver.openInputStream(uri)?.use { fingerprint(it, bytes, cancellation) }
+            if (copy == null || !MessageDigest.isEqual(original, copy)) throw IOException("Pending file differs from source")
+
+            failure = PublicationFailure.COMMIT_FAILED
+            cancellation.throwIfCanceled()
+            // Once this update begins, cancellation no longer rolls it back.
+            commitStarted = true
+            val publishedValues = ContentValues().apply { put(IS_PENDING, 0) }
+            if (resolver.update(uri, publishedValues, "$IS_PENDING = ?", arrayOf("1")) == 1) {
+                return readPublished(uri, bytes) ?: PublicationResult.CommittedMetadataUnavailable(uri, bytes)
+            }
+        } catch (_: OperationCanceledException) {
+            failure = PublicationFailure.CANCELLED
+        } catch (_: Exception) {
+            // Preserve the failed stage and run the same pending-row cleanup for I/O and provider failures.
+        }
+
+        if (commitStarted && pending != null) {
+            readPublished(pending, bytes)?.let { return it }
+        }
+        return PublicationResult.Failure(failure, pending?.takeUnless(::removePending))
+    }
+
+    private fun fingerprint(
+        input: InputStream,
+        expectedBytes: Long,
+        cancellation: CancellationSignal,
+        output: OutputStream? = null,
+        onProgress: (Long) -> Unit = {},
+    ): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(8192)
+        var bytes = 0L
+        while (true) {
+            cancellation.throwIfCanceled()
+            val count = input.read(buffer)
+            if (count == -1) break
+            if (count > expectedBytes - bytes) throw IOException("File exceeds expected byte count")
+            cancellation.throwIfCanceled()
+            output?.write(buffer, 0, count)
+            digest.update(buffer, 0, count)
+            bytes += count
+            onProgress(bytes)
+        }
+        if (bytes != expectedBytes) throw IOException("File is shorter than expected")
+        return digest.digest()
+    }
+
+    private data class Entry(val displayName: String, val mimeType: String, val path: String, val pending: Boolean)
+
+    private fun readPublished(uri: Uri, bytes: Long): PublicationResult.Published? = runCatching {
+        readEntry(uri)?.takeIf { !it.pending }?.let {
+            PublicationResult.Published(uri, it.displayName, it.mimeType, bytes)
+        }
+    }.getOrNull()
+
+    private fun readEntry(uri: Uri): Entry? = resolver.query(
+        uri, arrayOf(DISPLAY_NAME, MIME_TYPE, RELATIVE_PATH, IS_PENDING), null, null, null,
+    )?.use { cursor ->
+        if (!cursor.moveToFirst() || cursor.isNull(0) || cursor.isNull(1) || cursor.isNull(2) || cursor.isNull(3)) null
+        else Entry(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getInt(3) == 1)
+    }
+
+    private fun removePending(uri: Uri): Boolean {
+        if (runCatching { resolver.delete(uri, "$IS_PENDING = ?", arrayOf("1")) }.getOrNull() == 1) return true
+        return runCatching {
+            resolver.query(uri, arrayOf(_ID), null, null, null)?.use { !it.moveToFirst() } == true
+        }.getOrDefault(false)
+    }
+
+    companion object {
+        val DESTINATION = "${Environment.DIRECTORY_DOWNLOADS}/Downwind/"
+    }
+}
