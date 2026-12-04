@@ -10,6 +10,7 @@ import me.ditom.downwind.transfer.TransferJob
 import me.ditom.downwind.transfer.TransferProgress
 import me.ditom.downwind.transfer.TransferRequest
 import me.ditom.downwind.transfer.TransferResult
+import me.ditom.downwind.transfer.TransferRole
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -66,5 +67,22 @@ class ProgressiveTransferTest {
         }
         assertEquals(TransferResult.Failure(TransferFailure.INVALID_MEDIA), transfer.stage(valid))
         assertEquals(listOf(file.name), cache.root.list().orEmpty().toList())
+    }
+
+    @Test fun validatesTheRequestedRoleAndExpectedLengthBeforeReturningStaging() {
+        val transfer = ProgressiveTransfer(cache.root) { _, output, poll ->
+            poll(TransferProgress(1, 2))
+            output.writeBytes(byteArrayOf(1, 2))
+            MediaInspection(2, 1000, setOf("aac"), m4a = true)
+        }
+        assertEquals(TransferResult.Failure(TransferFailure.INVALID_MEDIA),
+            transfer.stage(valid.copy(role = TransferRole.VIDEO_ONLY)))
+        assertEquals(TransferResult.Failure(TransferFailure.ARTIFACT_MISMATCH),
+            transfer.stage(valid.copy(role = TransferRole.AUDIO_ONLY, expectedBytes = 1)))
+        assertTrue(cache.root.list().orEmpty().isEmpty())
+        (transfer.stage(valid.copy(role = TransferRole.AUDIO_ONLY, expectedBytes = 2)) as TransferResult.Staged).use {
+            assertTrue(it.media.m4a)
+        }
+        assertTrue(cache.root.list().orEmpty().isEmpty())
     }
 }

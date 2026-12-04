@@ -16,10 +16,12 @@ import me.ditom.downwind.storage.PublicationFailure
 import me.ditom.downwind.storage.PublicationName
 import me.ditom.downwind.storage.PublicationResult
 import me.ditom.downwind.storage.StagedMedia
+import me.ditom.downwind.transfer.OperationDeadline
 import me.ditom.downwind.transfer.TransferFailure
 import me.ditom.downwind.transfer.TransferJob
 import me.ditom.downwind.transfer.TransferProgress
 import me.ditom.downwind.transfer.TransferResult
+import me.ditom.downwind.transfer.TransferRole
 
 internal enum class DownloadStage { PREPARING, TRANSFERRING, VALIDATING, PROCESSING, PUBLISHING }
 
@@ -27,12 +29,14 @@ internal data class DownloadUpdate(
     val stage: DownloadStage,
     val progress: TransferProgress? = null,
     val processing: MediaProcessingProgress? = null,
+    val stream: TransferRole? = null,
+    val streamProgress: TransferProgress? = null,
 )
 
 internal sealed interface DownloadOutcome {
     data class Saved(val publication: PublicationResult.Published) : DownloadOutcome
     data class SavedWithoutMetadata(val publication: PublicationResult.CommittedMetadataUnavailable) : DownloadOutcome
-    data class TransferFailed(val reason: TransferFailure) : DownloadOutcome
+    data class TransferFailed(val reason: TransferFailure, val stream: TransferRole? = null) : DownloadOutcome
     data class PostprocessingFailed(val failure: MediaPostprocessResult.Failure) : DownloadOutcome
     data class PublicationFailed(val failure: PublicationResult.Failure) : DownloadOutcome
     data class Cancelled(val pendingCleanupUnconfirmed: Uri? = null) : DownloadOutcome
@@ -40,8 +44,8 @@ internal sealed interface DownloadOutcome {
 
 internal data class DownloadResult(val outcome: DownloadOutcome, val stagingCleanupFailed: Boolean = false)
 
-internal class DownloadJob internal constructor() {
-    internal val transfer = TransferJob()
+internal class DownloadJob internal constructor(deadline: OperationDeadline) {
+    internal val transfer = TransferJob(deadline)
     internal val publication = CancellationSignal()
 
     fun cancel() {
@@ -60,8 +64,13 @@ internal fun interface DownloadStager {
     fun stage(job: TransferJob, onUpdate: (DownloadUpdate) -> Unit): TransferResult
 }
 
-internal class DownloadCoordinator(private val worker: Executor, private val publisher: MediaPublisher) {
+internal class DownloadCoordinator(
+    private val worker: Executor,
+    private val publisher: MediaPublisher,
+    private val nanoTime: () -> Long = System::nanoTime,
+) {
     private val active = AtomicBoolean()
+    private val unreapedChild = AtomicBoolean()
 
     /** Accepted jobs emit updates and one result on the worker. Rejections have no callbacks. */
     fun start(
@@ -77,12 +86,91 @@ internal class DownloadCoordinator(private val worker: Executor, private val pub
         }
         when (transfer) {
             is TransferResult.Staged -> Preparation.Ready(transfer)
-            is TransferResult.Failure -> {
-                val outcome = if (transfer.reason == TransferFailure.CANCELLED) DownloadOutcome.Cancelled()
-                else DownloadOutcome.TransferFailed(transfer.reason)
-                Preparation.Failed(DownloadResult(outcome, transfer.reason == TransferFailure.CLEANUP))
+            is TransferResult.Failure -> transferFailure(transfer.reason)
+        }
+    }
+
+    /** Transfers the planned sources sequentially and owns every staged artifact it receives. */
+    fun start(
+        displayName: String,
+        plan: DownloadPlan,
+        transfer: DownloadTransfer,
+        processor: MediaPostprocessor,
+        timeoutMillis: Long = 30_000,
+        onUpdate: (DownloadUpdate) -> Unit,
+        onResult: (DownloadResult) -> Unit,
+    ): DownloadStart = startJob(displayName, onUpdate, onResult, timeoutMillis) { job, update ->
+        if (PublicationName.parse(displayName)?.mimeType != plan.outputMime) return@startJob invalidOutputName()
+        val owned = mutableListOf<StagedMedia>()
+        var prepared: Preparation? = null
+        var cleanupFailed: Boolean
+        try {
+            prepared = preparePlan(plan, transfer, processor, job, update, owned)
+        } finally {
+            val result = prepared
+            if (result is Preparation.Ready) owned.remove(result.source)
+            val keepInputs = result is Preparation.Failed &&
+                (result.result.outcome as? DownloadOutcome.PostprocessingFailed)?.failure?.inputReleaseUnconfirmed == true
+            cleanupFailed = keepInputs
+            if (!keepInputs) owned.forEach { if (!closeStaging(it)) cleanupFailed = true }
+        }
+        when (val result = checkNotNull(prepared)) {
+            is Preparation.Ready -> result.copy(stagingCleanupFailed = cleanupFailed)
+            is Preparation.Failed -> result.copy(result = result.result.copy(
+                stagingCleanupFailed = result.result.stagingCleanupFailed || cleanupFailed))
+        }
+    }
+
+    private fun preparePlan(
+        plan: DownloadPlan,
+        transfer: DownloadTransfer,
+        processor: MediaPostprocessor,
+        job: DownloadJob,
+        update: (DownloadUpdate) -> Unit,
+        owned: MutableList<StagedMedia>,
+    ): Preparation {
+        val sources = plan.sources()
+        val totals = sources.map { it.expectedBytes }.toMutableList()
+        var stagedBytes = 0L
+        for ((index, request) in sources.withIndex()) {
+            var received = 0L
+            fun emit(stage: DownloadStage, progress: TransferProgress?) {
+                if (progress != null) {
+                    received = progress.downloadedBytes
+                    progress.totalBytes?.let { totals[index] = it }
+                }
+                val total = totals.filterNotNull().takeIf { it.size == totals.size }?.sum()
+                update(DownloadUpdate(stage, TransferProgress(stagedBytes + received, total), stream = request.role,
+                    streamProgress = TransferProgress(received, totals[index])))
+            }
+            job.transfer.stopReason()?.let { return transferFailure(it, request.role) }
+            emit(DownloadStage.TRANSFERRING, null)
+            job.transfer.stopReason()?.let { return transferFailure(it, request.role) }
+            val result = try {
+                transfer.stage(request, job.transfer) { event ->
+                    if (event.stage == DownloadStage.VALIDATING || event.progress != null) emit(event.stage, event.progress)
+                }
+            } catch (_: Exception) {
+                TransferResult.Failure(TransferFailure.ENGINE)
+            }
+            when (result) {
+                is TransferResult.Failure -> return transferFailure(result.reason, request.role)
+                is TransferResult.Staged -> {
+                    owned += result
+                    val bytes = result.media.bytes
+                    emit(DownloadStage.VALIDATING, TransferProgress(bytes, bytes))
+                    stagedBytes += bytes
+                }
             }
         }
+        val first = owned.first()
+        val postprocess = when (plan) {
+            is DownloadPlan.Progressive -> null
+            is DownloadPlan.SaveAudio -> if (first.media.m4a) null else MediaPostprocessRequest.ExtractAudio(first.file)
+            is DownloadPlan.ExtractAudio -> MediaPostprocessRequest.ExtractAudio(first.file)
+            is DownloadPlan.Merge -> MediaPostprocessRequest.Merge(first.file, owned[1].file)
+        }
+        return if (postprocess == null) Preparation.Ready(first) else preparePostprocessing(processor, postprocess, job, update)
     }
 
     /** The caller keeps the input files open and unchanged until the result callback. */
@@ -97,12 +185,18 @@ internal class DownloadCoordinator(private val worker: Executor, private val pub
             is MediaPostprocessRequest.Merge -> "video/mp4"
             is MediaPostprocessRequest.ExtractAudio -> "audio/mp4"
         }
-        if (PublicationName.parse(displayName)?.mimeType != mime) {
-            return@startJob Preparation.Failed(DownloadResult(
-                DownloadOutcome.PublicationFailed(PublicationResult.Failure(PublicationFailure.INVALID_NAME))))
-        }
+        if (PublicationName.parse(displayName)?.mimeType != mime) return@startJob invalidOutputName()
+        preparePostprocessing(processor, request, job, update)
+    }
+
+    private fun preparePostprocessing(
+        processor: MediaPostprocessor,
+        request: MediaPostprocessRequest,
+        job: DownloadJob,
+        update: (DownloadUpdate) -> Unit,
+    ): Preparation {
         update(DownloadUpdate(DownloadStage.PROCESSING))
-        when (val processed = processor.stage(request, job.transfer) {
+        return when (val processed = processor.stage(request, job.transfer) {
             update(DownloadUpdate(DownloadStage.PROCESSING, processing = it))
         }) {
             is MediaPostprocessResult.Completed -> Preparation.Ready(processed.artifact)
@@ -114,8 +208,17 @@ internal class DownloadCoordinator(private val worker: Executor, private val pub
         }
     }
 
+    private fun transferFailure(reason: TransferFailure, role: TransferRole? = null): Preparation.Failed {
+        val outcome = if (reason == TransferFailure.CANCELLED) DownloadOutcome.Cancelled()
+        else DownloadOutcome.TransferFailed(reason, role)
+        return Preparation.Failed(DownloadResult(outcome, reason == TransferFailure.CLEANUP))
+    }
+
+    private fun invalidOutputName() = Preparation.Failed(DownloadResult(
+        DownloadOutcome.PublicationFailed(PublicationResult.Failure(PublicationFailure.INVALID_NAME))))
+
     private sealed interface Preparation {
-        data class Ready(val source: StagedMedia) : Preparation
+        data class Ready(val source: StagedMedia, val stagingCleanupFailed: Boolean = false) : Preparation
         data class Failed(val result: DownloadResult) : Preparation
     }
 
@@ -123,10 +226,16 @@ internal class DownloadCoordinator(private val worker: Executor, private val pub
         displayName: String,
         onUpdate: (DownloadUpdate) -> Unit,
         onResult: (DownloadResult) -> Unit,
+        timeoutMillis: Long = 30_000,
         prepare: (DownloadJob, (DownloadUpdate) -> Unit) -> Preparation,
     ): DownloadStart {
+        require(timeoutMillis in 1..30_000)
         if (!active.compareAndSet(false, true)) return DownloadStart.Busy
-        val job = DownloadJob()
+        if (unreapedChild.get()) {
+            active.set(false)
+            return DownloadStart.Unavailable
+        }
+        val job = DownloadJob(OperationDeadline(timeoutMillis, nanoTime))
         try {
             worker.execute {
                 val result = try {
@@ -136,6 +245,10 @@ internal class DownloadCoordinator(private val worker: Executor, private val pub
                             onUpdate(update)
                         } catch (_: RuntimeException) {
                             // The observer cannot change the transfer or publication result.
+                        }
+                    }.also { result ->
+                        if ((result.outcome as? DownloadOutcome.PostprocessingFailed)?.failure?.inputReleaseUnconfirmed == true) {
+                            unreapedChild.set(true)
                         }
                     }
                 } finally {
@@ -157,27 +270,22 @@ internal class DownloadCoordinator(private val worker: Executor, private val pub
         update: (DownloadUpdate) -> Unit,
     ): DownloadResult {
         update(DownloadUpdate(DownloadStage.PREPARING))
-        val source = when (val prepared = prepare(job, update)) {
+        val prepared = when (val prepared = prepare(job, update)) {
             is Preparation.Failed -> return prepared.result
-            is Preparation.Ready -> prepared.source
+            is Preparation.Ready -> prepared
         }
-        var cleanupFailed = false
+        val source = prepared.source
+        var cleanupFailed: Boolean
         val publication = try {
             val total = source.media.bytes
             update(DownloadUpdate(DownloadStage.PUBLISHING, TransferProgress(0, total)))
-            publisher.publish(source, displayName, job.publication) { bytes ->
+            publisher.publish(source, displayName, job.publication, deadlineExpired = job.transfer::isExpired) { bytes ->
                 update(DownloadUpdate(DownloadStage.PUBLISHING, TransferProgress(bytes, total)))
             }
         } catch (_: Exception) {
             PublicationResult.Failure(PublicationFailure.COPY_FAILED)
         } finally {
-            try {
-                source.close()
-            } catch (_: IOException) {
-                cleanupFailed = true
-            } catch (_: SecurityException) {
-                cleanupFailed = true
-            }
+            cleanupFailed = !closeStaging(source)
         }
         // The publisher owns the commit point. A later cancel must preserve its saved outcome.
         val outcome = when (publication) {
@@ -187,6 +295,15 @@ internal class DownloadCoordinator(private val worker: Executor, private val pub
                 DownloadOutcome.Cancelled(publication.cleanupUnconfirmed)
             } else DownloadOutcome.PublicationFailed(publication)
         }
-        return DownloadResult(outcome, stagingCleanupFailed = cleanupFailed)
+        return DownloadResult(outcome, stagingCleanupFailed = cleanupFailed || prepared.stagingCleanupFailed)
+    }
+
+    private fun closeStaging(source: StagedMedia): Boolean = try {
+        source.close()
+        true
+    } catch (_: IOException) {
+        false
+    } catch (_: SecurityException) {
+        false
     }
 }

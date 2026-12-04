@@ -85,7 +85,8 @@ class ProgressiveDownloader(YoutubeDL):
 def inspect_media(executable, target, checkpoint):
     command = [str(executable), "-v", "error", "-max_alloc", "33554432", "-protocol_whitelist", "file",
                "-format_whitelist", "mov", "-enable_drefs", "0", "-count_packets", "-show_entries",
-               "format=duration:stream=codec_type,codec_name,nb_read_packets,nb_frames", "-of", "json", str(target)]
+               "format=duration:format_tags=major_brand:stream=codec_type,codec_name,nb_read_packets,nb_frames",
+               "-of", "json", str(target)]
     checkpoint()
     with subprocess.Popen(command, shell=False, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as child, selectors.DefaultSelector() as poll:
@@ -117,7 +118,9 @@ def inspect_media(executable, target, checkpoint):
                 child.wait()
     try:
         info = json.loads(output)
-        duration = float(info["format"]["duration"])
+        format_info = info["format"]
+        duration = float(format_info["duration"])
+        m4a = format_info.get("tags", {}).get("major_brand", "").strip() == "M4A"
         streams = info["streams"]
         supported = {"video": "h264", "audio": "aac"}
         if not math.isfinite(duration) or not 0.001 <= duration <= 86400 or not 1 <= len(streams) <= 2:
@@ -132,7 +135,8 @@ def inspect_media(executable, target, checkpoint):
             codecs.add(codec)
     except (KeyError, TypeError, ValueError):
         raise TransferError("INVALID_MEDIA") from None
-    return {"bytes": target.stat().st_size, "duration_ms": round(duration * 1000), "codecs": sorted(codecs)}
+    return {"bytes": target.stat().st_size, "duration_ms": round(duration * 1000),
+            "codecs": sorted(codecs), "m4a": m4a}
 
 
 def stage(native_dir, filename, url, limit, open_response, poll_job, *, verify=None, evidence=None):

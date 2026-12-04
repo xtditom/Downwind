@@ -18,7 +18,7 @@ import java.io.OutputStream
 import java.security.MessageDigest
 
 internal enum class PublicationFailure {
-    INVALID_NAME, INVALID_SOURCE, CREATE_FAILED, COPY_FAILED, VERIFICATION_FAILED, COMMIT_FAILED, CANCELLED,
+    INVALID_NAME, INVALID_SOURCE, CREATE_FAILED, COPY_FAILED, VERIFICATION_FAILED, COMMIT_FAILED, CANCELLED, DEADLINE,
 }
 
 internal sealed interface PublicationResult {
@@ -42,6 +42,7 @@ internal class MediaPublisher(
         source: StagedMedia,
         requestedName: String,
         cancellation: CancellationSignal = CancellationSignal(),
+        deadlineExpired: () -> Boolean = { false },
         onProgress: (Long) -> Unit = {},
     ): PublicationResult {
         val name = PublicationName.parse(requestedName) ?: return PublicationResult.Failure(PublicationFailure.INVALID_NAME)
@@ -49,8 +50,12 @@ internal class MediaPublisher(
         var pending: Uri? = null
         var commitStarted = false
         var failure = PublicationFailure.INVALID_SOURCE
-        try {
+        fun checkpoint() {
             cancellation.throwIfCanceled()
+            if (deadlineExpired()) throw PublicationDeadline()
+        }
+        try {
+            checkpoint()
             if (bytes <= 0 || !source.file.isFile || source.file.length() != bytes) {
                 return PublicationResult.Failure(failure)
             }
@@ -70,19 +75,20 @@ internal class MediaPublisher(
             ) throw IOException("Unexpected pending entry metadata")
 
             failure = PublicationFailure.COPY_FAILED
-            cancellation.throwIfCanceled()
+            checkpoint()
             val original = source.file.inputStream().use { input ->
                 val output = openOutput(uri) ?: throw IOException("Provider did not open the pending file")
-                output.use { fingerprint(input, bytes, cancellation, it, onProgress) }
+                output.use { fingerprint(input, bytes, ::checkpoint, it, onProgress) }
             }
 
             failure = PublicationFailure.VERIFICATION_FAILED
-            val copy = resolver.openInputStream(uri)?.use { fingerprint(it, bytes, cancellation) }
+            checkpoint()
+            val copy = resolver.openInputStream(uri)?.use { fingerprint(it, bytes, ::checkpoint) }
             if (copy == null || !MessageDigest.isEqual(original, copy)) throw IOException("Pending file differs from source")
 
             failure = PublicationFailure.COMMIT_FAILED
-            cancellation.throwIfCanceled()
-            // Once this update begins, cancellation no longer rolls it back.
+            checkpoint()
+            // Once this update begins, neither cancellation nor deadline expiry rolls it back.
             commitStarted = true
             val publishedValues = ContentValues().apply { put(IS_PENDING, 0) }
             if (resolver.update(uri, publishedValues, "$IS_PENDING = ?", arrayOf("1")) == 1) {
@@ -90,6 +96,8 @@ internal class MediaPublisher(
             }
         } catch (_: OperationCanceledException) {
             failure = PublicationFailure.CANCELLED
+        } catch (_: PublicationDeadline) {
+            failure = PublicationFailure.DEADLINE
         } catch (_: Exception) {
             // Preserve the failed stage and run the same pending-row cleanup for I/O and provider failures.
         }
@@ -103,7 +111,7 @@ internal class MediaPublisher(
     private fun fingerprint(
         input: InputStream,
         expectedBytes: Long,
-        cancellation: CancellationSignal,
+        checkpoint: () -> Unit,
         output: OutputStream? = null,
         onProgress: (Long) -> Unit = {},
     ): ByteArray {
@@ -111,11 +119,11 @@ internal class MediaPublisher(
         val buffer = ByteArray(8192)
         var bytes = 0L
         while (true) {
-            cancellation.throwIfCanceled()
+            checkpoint()
             val count = input.read(buffer)
             if (count == -1) break
             if (count > expectedBytes - bytes) throw IOException("File exceeds expected byte count")
-            cancellation.throwIfCanceled()
+            checkpoint()
             output?.write(buffer, 0, count)
             digest.update(buffer, 0, count)
             bytes += count
@@ -124,6 +132,8 @@ internal class MediaPublisher(
         if (bytes != expectedBytes) throw IOException("File is shorter than expected")
         return digest.digest()
     }
+
+    private class PublicationDeadline : Exception()
 
     private data class Entry(val displayName: String, val mimeType: String, val path: String, val pending: Boolean)
 

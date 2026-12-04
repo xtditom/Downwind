@@ -14,6 +14,7 @@ import java.util.zip.ZipInputStream
 import me.ditom.downwind.download.DownloadCoordinator
 import me.ditom.downwind.download.DownloadStage
 import me.ditom.downwind.download.DownloadStager
+import me.ditom.downwind.download.DownloadTransfer
 import me.ditom.downwind.download.DownloadUpdate
 import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.transfer.MediaInspection
@@ -61,10 +62,16 @@ internal object PythonProbe {
         onResult: (TransferResult) -> Unit,
     ) = runProgressiveTransfer(context, request, scenario.name, job, onProgress, onResult)
 
-    fun downloadCoordinator(publisher: MediaPublisher) = DownloadCoordinator(worker, publisher)
+    fun downloadCoordinator(publisher: MediaPublisher, nanoTime: () -> Long = System::nanoTime) =
+        DownloadCoordinator(worker, publisher, nanoTime)
 
     fun offlineDownload(context: Context, request: TransferRequest, scenario: OfflineTransferCase) =
         downloadStager(context, request, scenario.name)
+
+    fun offlinePlanTransfer(context: Context, scenario: (TransferRequest) -> OfflineTransferCase = { OfflineTransferCase.VALID }) =
+        DownloadTransfer { request, job, update ->
+            downloadStager(context, request, scenario(request).name).stage(job, update)
+        }
 
     fun controlledDownload(context: Context, request: TransferRequest, claim: () -> Unit) =
         downloadStager(context, request, "CONTROLLED_HTTPS", claim)
@@ -147,7 +154,7 @@ internal object PythonProbe {
                 if (report.has("failure")) throw TransferException(TransferFailure.valueOf(report.getString("failure")))
                 val codecs = report.getJSONArray("codecs")
                 val media = MediaInspection(report.getLong("bytes"), report.getLong("duration_ms"),
-                    (0 until codecs.length()).map(codecs::getString).toSet())
+                    (0 until codecs.length()).map(codecs::getString).toSet(), report.optBoolean("m4a"))
                 if (scenario == "CONTROLLED_HTTPS") {
                     Log.i(TAG, "Controlled FFprobe bytes=${media.bytes} duration_ms=${media.durationMs} codecs=${media.codecs}")
                 }

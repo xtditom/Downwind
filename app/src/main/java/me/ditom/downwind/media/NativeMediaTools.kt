@@ -79,7 +79,11 @@ internal class NativeMediaTools(
     }
 
     private fun terminate(child: Process) {
-        child.destroyForcibly()
+        try {
+            child.destroyForcibly()
+        } catch (_: Exception) {
+            if (child.isAlive) throw MediaChildNotReaped()
+        }
         val deadline = System.nanoTime() + MILLISECONDS.toNanos(2_000)
         var interrupted = Thread.interrupted()
         try {

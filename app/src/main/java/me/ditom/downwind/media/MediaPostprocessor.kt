@@ -31,7 +31,11 @@ internal data class MediaProcessingProgress(val processedMs: Long, val expectedM
 internal sealed interface MediaPostprocessResult {
     /** Owns only the verified output. It can outlive the input files. */
     data class Completed(val artifact: StagedMedia) : MediaPostprocessResult
-    data class Failure(val reason: MediaPostprocessFailure, val exitCode: Int? = null) : MediaPostprocessResult
+    data class Failure(
+        val reason: MediaPostprocessFailure,
+        val exitCode: Int? = null,
+        val inputReleaseUnconfirmed: Boolean = false,
+    ) : MediaPostprocessResult
 }
 
 internal class MediaPostprocessor(
@@ -52,7 +56,7 @@ internal class MediaPostprocessor(
         val started = System.nanoTime()
         fun checkpoint() {
             if (job.isCancelled()) fail(MediaPostprocessFailure.CANCELLED)
-            if (System.nanoTime() - started >= MILLISECONDS.toNanos(timeoutMillis.toLong())) {
+            if (job.isExpired() || System.nanoTime() - started >= MILLISECONDS.toNanos(timeoutMillis.toLong())) {
                 fail(MediaPostprocessFailure.DEADLINE)
             }
         }
@@ -135,7 +139,8 @@ internal class MediaPostprocessor(
             // Preserve the job directory if child termination could not be confirmed.
             val cleaned = error !is MediaChildNotReaped && (directory?.discard() ?: true)
             return if (cleaned) MediaPostprocessResult.Failure(reason, (error as? Stop)?.exitCode)
-            else MediaPostprocessResult.Failure(MediaPostprocessFailure.CLEANUP)
+            else MediaPostprocessResult.Failure(MediaPostprocessFailure.CLEANUP,
+                inputReleaseUnconfirmed = error is MediaChildNotReaped)
         } finally {
             active.set(false)
         }

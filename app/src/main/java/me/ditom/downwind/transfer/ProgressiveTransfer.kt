@@ -8,11 +8,28 @@ import java.util.concurrent.atomic.AtomicBoolean
 import me.ditom.downwind.storage.MediaStaging
 import me.ditom.downwind.storage.StagedMedia
 
-internal data class TransferRequest(val url: String, val maxBytes: Long, val timeoutMillis: Long) {
-    override fun toString() = "TransferRequest(maxBytes=$maxBytes, timeoutMillis=$timeoutMillis)"
+internal enum class TransferRole {
+    PROGRESSIVE, COMBINED, VIDEO_ONLY, AUDIO_ONLY;
+
+    fun accepts(codecs: Set<String>) = when (this) {
+        PROGRESSIVE -> codecs.isNotEmpty() && codecs.all { it == "h264" || it == "aac" }
+        COMBINED -> codecs == setOf("h264", "aac")
+        VIDEO_ONLY -> codecs == setOf("h264")
+        AUDIO_ONLY -> codecs == setOf("aac")
+    }
+}
+
+internal data class TransferRequest(
+    val url: String,
+    val maxBytes: Long,
+    val timeoutMillis: Long,
+    val expectedBytes: Long? = null,
+    val role: TransferRole = TransferRole.PROGRESSIVE,
+) {
+    override fun toString() = "TransferRequest(role=$role, maxBytes=$maxBytes, timeoutMillis=$timeoutMillis)"
 }
 internal data class TransferProgress(val downloadedBytes: Long, val totalBytes: Long?)
-internal data class MediaInspection(val bytes: Long, val durationMs: Long, val codecs: Set<String>)
+internal data class MediaInspection(val bytes: Long, val durationMs: Long, val codecs: Set<String>, val m4a: Boolean = false)
 
 internal enum class TransferFailure {
     INVALID_INPUT, BUSY, POLICY_DENIED, INTERRUPTED, CANCELLED, DEADLINE, SIZE_LIMIT,
@@ -30,10 +47,17 @@ internal sealed interface TransferResult {
     ) : TransferResult, StagedMedia(file, media, staging)
 }
 
-internal class TransferJob {
+internal class TransferJob(private val deadline: OperationDeadline? = null) {
     private val cancelled = AtomicBoolean()
     fun cancel() = cancelled.set(true)
     internal fun isCancelled() = cancelled.get()
+    internal fun isExpired() = deadline?.expired() == true
+
+    internal fun stopReason(): TransferFailure? = when {
+        isCancelled() -> TransferFailure.CANCELLED
+        isExpired() -> TransferFailure.DEADLINE
+        else -> null
+    }
 }
 
 internal class TransferException(val failure: TransferFailure) : Exception()
@@ -57,9 +81,16 @@ internal class ProgressiveTransfer(
         val start = System.nanoTime()
         val budget = TimeUnit.MILLISECONDS.toNanos(request.timeoutMillis)
         fun checkpoint(progress: TransferProgress?) {
-            if (job.isCancelled()) throw TransferException(TransferFailure.CANCELLED)
+            job.stopReason()?.let { throw TransferException(it) }
             if (System.nanoTime() - start >= budget) throw TransferException(TransferFailure.DEADLINE)
-            progress?.let(onProgress)
+            if (progress != null) {
+                request.expectedBytes?.let { expected ->
+                    if (progress.downloadedBytes > expected || progress.totalBytes?.let { it != expected } == true) {
+                        throw TransferException(TransferFailure.ARTIFACT_MISMATCH)
+                    }
+                }
+                onProgress(progress)
+            }
         }
         var directory: MediaStaging? = null
         try {
@@ -71,6 +102,10 @@ internal class ProgressiveTransfer(
             if (!file.isFile || file.length() != media.bytes || media.bytes !in 1..request.maxBytes) {
                 throw TransferException(TransferFailure.INVALID_MEDIA)
             }
+            if (request.expectedBytes?.let { it != media.bytes } == true) {
+                throw TransferException(TransferFailure.ARTIFACT_MISMATCH)
+            }
+            if (!request.role.accepts(media.codecs)) throw TransferException(TransferFailure.INVALID_MEDIA)
             checkpoint(null)
             directory = null
             return TransferResult.Staged(file, media, staging)
@@ -89,6 +124,7 @@ internal class ProgressiveTransfer(
 
     private fun valid(request: TransferRequest): Boolean {
         if (request.maxBytes !in 1..32L * 1024 * 1024 || request.timeoutMillis !in 1..30_000) return false
+        if (request.expectedBytes?.let { it !in 1..request.maxBytes } == true) return false
         if (request.url.length !in 1..2048 || request.url.any { it.code !in 33..126 }) return false
         val url = runCatching { URI(request.url) }.getOrNull() ?: return false
         return url.scheme == "https" && url.host != null && url.userInfo == null && url.fragment == null &&

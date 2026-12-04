@@ -109,7 +109,7 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'downwind_https_checks.py') -Des
 & (Join-Path $PSScriptRoot 'New-TlsFixtures.ps1') -Destination (Join-Path $Assets 'tls-probe')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'javascript-probe') -Destination $Assets -Recurse
 $fixtures = (New-Item -ItemType Directory -Path (Join-Path $pythonAssets 'media-fixtures')).FullName
-foreach ($fixture in @('h264.mp4', 'aac.m4a', 'vp9.webm', 'opus.webm')) {
+foreach ($fixture in @('h264.mp4', 'aac.m4a', 'vp9.webm', 'opus.webm', 'combined.mp4', 'aac.mp4')) {
     Copy-Item -LiteralPath (Join-Path $MediaFixtures $fixture) -Destination $fixtures
 }
 Copy-Item -LiteralPath (Join-Path $verifiedMedia 'licenses') -Destination (Join-Path $Assets 'ffmpeg-licenses') -Recurse
