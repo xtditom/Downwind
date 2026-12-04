@@ -1,4 +1,4 @@
-"""Debug-only response source. No socket, resolver or external URL is used."""
+"""Debug-only transfer entry point. The default scenarios use a bundled file."""
 
 import io
 import json
@@ -12,7 +12,7 @@ FIXTURE_URL = "https://transfer.invalid/fixture.mp4"
 
 
 def run(native_dir, filename, url, limit, scenario, poll_job):
-    def open_fixture(request_url):
+    def open_fixture(request_url, checkpoint):
         if request_url != FIXTURE_URL:
             raise TransferError("POLICY_DENIED")
         fixture = (Path(sys.prefix) / "media-fixtures" / "h264.mp4").read_bytes()
@@ -27,6 +27,10 @@ def run(native_dir, filename, url, limit, scenario, poll_job):
         if scenario == "INCOMPLETE_MEDIA":
             fixture = fixture[:6000]
         return io.BytesIO(fixture), len(fixture)
+
+    if scenario == "CONTROLLED_HTTPS":
+        from downwind_transfer_controlled import run_controlled
+        return run_controlled(native_dir, filename, url, limit, poll_job)
 
     try:
         return json.dumps(stage(native_dir, filename, url, limit, open_fixture, poll_job))

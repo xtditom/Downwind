@@ -7,6 +7,7 @@ import selectors
 import subprocess
 import sys
 from pathlib import Path
+from time import monotonic
 
 from yt_dlp import YoutubeDL
 from yt_dlp.downloader.http import HttpFD
@@ -71,7 +72,7 @@ class ProgressiveDownloader(YoutubeDL):
             raise TransferError("POLICY_DENIED")
         self.checkpoint()
         # The supplied opener owns endpoint, redirect and TLS policy and returns only a validated body.
-        body, length = self.open_response(request.url)
+        body, length = self.open_response(request.url, self.checkpoint)
         self.response = BoundedResponse(body, self.url, length, self.limit, self.checkpoint)
         if length is not None and not (0 < length <= self.limit):
             raise TransferError("SIZE_LIMIT" if length > self.limit else "INVALID_MEDIA")
@@ -134,7 +135,7 @@ def inspect_media(executable, target, checkpoint):
     return {"bytes": target.stat().st_size, "duration_ms": round(duration * 1000), "codecs": sorted(codecs)}
 
 
-def stage(native_dir, filename, url, limit, open_response, poll_job):
+def stage(native_dir, filename, url, limit, open_response, poll_job, *, verify=None, evidence=None):
     def checkpoint(downloaded=-1, total=-1):
         code = poll_job(downloaded, total)
         if code:
@@ -149,11 +150,14 @@ def stage(native_dir, filename, url, limit, open_response, poll_job):
                 checkpoint(event["downloaded_bytes"], event.get("total_bytes") or -1)
 
         client.add_progress_hook(progress)
+        started = monotonic()
         try:
             completed, _ = client.download(str(target), {"url": url})
         finally:
             if downloader.response is not None:
                 downloader.response.close()
+            if evidence is not None:
+                evidence["transfer_ms"] = round((monotonic() - started) * 1000)
         checkpoint()
         if not completed or not target.is_file():
             raise TransferError("INVALID_MEDIA")
@@ -162,4 +166,11 @@ def stage(native_dir, filename, url, limit, open_response, poll_job):
             raise TransferError("INTERRUPTED")
         if not 0 < size <= limit:
             raise TransferError("SIZE_LIMIT")
-        return inspect_media(Path(native_dir) / "libffprobe.so", target, checkpoint)
+        if verify is not None:
+            verify(target, checkpoint)
+        started = monotonic()
+        try:
+            return inspect_media(Path(native_dir) / "libffprobe.so", target, checkpoint)
+        finally:
+            if evidence is not None:
+                evidence["ffprobe_ms"] = round((monotonic() - started) * 1000)

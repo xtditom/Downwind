@@ -16,7 +16,7 @@ internal data class MediaInspection(val bytes: Long, val durationMs: Long, val c
 
 internal enum class TransferFailure {
     INVALID_INPUT, BUSY, POLICY_DENIED, INTERRUPTED, CANCELLED, DEADLINE, SIZE_LIMIT,
-    STORAGE, INVALID_MEDIA, ENGINE, CLEANUP,
+    TLS, UNEXPECTED_RESPONSE, ARTIFACT_MISMATCH, STORAGE, INVALID_MEDIA, ENGINE, CLEANUP,
 }
 
 internal sealed interface TransferResult {

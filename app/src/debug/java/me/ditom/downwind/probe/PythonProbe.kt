@@ -54,6 +54,37 @@ internal object PythonProbe {
         job: TransferJob,
         onProgress: (TransferProgress) -> Unit,
         onResult: (TransferResult) -> Unit,
+    ) = runProgressiveTransfer(context, request, scenario.name, job, onProgress, onResult)
+
+    fun runControlledHttpsTransfer(
+        context: Context,
+        request: TransferRequest,
+        job: TransferJob,
+        onProgress: (TransferProgress) -> Unit,
+        onResult: (TransferResult) -> Unit,
+    ) = runProgressiveTransfer(context, request, "CONTROLLED_HTTPS", job, onProgress, onResult)
+
+    fun runOfflineHttpsChecks(context: Context, onResult: (String) -> Unit) {
+        worker.execute {
+            val result = try {
+                val home = prepareInterpreter(context, mutableListOf())
+                runScript(File(home, "downwind_https_checks.py").absolutePath, "offline")
+            } catch (_: Exception) {
+                "HTTPS policy checks FAIL | runner"
+            } catch (_: LinkageError) {
+                "HTTPS policy checks FAIL | runtime"
+            }
+            onResult(result)
+        }
+    }
+
+    private fun runProgressiveTransfer(
+        context: Context,
+        request: TransferRequest,
+        scenario: String,
+        job: TransferJob,
+        onProgress: (TransferProgress) -> Unit,
+        onResult: (TransferResult) -> Unit,
     ) {
         worker.execute {
             val engine = ProgressiveTransfer(context.cacheDir) { input, file, checkpoint ->
@@ -73,8 +104,9 @@ internal object PythonProbe {
                         }
                     }
                     val json = runTransfer(context.applicationInfo.nativeLibraryDir, file.absolutePath, input.url,
-                        input.maxBytes, scenario.name, callback) ?: throw TransferException(TransferFailure.ENGINE)
+                        input.maxBytes, scenario, callback) ?: throw TransferException(TransferFailure.ENGINE)
                     val report = JSONObject(json)
+                    report.optJSONObject("evidence")?.let { Log.i(TAG, "Controlled HTTPS $it") }
                     if (report.has("failure")) throw TransferException(TransferFailure.valueOf(report.getString("failure")))
                     val codecs = report.getJSONArray("codecs")
                     MediaInspection(report.getLong("bytes"), report.getLong("duration_ms"),
