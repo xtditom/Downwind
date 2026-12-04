@@ -64,6 +64,14 @@ abstract class PreparePythonProbe @Inject constructor(
 
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
+    abstract val evaluatorSource: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val evaluatorExports: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
     abstract val opensslArchive: RegularFileProperty
 
     @get:InputFiles
@@ -101,6 +109,8 @@ abstract class PreparePythonProbe @Inject constructor(
                 "-MediaArchive", mediaArchive.get().asFile,
                 "-QuickJsArchive", quickJsArchive.get().asFile,
                 "-EvaluatorArchive", evaluatorArchive.get().asFile,
+                "-EvaluatorSource", evaluatorSource.get().asFile,
+                "-EvaluatorExports", evaluatorExports.get().asFile,
                 "-OpenSslArchive", opensslArchive.get().asFile,
                 "-PythonWheels", pythonWheels.files.first().parentFile,
                 "-MediaFixtures", mediaFixtures.get().asFile,
@@ -127,6 +137,8 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
         evaluatorArchive.set(rootProject.layout.projectDirectory.file(
             ".native-work/downloads/quickjs-evaluator-ba8db47-android-arm64-api29.zip",
         ))
+        evaluatorSource.set(rootProject.layout.projectDirectory.file(".native-work/inputs/quickjs-ng-ba8db47.tar.gz"))
+        evaluatorExports.set(rootProject.layout.projectDirectory.file("tools/native-build/quickjs-evaluator.map"))
         opensslArchive.set(rootProject.layout.projectDirectory.file(
             ".native-work/downloads/openssl-3.5.10-android-arm64-api29.zip",
         ))

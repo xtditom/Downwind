@@ -3,6 +3,8 @@ param(
     [Parameter(Mandatory)][string]$MediaArchive,
     [Parameter(Mandatory)][string]$QuickJsArchive,
     [Parameter(Mandatory)][string]$EvaluatorArchive,
+    [Parameter(Mandatory)][string]$EvaluatorSource,
+    [Parameter(Mandatory)][string]$EvaluatorExports,
     [Parameter(Mandatory)][string]$OpenSslArchive,
     [Parameter(Mandatory)][string]$PythonWheels,
     [Parameter(Mandatory)][string]$MediaFixtures,
@@ -68,7 +70,8 @@ Get-ChildItem -LiteralPath (Join-Path $verifiedMedia 'lib/arm64-v8a') -File | Fo
 }
 Copy-Item -LiteralPath (Join-Path $verifiedQuickJs 'lib/arm64-v8a/libqjs.so') -Destination $arm64
 $evaluator = Join-Path $arm64 'libdownwind_quickjs.so'
-Copy-Item -LiteralPath (Join-Path $verifiedEvaluator 'lib/arm64-v8a/libdownwind_quickjs.so') -Destination $evaluator
+& (Join-Path $PSScriptRoot 'Build-DiagnosticEvaluator.ps1') -SourceArchive $EvaluatorSource `
+    -ExportMap $EvaluatorExports -Toolchain $Toolchain -Scratch $Scratch -Library $evaluator
 
 $pythonAssets = Join-Path $Assets 'python-probe'
 $pythonLib = Join-Path $pythonAssets 'lib'

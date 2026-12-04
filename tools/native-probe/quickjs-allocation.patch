@@ -1,0 +1,133 @@
+diff --git a/quickjs.c b/quickjs.c
+index e0cd280..6746def 100644
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -45,6 +45,7 @@
+ #include "cutils.h"
+ #include "list.h"
+ #include "quickjs.h"
++#include "downwind-allocation.h"
+ #include "libregexp.h"
+ #include "dtoa.h"
+ 
+@@ -331,6 +332,7 @@ typedef struct JSClass {
+ } JSClass;
+ 
+ struct JSRuntime {
++    DownwindAllocationStats downwind_allocations;
+     JSMallocFunctions mf;
+     JSMallocState malloc_state;
+     JSArenaState arena_state;
+@@ -1975,6 +1977,36 @@ static void js_arena_free_all(JSRuntime *rt)
+     }
+ }
+ 
++/* Downwind debug telemetry observes the pinned accounting without changing allocation policy. */
++static void downwind_record_failure(JSRuntime *rt, bool limited, size_t request, size_t credit)
++{
++    DownwindAllocationStats *stats = &rt->downwind_allocations;
++    if (limited)
++        stats->limit_rejections++;
++    else
++        stats->allocator_failures++;
++    if (stats->first_failure_kind == 0) {
++        stats->first_failure_kind = limited ? 1 : 2;
++        stats->first_failure_current = rt->malloc_state.malloc_size;
++        stats->first_failure_request = request;
++        stats->first_failure_credit = credit;
++    }
++}
++
++static inline void downwind_track_peak(JSRuntime *rt)
++{
++    size_t current = rt->malloc_state.malloc_size;
++    if (current > rt->downwind_allocations.peak)
++        rt->downwind_allocations.peak = current;
++}
++
++void Downwind_GetAllocationStats(JSRuntime *rt, DownwindAllocationStats *result)
++{
++    *result = rt->downwind_allocations;
++    result->current = rt->malloc_state.malloc_size;
++    result->limit = rt->malloc_state.malloc_limit;
++}
++
+ void *js_calloc_rt(JSRuntime *rt, size_t count, size_t size)
+ {
+     void *ptr;
+@@ -1989,15 +2021,20 @@ void *js_calloc_rt(JSRuntime *rt, size_t count, size_t size)
+ 
+     s = &rt->malloc_state;
+     /* When malloc_limit is 0 (unlimited), malloc_limit - 1 will be SIZE_MAX. */
+-    if (unlikely(s->malloc_size + (count * size) > s->malloc_limit - 1))
++    if (unlikely(s->malloc_size + (count * size) > s->malloc_limit - 1)) {
++        downwind_record_failure(rt, true, count * size, 0);
+         return NULL;
++    }
+ 
+     ptr = js_arena_calloc(rt, count, size);
+-    if (!ptr)
++    if (!ptr) {
++        downwind_record_failure(rt, false, count * size, 0);
+         return NULL;
++    }
+ 
+     s->malloc_count++;
+     s->malloc_size += js_arena_usable_size(rt, ptr) + MALLOC_OVERHEAD;
++    downwind_track_peak(rt);
+     return ptr;
+ }
+ 
+@@ -2012,15 +2049,20 @@ void *js_malloc_rt(JSRuntime *rt, size_t size)
+ 
+     s = &rt->malloc_state;
+     /* When malloc_limit is 0 (unlimited), malloc_limit - 1 will be SIZE_MAX. */
+-    if (unlikely(s->malloc_size + size > s->malloc_limit - 1))
++    if (unlikely(s->malloc_size + size > s->malloc_limit - 1)) {
++        downwind_record_failure(rt, true, size, 0);
+         return NULL;
++    }
+ 
+     ptr = js_arena_malloc(rt, size);
+-    if (!ptr)
++    if (!ptr) {
++        downwind_record_failure(rt, false, size, 0);
+         return NULL;
++    }
+ 
+     s->malloc_count++;
+     s->malloc_size += js_arena_usable_size(rt, ptr) + MALLOC_OVERHEAD;
++    downwind_track_peak(rt);
+     return ptr;
+ }
+ 
+@@ -2059,14 +2101,19 @@ void *js_realloc_rt(JSRuntime *rt, void *ptr, size_t size)
+     old_size = js_arena_usable_size(rt, ptr);
+     s = &rt->malloc_state;
+     /* When malloc_limit is 0 (unlimited), malloc_limit - 1 will be SIZE_MAX. */
+-    if (s->malloc_size + size - old_size > s->malloc_limit - 1)
++    if (s->malloc_size + size - old_size > s->malloc_limit - 1) {
++        downwind_record_failure(rt, true, size, old_size);
+         return NULL;
++    }
+ 
+     ptr = js_arena_realloc(rt, ptr, size);
+-    if (!ptr)
++    if (!ptr) {
++        downwind_record_failure(rt, false, size, old_size);
+         return NULL;
++    }
+ 
+     s->malloc_size += js_arena_usable_size(rt, ptr) - old_size;
++    downwind_track_peak(rt);
+     return ptr;
+ }
+ 
+@@ -2358,6 +2405,7 @@ JSRuntime *JS_NewRuntime3(const JSRuntimeOptions *options)
+     ms.malloc_count++;
+     ms.malloc_size += rt->mf.js_malloc_usable_size(rt) + MALLOC_OVERHEAD;
+     rt->malloc_state = ms;
++    downwind_track_peak(rt);
+     js_arena_init(rt);
+     rt->malloc_gc_threshold = 256 * 1024;
+ 

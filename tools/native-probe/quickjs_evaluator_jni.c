@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <android/log.h>
+#include <inttypes.h>
 #include <jni.h>
 #include <signal.h>
 #include <stdint.h>
@@ -8,6 +9,7 @@
 #include <sys/resource.h>
 #include <time.h>
 #include "quickjs.h"
+#include "downwind-allocation.h"
 
 enum {
     OK, EVALUATION_ERROR, OUTPUT_LIMIT, INTERRUPTED, NO_OUTPUT,
@@ -22,10 +24,23 @@ enum {
 
 typedef struct {
     int64_t deadline_ms;
+    JSRuntime *sampling_runtime;
+    int64_t next_allocation_sample_ms;
     int status;
     char *output;
     size_t length;
 } Evaluation;
+
+static void report_allocations(JSRuntime *runtime, const char *phase) {
+    DownwindAllocationStats stats;
+    Downwind_GetAllocationStats(runtime, &stats);
+    __android_log_print(ANDROID_LOG_INFO, "DownwindEvaluator",
+        "allocation_%s current=%" PRIu64 " peak=%" PRIu64 " limit=%" PRIu64
+        " rejected=%" PRIu64 " allocatorFailed=%" PRIu64 " firstKind=%" PRIu64
+        " firstCurrent=%" PRIu64 " firstRequest=%" PRIu64 " firstCredit=%" PRIu64,
+        phase, stats.current, stats.peak, stats.limit, stats.limit_rejections, stats.allocator_failures,
+        stats.first_failure_kind, stats.first_failure_current, stats.first_failure_request, stats.first_failure_credit);
+}
 
 static void stage(const char *name) {
     struct timespec clock;
@@ -46,10 +61,17 @@ static void stage(const char *name) {
 
 static int interrupt(JSContext *context, void *opaque) {
     (void)context;
-    const Evaluation *job = opaque;
+    Evaluation *job = opaque;
     struct timespec now;
-    return clock_gettime(CLOCK_BOOTTIME, &now) != 0
-        || (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000 >= job->deadline_ms;
+    if (clock_gettime(CLOCK_BOOTTIME, &now) != 0) return 1;
+    int64_t mono = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+    if (mono >= job->deadline_ms) return 1;
+    // Read engine state from its owning thread, including jobs killed before reply.
+    if (job->sampling_runtime && mono >= job->next_allocation_sample_ms) {
+        job->next_allocation_sample_ms = mono + 250;
+        report_allocations(job->sampling_runtime, "eval_sample");
+    }
+    return 0;
 }
 
 static const char error_types_source[] = "({ allocation: InternalError.prototype, stack: RangeError.prototype })";
@@ -142,6 +164,7 @@ static void evaluate(Evaluation *job, const char *source, size_t length) {
     JS_SetMaxStackSize(runtime, STACK_LIMIT);
     JS_SetInterruptHandler(runtime, interrupt, job);
     stage("runtime_create_done");
+    report_allocations(runtime, "runtime_ready");
     stage("context_create_start");
     JSContext *context = JS_NewContext(runtime);
     if (context) {
@@ -162,9 +185,13 @@ static void evaluate(Evaluation *job, const char *source, size_t length) {
                     if (JS_IsException(types)) JS_FreeValue(context, JS_GetException(context));
                     job->status = OK;
                     // The pinned export exposes parsing, compilation and execution as one call.
+                    report_allocations(runtime, "eval_begin");
                     stage("js_eval_start");
+                    job->sampling_runtime = runtime;
                     JSValue value = JS_Eval(context, source, length, "<ejs>", JS_EVAL_TYPE_GLOBAL);
+                    job->sampling_runtime = NULL;
                     stage("js_eval_done");
+                    report_allocations(runtime, "eval_end");
                     if (interrupt(context, job)) {
                         job->status = INTERRUPTED;
                         stage("exception_interrupted");
@@ -188,6 +215,7 @@ static void evaluate(Evaluation *job, const char *source, size_t length) {
         stage("runtime_free_start");
         JS_FreeContext(context);
     }
+    report_allocations(runtime, "final");
     JS_FreeRuntime(runtime);
     stage("runtime_free_done");
 }
