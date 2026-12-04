@@ -24,12 +24,14 @@ from yt_dlp.extractor.youtube.jsc.provider import JsChallengeRequest, JsChalleng
 from yt_dlp.globals import plugin_dirs
 from yt_dlp.networking.common import Request, Response
 from yt_dlp.utils._jsruntime import JsRuntimeInfo
+from yt_dlp.utils.networking import HTTPHeaderDict
 from yt_dlp.version import __version__ as YTDLP_VERSION
 
 
 LIVE_ENABLED = False
 DIAGNOSTICS = None
 HOST = "www.youtube.com"
+ORIGIN = f"https://{HOST}"
 PLAYER_PATH = re.compile(
     r"/s/player/[0-9a-f]{8}/(?:player_ias\.vflset/en_US/base\.js|tv-player-ias\.vflset/tv-player-ias\.js)")
 RESPONSE_LIMIT = 7 * 1024 * 1024
@@ -44,7 +46,11 @@ NETWORK_THREAD = "downwind-metadata-network"
 GLOBAL_V6 = ip_network("2000::/3")
 HEADERS = {
     "accept", "accept-language", "content-type", "user-agent", "x-youtube-client-name",
-    "x-youtube-client-version",
+    "x-youtube-client-version", "sec-fetch-mode",
+}
+CREDENTIAL_HEADERS = {
+    "cookie", "authorization", "proxy-authorization", "x-goog-authuser", "x-goog-pageid",
+    "x-origin", "x-youtube-bootstrap-logged-in",
 }
 OPTIONS = {
     "quiet": True, "noprogress": True, "skip_download": True, "simulate": True,
@@ -102,7 +108,7 @@ def request_class(request):
     return f"{method} {kind}"
 
 
-def validate_request(request, video_id):
+def validate_request(request, video_id, *, default_headers=()):
     parts = parsed_url(request.url)
     data, method = request.data, request.method
     query = parts.query
@@ -130,11 +136,17 @@ def validate_request(request, video_id):
               "api_target_denied")
     else:
         raise Stop("endpoint_denied")
-    check(not any(name.lower() in ("cookie", "authorization", "proxy-authorization",
-                                   "x-goog-authuser", "x-goog-pageid") for name in request.headers),
-          "credentials_denied")
+    upstream_headers = HTTPHeaderDict(default_headers, request.headers)
+    check(not any(name in upstream_headers for name in CREDENTIAL_HEADERS), "credentials_denied")
     # This is the complete set of headers forwarded to the socket.
-    headers = {name: value for name, value in request.headers.items() if name.lower() in HEADERS}
+    headers = {name: value for name, value in upstream_headers.items() if name.lower() in HEADERS}
+    if method == "POST":  # The only accepted POSTs are same-video Innertube metadata requests.
+        if origin := request.headers.get("Origin"):
+            check(origin == ORIGIN, "origin_denied")
+            headers["Origin"] = origin
+        if visitor := request.headers.get("X-Goog-Visitor-Id"):
+            check(re.fullmatch(r"[A-Za-z0-9_.~+/%=-]{1,1024}", visitor), "visitor_header_denied")
+            headers["X-Goog-Visitor-Id"] = visitor
     headers["Accept-Encoding"] = "identity"
     return parts.path + ("?" + query if query else ""), headers
 
@@ -161,6 +173,7 @@ class DirectHttps:
     def __init__(self, diagnostics=None):
         self.tls = ssl.create_default_context(cafile=certifi.where())
         check(self.tls.verify_mode == ssl.CERT_REQUIRED and self.tls.check_hostname, "tls_configuration")
+        self.tls.set_alpn_protocols(["http/1.1"])
         self.addresses = None
         self.diagnostics = diagnostics
 
@@ -207,6 +220,7 @@ class DirectHttps:
                 secured.do_handshake()
                 if evidence is not None:
                     evidence["verified_tls"] = secured.version()
+                    evidence["alpn"] = secured.selected_alpn_protocol()
                 connection.request(request.method, path, body=request.data, headers=headers)
                 with connection.getresponse() as response:
                     if evidence is not None:
@@ -399,14 +413,18 @@ class MetadataDownloader(YoutubeDL):
         check(isinstance(request, Request), "request_type_denied")
         kind = request_class(request)
         try:
-            path, headers = validate_request(request, self.video_id)
+            path, headers = validate_request(request, self.video_id, default_headers=self.params["http_headers"])
             check(self.requests < REQUEST_LIMIT, "request_limit")
         except Stop as error:
             if self.diagnostics is not None:
                 self.diagnostics.requests.append({"kind": kind, "denied": str(error)})
             raise
         if self.diagnostics is not None:
-            self.diagnostics.requests.append({"kind": kind, "allowed": True})
+            evidence = {"kind": kind, "allowed": True}
+            if request.method == "POST":
+                evidence.update(origin_forwarded="Origin" in headers,
+                                anonymous_visitor_forwarded="X-Goog-Visitor-Id" in headers)
+            self.diagnostics.requests.append(evidence)
         self.requests += 1
         self.request_kinds.append(kind)
         status, contents, response_headers = self.transport(request, path, headers)
@@ -681,6 +699,7 @@ FIXTURE_VIDEO = "DwFixture01"
 FIXTURE_URL = f"https://{HOST}/watch?v={FIXTURE_VIDEO}"
 FIXTURE_PLAYER = "/s/player/0123abcd/player_ias.vflset/en_US/base.js"
 FIXTURE_TV_PLAYER = "/s/player/0123abcd/tv-player-ias.vflset/tv-player-ias.js"
+FIXTURE_VISITOR = "test-visitor%3D"
 PLAYER = b"""
 (function () {
     var fixtureConfig = {signatureTimestamp:12345};
@@ -698,7 +717,7 @@ PLAYER = b"""
 """
 
 
-def fixture_response(request, path, headers, *, sabr_only=False):
+def fixture_response(request, path, headers, *, sabr_only=False, visitor_data=None):
     player = {
         "playabilityStatus": {"status": "OK"},
         "videoDetails": {"videoId": FIXTURE_VIDEO, "title": "Local metadata fixture https://media.invalid/?token=fixture",
@@ -716,7 +735,10 @@ def fixture_response(request, path, headers, *, sabr_only=False):
         streaming["hlsManifestUrl"] = "https://media.invalid/hls?signature=fixture"
         streaming["dashManifestUrl"] = "https://media.invalid/dash?signature=fixture"
     if path.startswith("/watch?"):
-        page = ("<html><script>ytcfg.set(" + json.dumps({"PLAYER_JS_URL": FIXTURE_PLAYER})
+        ytcfg = {"PLAYER_JS_URL": FIXTURE_PLAYER}
+        if visitor_data is not None:
+            ytcfg["VISITOR_DATA"] = visitor_data
+        page = ("<html><script>ytcfg.set(" + json.dumps(ytcfg)
                 + "); var ytInitialData = {\"contents\":{\"fixture\":true}}; var ytInitialPlayerResponse = "
                 + json.dumps(player) + ";</script></html>")
         return 200, page.encode(), {"Content-Type": "text/html; charset=utf-8"}
@@ -781,15 +803,23 @@ def verify_standard_players(evaluate):
     player_sources = []
 
     def fetch(request, path, headers):
+        headers = HTTPHeaderDict(headers)
+        check(all(headers.get(name) for name in ("Accept", "Accept-Language", "Sec-Fetch-Mode", "User-Agent"))
+              and headers["Accept-Encoding"] == "identity", "fixture_default_headers")
         if request.method == "POST":
-            client = json.loads(request.data)["context"]["client"]
-            headers = {name.lower(): value for name, value in headers.items()}
+            body = json.loads(request.data)
+            client = body["context"]["client"]
             check(headers.get("user-agent") == client["userAgent"]
-                  and headers.get("x-youtube-client-version") == client["clientVersion"], "fixture_client_headers")
+                  and headers.get("x-youtube-client-version") == client["clientVersion"]
+                  and headers.get("Origin") == ORIGIN and headers.get("X-Goog-Visitor-Id") == FIXTURE_VISITOR
+                  and not {"contentCheckOk", "racyCheckOk", "serviceIntegrityDimensions"}.intersection(body),
+                  "fixture_client_headers")
             payload_clients.append((client["clientName"], headers.get("x-youtube-client-name")))
+        else:
+            check("Origin" not in headers and "X-Goog-Visitor-Id" not in headers, "fixture_session_scope")
         if path.startswith("/s/player/"):
             player_sources.append(path)
-        return fixture_response(request, path, headers)
+        return fixture_response(request, path, headers, visitor_data=FIXTURE_VISITOR)
 
     diagnostics = FormatDiagnostics()
     fields, request_kinds = read_metadata(FIXTURE_URL, fetch, evaluate, diagnostics, standard_players=True)
@@ -803,6 +833,9 @@ def verify_standard_players(evaluate):
           and fields["format_count"] == diagnostics.projected_formats == 1
           and len(diagnostics.player_api) == 2 and diagnostics.challenge_requests == diagnostics.evaluation_jobs == 1
           and diagnostics.stages["https_retained"] == 1, "fixture_standard_projection")
+    check(all(evidence.get("origin_forwarded") and evidence.get("anonymous_visitor_forwarded")
+              for evidence in diagnostics.requests[-2:]) and FIXTURE_VISITOR not in json.dumps(diagnostics.snapshot()),
+          "fixture_session_redaction")
 
     def deny_first_player(request, path, headers):
         if request.method == "POST":
@@ -830,9 +863,50 @@ def verify_standard_players(evaluate):
         expect("endpoint_denied", lambda: ydl.urlopen(f"https://{HOST}/s/player/0123abcd/unsupported/base.js"))
         check(ydl.requests == 0 and diagnostics.requests == [{"kind": "GET player_source", "denied": "endpoint_denied"}],
               "fixture_standard_policy")
-    tls = DirectHttps().tls
-    check(tls.verify_mode == ssl.CERT_REQUIRED and tls.check_hostname and tls.cert_store_stats()["x509_ca"] > 0,
-          "fixture_verified_tls")
+
+
+def verify_network_semantics():
+    # Compare the probe boundary with requests built by the pinned extractor itself.
+    with YoutubeDL({}, auto_init=False) as stock:
+        upstream = YoutubeIE(stock)
+        upstream_headers = upstream.generate_api_headers(default_client="tv_samsung", visitor_data=FIXTURE_VISITOR)
+        payload = {"videoId": FIXTURE_VIDEO, "context": upstream._extract_context({}, "tv_samsung")}
+        expected = HTTPHeaderDict(stock.params["http_headers"], upstream_headers)
+        for endpoint in ("player", "next"):
+            url = f"{ORIGIN}/youtubei/v1/{endpoint}?prettyPrint=false"
+            data = json.dumps(payload).encode()
+            request = Request(url, data=data, headers=upstream_headers)
+            path, headers = validate_request(request, FIXTURE_VIDEO, default_headers=stock.params["http_headers"])
+            check(path == f"/youtubei/v1/{endpoint}?prettyPrint=false" and request.data == data
+                  and all(headers.get(name) == value for name, value in expected.items())
+                  and headers["Accept-Encoding"] == "identity", "fixture_upstream_headers")
+    expect("origin_denied", lambda: validate_request(
+        Request(url, data=data, headers={"Origin": "https://other.invalid"}), FIXTURE_VIDEO))
+    for visitor in ("bad,token", "a" * 1025):
+        expect("visitor_header_denied", lambda: validate_request(
+            Request(url, data=data, headers={"X-Goog-Visitor-Id": visitor}), FIXTURE_VIDEO))
+    for name in CREDENTIAL_HEADERS:
+        expect("credentials_denied", lambda: validate_request(
+            Request(url, data=data, headers={name: "synthetic-fake"}), FIXTURE_VIDEO))
+    for url in (FIXTURE_URL, ORIGIN + FIXTURE_TV_PLAYER, ORIGIN + "/iframe_api"):
+        _, headers = validate_request(Request(url, headers=upstream_headers), FIXTURE_VIDEO)
+        check("Origin" not in headers and "X-Goog-Visitor-Id" not in headers, "fixture_get_session_headers")
+
+    def response(request, path, headers):
+        return 200, b"fixture", {"Content-Type": "text/plain", "Set-Cookie": "sample=fixture"}
+
+    with MetadataDownloader(FIXTURE_VIDEO, response) as ydl, ydl.urlopen(FIXTURE_URL) as result:
+        check(result.status == 200 and result.url == FIXTURE_URL and result.read() == b"fixture"
+              and result.headers["Content-Type"] == "text/plain" and not list(ydl.cookiejar), "fixture_http_response")
+    with MetadataDownloader(FIXTURE_VIDEO, lambda *args: (403, b"", {})) as ydl:
+        expect("upstream_http_error", lambda: ydl.urlopen(FIXTURE_URL))
+
+    context = ssl.create_default_context(cafile=certifi.where())
+    with (patch.object(ssl, "create_default_context", return_value=context),
+          patch.object(context, "set_alpn_protocols", wraps=context.set_alpn_protocols) as alpn):
+        tls = DirectHttps().tls
+    check(alpn.call_args.args == (["http/1.1"],) and tls.verify_mode == ssl.CERT_REQUIRED
+          and tls.check_hostname and tls.cert_store_stats()["x509_ca"] > 0, "fixture_verified_tls")
 
 
 def verify_player_paths():
@@ -904,6 +978,8 @@ def offline():
     report.append("Standard players PASS | anonymous defaults, isolated challenge, denial stop, verified TLS and download lock")
     verify_player_paths()
     report.append("Player script policy PASS | pinned main and TV paths, exact HTTPS host, method and path, no session headers")
+    verify_network_semantics()
+    report.append("Networking compatibility PASS | upstream headers, scoped anonymous session, response and verified ALPN settings")
 
     for frame, code in ((b"\x0c", "evaluator_init"), (b"\x07", "evaluator_timeout"),
                         (b"\x08", "cancelled"), (b"\x06", "evaluator_invalid_output"),
@@ -974,8 +1050,10 @@ def offline():
             expect("nonpublic_address", lambda: ydl.urlopen(FIXTURE_URL))
         check(not dial.called, "private_dns_dialled")
     release_dns = Event()
+    resolving_dns = Event()
     try:
         def stalled_dns(*args, **kwargs):
+            resolving_dns.set()
             release_dns.wait(10)
             return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("8.8.8.8", 443))]
 
@@ -988,12 +1066,24 @@ def offline():
                     thread.join(1)
             check(not dial.called and not any(thread.name == NETWORK_THREAD for thread in threads()),
                   "abandoned_dns_dialled")
+        release_dns.clear()
+        resolving_dns.clear()
+        with (patch.object(socket, "getaddrinfo", side_effect=stalled_dns), patch.object(socket, "socket") as dial,
+              patch.dict(globals(), {"evaluate_isolated": lambda _: b"\x08" if resolving_dns.is_set() else b"\x00"})):
+            with MetadataDownloader(FIXTURE_VIDEO, DirectHttps()) as ydl:
+                expect("cancelled", lambda: ydl.urlopen(FIXTURE_URL))
+            release_dns.set()
+            for thread in threads():
+                if thread.name == NETWORK_THREAD:
+                    thread.join(1)
+            check(not dial.called and not any(thread.name == NETWORK_THREAD for thread in threads()),
+                  "cancelled_dns_dialled")
     finally:
         release_dns.set()
         for thread in threads():
             if thread.name == NETWORK_THREAD:
                 thread.join(1)
-    report.append("Request policy PASS | endpoint, redirect, credentials, private DNS, stalled DNS and six-request cap")
+    report.append("Request policy PASS | endpoint, redirect, credentials, private DNS, DNS timeout and cancellation, six-request cap")
     report.append("Metadata preflight PASS")
     return "\n".join(report)
 
