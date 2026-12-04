@@ -44,7 +44,7 @@ The debug APK installed on the Infinix X6837 (Android 13 / API 33, ARM64, 4 KB p
 | Approval and cancellation | A valid synthetic URL displayed the owner-approval lock in the normal UI. Tapping Cancel during a repeated offline probe returned the cancellation status. The next offline probe passed in the same app process. |
 | Existing regressions | Python, FFmpeg and FFprobe with offline media processing, trusted QuickJS CLI, offline TLS, controlled HTTPS, integrated engine and Android isolation all passed. After the suite, only the main app process remained, with an empty cache and crash buffer. |
 
-The ARM64 debug APK measured 61,587,488 B, the installed directory 80,795 KiB and private app data 73,143 KiB after testing. The new request path was exercised with synthetic HTTP responses and DNS failures. Its certifi context was verified on Android. The first real TLS exchange with YouTube and live extraction compatibility remain pending.
+The ARM64 debug APK measured 61,587,488 B, the installed directory 80,795 KiB and private app data 73,143 KiB after testing. The new request path was exercised with synthetic HTTP responses and DNS failures. Its certifi context was verified on Android. The first live results are recorded below.
 
 ## Security and approval
 
@@ -58,3 +58,18 @@ The upstream issue sweep retained the exact pin. The evaluator uses the UTF-8 co
 4. Stop on a policy denial, unexpected endpoint or cookie, or any fallback. Further attempts or changes to the allowlist require review.
 
 API 29 and a real 16 KB ARM64 environment remain required before distribution, alongside release signing, release-engine regressions and the existing security approval. The earlier security review also listed those tests at the offline gate. Owner confirmation is required to scope the first controlled debug trial to the already-tested primary device. That confirmation does not satisfy the release checks.
+
+## Phase 1.2C.1 controlled result
+
+On December 4, 2026, the working tree started clean at `022274e`. The owner approved one attempt on the previously tested Infinix X6837 (Android 13 / API 33, ARM64, 4 KB pages). The trial APK was built offline with the temporary approval flag and redacted diagnostics. All 86 native entries matched the locked APK by SHA-256. The installed trial APK passed **Run Offline Metadata Probe** before the single live submission.
+
+| Check | Observed result |
+| --- | --- |
+| Metadata | `Aasa Pulla Music Video \| GV Prakash Kumar \| Ken Karunaas \| Youth`, 150 seconds. The extractor accepted the returned video ID as matching the approved input. |
+| HTTPS and endpoints | `GET /watch` and `POST /youtubei/v1/player` were the two requests. Both passed the existing policy and returned HTTP 200 over TLS 1.3 with certifi chain and hostname verification. |
+| Runtime | The fixed 42-byte readiness expression ran in the isolated QuickJS evaluator. It completed in 406 ms with Binder death and pipe closure confirmed. ActivityManager logged the worker's exit after unbind. The extractor did not invoke a player challenge, so live EJS compatibility remains open. |
+| Time and cleanup | The app measured 5,904 ms for extraction including readiness. The ADB tap-to-completion sample was 6,232 ms. The cache was empty and only the main app process remained. |
+
+The attempt used the existing request, size, time and retry limits. The debug path kept credentials, cookies, external plugins, remote EJS, runtime fallback and media downloads disabled. The flag is false in the saved source and the temporary diagnostics were removed. The installed locked APK matched its saved SHA-256 and displayed **Metadata preflight LOCKED | owner approval required** with a synthetic URL. The locked ARM64 debug APK measured 61,587,488 B, the installed directory 80,795 KiB and private app data 73,143 KiB. The enabled trial APK was removed after testing.
+
+The normal title and duration flow passed. A separate approval is needed for one challenge-bearing live metadata case. API 29, real 16 KB and release security qualification remain distribution requirements.
