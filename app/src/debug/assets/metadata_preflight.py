@@ -24,9 +24,11 @@ from yt_dlp.extractor.youtube.jsc.provider import JsChallengeRequest, JsChalleng
 from yt_dlp.globals import plugin_dirs
 from yt_dlp.networking.common import Request, Response
 from yt_dlp.utils._jsruntime import JsRuntimeInfo
+from yt_dlp.version import __version__ as YTDLP_VERSION
 
 
 LIVE_ENABLED = False
+DIAGNOSTICS = None
 HOST = "www.youtube.com"
 PLAYER_PATH = re.compile(r"/s/player/[0-9a-f]{8}/player_ias\.vflset/en_US/base\.js")
 RESPONSE_LIMIT = 7 * 1024 * 1024
@@ -242,6 +244,110 @@ class QuietLogger:
     warning = error = debug
 
 
+class FormatDiagnostics:
+    # Line probes from the verified 2026.11.23 wheel. Count branch hits without changing extraction.
+    STAGES = {
+        "process_https_formats": {
+            3508: "https_candidates", 3514: "live_adaptive_skipped", 3520: "otf_skipped",
+            3525: "duplicate_skipped", 3562: "missing_url_or_cipher_skipped",
+            3568: "format_processing_skipped", 3573: "signature_js_disabled",
+            3578: "signature_unsolved", 3587: "n_js_disabled", 3592: "n_unsolved", 3614: "https_retained",
+        },
+        "process_format_stream": {3455: "missing_gvs_po_token"},
+    }
+
+    def __init__(self):
+        check(YTDLP_VERSION == "2026.11.23", "diagnostic_version_mismatch")
+        self.watch = None
+        self.player_api = []
+        self.format_inputs = []
+        self.stages = dict.fromkeys((stage for points in self.STAGES.values() for stage in points.values()), 0)
+        self.messages = {}
+        self.challenge_requests = 0
+        self.evaluation_jobs = 0
+        self.extractor_formats = None
+        self.projected_formats = None
+
+    @staticmethod
+    def response(value):
+        if not isinstance(value, dict):
+            return None
+        playability = value.get("playabilityStatus")
+        status = playability.get("status") if isinstance(playability, dict) else None
+        if status is not None and status not in ("OK", "LOGIN_REQUIRED", "UNPLAYABLE", "ERROR",
+                                                  "LIVE_STREAM_OFFLINE", "AGE_CHECK_REQUIRED",
+                                                  "CONTENT_CHECK_REQUIRED"):
+            status = "other"
+        streaming = value.get("streamingData")
+        present = isinstance(streaming, dict)
+        streaming = streaming if present else {}
+        arrays = [streaming.get(key) for key in ("formats", "adaptiveFormats")]
+        direct = signature = legacy_cipher = drm = 0
+        for array in arrays:
+            if not isinstance(array, list):
+                continue
+            for item in array:
+                if isinstance(item, dict):
+                    direct += bool(item.get("url"))
+                    signature += bool(item.get("signatureCipher"))
+                    legacy_cipher += bool(item.get("cipher"))
+                    drm += bool(item.get("drmFamilies"))
+        return {
+            "playability": status, "streaming_data": present,
+            "formats": len(arrays[0]) if isinstance(arrays[0], list) else 0,
+            "adaptive_formats": len(arrays[1]) if isinstance(arrays[1], list) else 0,
+            "direct_urls": direct, "signature_ciphers": signature, "legacy_ciphers": legacy_cipher,
+            "drm_marked": drm, "server_abr": bool(streaming.get("serverAbrStreamingUrl")),
+            "hls_manifest": bool(streaming.get("hlsManifestUrl")),
+            "dash_manifest": bool(streaming.get("dashManifestUrl")),
+        }
+
+    def message(self, text, *, warning=False):
+        if not isinstance(text, str):
+            return
+        message = text.lower()
+        for fragment, category in (
+            ("sabr", "sabr"), ("missing a url", "missing_media_url"), ("po token", "po_token"),
+            ("drm", "drm"), ("n challenge", "n_challenge"), ("signature solving", "signature_challenge"),
+            ("no video formats", "no_formats"),
+        ):
+            if fragment in message:
+                self.messages[category] = self.messages.get(category, 0) + 1
+                break
+        else:
+            if warning:
+                self.messages["other_warning"] = self.messages.get("other_warning", 0) + 1
+
+    def list_formats(self, invoke):
+        previous = sys.gettrace()
+        filename = YoutubeIE._extract_formats_and_subtitles.__code__.co_filename
+
+        def observe(frame, event, arg):
+            delegated = previous(frame, event, arg) if previous else None
+            if frame.f_code.co_filename != filename:
+                return delegated
+            points = self.STAGES.get(frame.f_code.co_name)
+            if points is None:
+                return delegated
+            if event == "line" and frame.f_lineno in points:
+                self.stages[points[frame.f_lineno]] += 1
+            return observe
+
+        sys.settrace(observe)
+        try:
+            return invoke()
+        finally:
+            sys.settrace(previous)
+
+    def snapshot(self):
+        return {
+            "watch": self.watch, "player_api": self.player_api, "format_inputs": self.format_inputs,
+            "stages": self.stages, "messages": self.messages, "challenge_requests": self.challenge_requests,
+            "evaluation_jobs": self.evaluation_jobs, "extractor_formats": self.extractor_formats,
+            "projected_formats": self.projected_formats,
+        }
+
+
 class MetadataDownloader(YoutubeDL):
     def __init__(self, video_id, transport):
         plugin_dirs.value = []
@@ -300,7 +406,11 @@ def result_text(frame):
 
 
 class MetadataDirector(JsChallengeRequestDirector):
+    diagnostics = None
+
     def bulk_solve(self, requests):
+        if self.diagnostics is not None:
+            self.diagnostics.challenge_requests += len(requests)
         check(len(self.providers) == 1 and isinstance(next(iter(self.providers.values())), MetadataQuickJSJCP),
               "evaluator_selection")
         results = super().bulk_solve(requests)
@@ -309,7 +419,8 @@ class MetadataDirector(JsChallengeRequestDirector):
 
 
 class MetadataExtractor(YoutubeIE):
-    def __init__(self, downloader, evaluate):
+    def __init__(self, downloader, evaluate, diagnostics=None):
+        self.diagnostics = diagnostics
         super().__init__(downloader)
         self.evaluate = evaluate
 
@@ -340,9 +451,42 @@ class MetadataExtractor(YoutubeIE):
                                               for script in (provider._lib_script, provider._core_script)),
               "evaluator_unavailable")
         director = MetadataDirector(default_director.logger)
+        director.diagnostics = self.diagnostics
         director.register_provider(provider)
         self._jsc_director = director
         self._downloader.add_close_hook(director.close)
+
+    def _search_json(self, pattern, *args, **kwargs):
+        value = super()._search_json(pattern, *args, **kwargs)
+        if self.diagnostics is not None and pattern == self._YT_INITIAL_PLAYER_RESPONSE_RE:
+            self.diagnostics.watch = self.diagnostics.response(value)
+        return value
+
+    def _extract_player_response(self, *args, **kwargs):
+        result = super()._extract_player_response(*args, **kwargs)
+        if self.diagnostics is not None:
+            self.diagnostics.player_api.append(self.diagnostics.response(result))
+        return result
+
+    def _list_formats(self, video_id, microformats, video_details, player_responses, player_url, duration=None):
+        invoke = super()._list_formats
+        args = (video_id, microformats, video_details, player_responses, player_url, duration)
+        if self.diagnostics is None:
+            return invoke(*args)
+        self.diagnostics.format_inputs = [self.diagnostics.response(value) for value in player_responses]
+        result = self.diagnostics.list_formats(lambda: invoke(*args))
+        self.diagnostics.extractor_formats = len(result[2])
+        return result
+
+    def write_debug(self, message, *args, **kwargs):
+        if self.diagnostics is not None:
+            self.diagnostics.message(message)
+        return super().write_debug(message, *args, **kwargs)
+
+    def report_warning(self, message, *args, **kwargs):
+        if self.diagnostics is not None:
+            self.diagnostics.message(message, warning=True)
+        return super().report_warning(message, *args, **kwargs)
 
     def _initial_extract(self, *args, **kwargs):
         result = super()._initial_extract(*args, **kwargs)
@@ -421,23 +565,32 @@ def format_summary(formats):
     }
 
 
-def read_metadata(url, transport, evaluate):
+def read_metadata(url, transport, evaluate, diagnostics=None):
     video_id = submitted_video(url)
     check(json.loads(result_text(evaluate(READY_SOURCE))) == {"ready": True}, "evaluator_unavailable")
+
+    def evaluate_player(source):
+        if diagnostics is not None:
+            diagnostics.evaluation_jobs += 1
+        return evaluate(source)
+
     with MetadataDownloader(video_id, transport) as ydl:
         # Call the one exact extractor. Skip YoutubeDL's download and result-expansion pipeline.
-        info = MetadataExtractor(ydl, evaluate).extract(url)
+        info = MetadataExtractor(ydl, evaluate_player, diagnostics).extract(url)
         still_running()
         check(info.get("id") == video_id and info.get("_type", "video") == "video"
               and isinstance(info.get("title"), str), "unexpected_metadata_result")
         check(not list(ydl.cookiejar), "credentials_denied")
         title = re.sub(r"(?i)(?:(?:[a-z][a-z0-9+.-]*:)?//|www\.|[\w.-]*googlevideo\.com/)\S+",
                        "[link omitted]", info["title"])
+        projected = format_summary(info.get("formats"))
+        if diagnostics is not None:
+            diagnostics.projected_formats = projected["format_count"]
         return {
             "video_id": video_id,
             "title": " ".join(title.split())[:256],
             "duration": positive_number(info.get("duration"), 2**31 - 1),
-            **format_summary(info.get("formats")),
+            **projected,
         }, ydl.request_kinds
 
 
@@ -462,7 +615,7 @@ PLAYER = b"""
 """
 
 
-def fixture_response(request, path, headers):
+def fixture_response(request, path, headers, *, sabr_only=False):
     player = {
         "playabilityStatus": {"status": "OK"},
         "videoDetails": {"videoId": FIXTURE_VIDEO, "title": "Local metadata fixture https://media.invalid/?token=fixture",
@@ -473,6 +626,12 @@ def fixture_response(request, path, headers):
             "width": 640, "height": 360, "fps": 30, "contentLength": "1234567",
         }]},
     }
+    if sabr_only:
+        streaming = player["streamingData"]
+        streaming["formats"][0].pop("url")
+        streaming["serverAbrStreamingUrl"] = "https://media.invalid/sabr?signature=fixture"
+        streaming["hlsManifestUrl"] = "https://media.invalid/hls?signature=fixture"
+        streaming["dashManifestUrl"] = "https://media.invalid/dash?signature=fixture"
     if path.startswith("/watch?"):
         page = ("<html><script>ytcfg.set(" + json.dumps({"PLAYER_JS_URL": FIXTURE_PLAYER})
                 + "); var ytInitialData = {\"contents\":{\"fixture\":true}}; var ytInitialPlayerResponse = "
@@ -544,7 +703,8 @@ def offline():
     for _ in range(2):
         requests.clear()
         calls.clear()
-        fields, request_kinds = read_metadata(FIXTURE_URL, fetch, evaluate)
+        diagnostics = FormatDiagnostics()
+        fields, request_kinds = read_metadata(FIXTURE_URL, fetch, evaluate, diagnostics)
         check((fields["video_id"], fields["title"], fields["duration"]) ==
               (FIXTURE_VIDEO, "Local metadata fixture [link omitted]", 42), "fixture_metadata")
         check(fields["format_count"] == 1 and fields["format_counts"]["combined"] == 1, "fixture_metadata_formats")
@@ -554,7 +714,25 @@ def offline():
               "fixture_metadata_entry")
         check(sorted(request_kinds) == ["GET player_source", "GET watch", "POST player_api"]
               and set(requests) == fixture_paths and len(calls) == 2, "fixture_dispatch")
+        check(diagnostics.watch["formats"] == 1 and diagnostics.player_api[0]["direct_urls"] == 1
+              and diagnostics.stages["https_candidates"] == 1 and diagnostics.stages["https_retained"] == 1
+              and diagnostics.challenge_requests == diagnostics.evaluation_jobs == 1
+              and diagnostics.extractor_formats == diagnostics.projected_formats == 1,
+              f"fixture_format_diagnostics {json.dumps(diagnostics.snapshot())}")
     report.append("Metadata extractor PASS | two synthetic watch, API and player runs, isolated challenge each time")
+    diagnostics = FormatDiagnostics()
+    fields, _ = read_metadata(
+        FIXTURE_URL, lambda request, path, headers: fixture_response(request, path, headers, sabr_only=True),
+        evaluate, diagnostics)
+    api = diagnostics.player_api[0]
+    check(api["server_abr"] and api["hls_manifest"] and api["dash_manifest"] and api["direct_urls"] == 0
+          and diagnostics.stages["missing_url_or_cipher_skipped"] == 1
+          and diagnostics.stages["https_retained"] == diagnostics.challenge_requests == diagnostics.evaluation_jobs == 0
+          and diagnostics.extractor_formats == diagnostics.projected_formats == fields["format_count"] == 0
+          and diagnostics.messages.get("sabr") == 1
+          and "media.invalid" not in json.dumps(diagnostics.snapshot()),
+          f"fixture_sabr_diagnostics {json.dumps(diagnostics.snapshot())}")
+    report.append("Format diagnostics PASS | raw responses, missing URL, SABR and manifest flags, stage counts and redaction")
     verify_format_projection()
     report.append("Format projection PASS | classification, unavailable fields, size provenance, bounds and URL redaction")
 
@@ -652,6 +830,7 @@ def offline():
 
 
 def run():
+    global DIAGNOSTICS
     still_running()
     if probe_executable == "offline":
         return offline()
@@ -659,6 +838,7 @@ def run():
     url = probe_executable[4:]
     submitted_video(url)
     check(LIVE_ENABLED, "owner_approval_required")
+    DIAGNOSTICS = FormatDiagnostics()
     clock = monotonic()
 
     def poll(frame, event, arg):
@@ -674,7 +854,7 @@ def run():
     previous = sys.gettrace()
     sys.settrace(poll)
     try:
-        fields, request_kinds = read_metadata(url, DirectHttps(), evaluate_isolated)
+        fields, request_kinds = read_metadata(url, DirectHttps(), evaluate_isolated, DIAGNOSTICS)
     finally:
         sys.settrace(previous)
     return json.dumps({"status": "ok", **fields, "request_kinds": request_kinds}, ensure_ascii=True, allow_nan=False)
@@ -696,3 +876,6 @@ except Exception as error:
     if probe_executable == "offline":
         probe_report += " | " + " > ".join(
             f"{frame.name}:{frame.lineno}" for frame in extract_tb(error.__traceback__)[-5:])
+
+if DIAGNOSTICS is not None:
+    probe_report += "\nFormat diagnostics " + json.dumps(DIAGNOSTICS.snapshot(), ensure_ascii=True)
