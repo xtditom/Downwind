@@ -11,6 +11,11 @@ import java.nio.file.Files
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
+import me.ditom.downwind.download.DownloadCoordinator
+import me.ditom.downwind.download.DownloadStage
+import me.ditom.downwind.download.DownloadStager
+import me.ditom.downwind.download.DownloadUpdate
+import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.transfer.MediaInspection
 import me.ditom.downwind.transfer.ProgressiveTransfer
 import me.ditom.downwind.transfer.TransferException
@@ -56,13 +61,27 @@ internal object PythonProbe {
         onResult: (TransferResult) -> Unit,
     ) = runProgressiveTransfer(context, request, scenario.name, job, onProgress, onResult)
 
-    fun runControlledHttpsTransfer(
+    fun downloadCoordinator(publisher: MediaPublisher) = DownloadCoordinator(worker, publisher)
+
+    fun offlineDownload(context: Context, request: TransferRequest, scenario: OfflineTransferCase) =
+        downloadStager(context, request, scenario.name)
+
+    fun controlledDownload(context: Context, request: TransferRequest, claim: () -> Unit) =
+        downloadStager(context, request, "CONTROLLED_HTTPS", claim)
+
+    private fun downloadStager(
         context: Context,
         request: TransferRequest,
-        job: TransferJob,
-        onProgress: (TransferProgress) -> Unit,
-        onResult: (TransferResult) -> Unit,
-    ) = runProgressiveTransfer(context, request, "CONTROLLED_HTTPS", job, onProgress, onResult)
+        scenario: String,
+        claim: () -> Unit = {},
+    ) = DownloadStager { job, update ->
+        stageProgressive(context, request, scenario, job,
+            onProgress = { update(DownloadUpdate(DownloadStage.TRANSFERRING, it)) },
+            onTransferStart = { update(DownloadUpdate(DownloadStage.TRANSFERRING)) },
+            onValidation = { update(DownloadUpdate(DownloadStage.VALIDATING)) },
+            claim = claim,
+        )
+    }
 
     fun runOfflineHttpsChecks(context: Context, onResult: (String) -> Unit) {
         worker.execute {
@@ -87,36 +106,57 @@ internal object PythonProbe {
         onResult: (TransferResult) -> Unit,
     ) {
         worker.execute {
-            val engine = ProgressiveTransfer(context.cacheDir) { input, file, checkpoint ->
-                try {
-                    prepareInterpreter(context, mutableListOf())
-                    checkpoint(null)
-                    val callback = TransferPoll { downloaded, total ->
-                        try {
-                            checkpoint(if (downloaded < 0) null else TransferProgress(downloaded, total.takeIf { it >= 0 }))
-                            0
-                        } catch (error: TransferException) {
-                            when (error.failure) {
-                                TransferFailure.CANCELLED -> 1
-                                TransferFailure.DEADLINE -> 2
-                                else -> 3
-                            }
+            onResult(stageProgressive(context, request, scenario, job, onProgress))
+        }
+    }
+
+    private fun stageProgressive(
+        context: Context,
+        request: TransferRequest,
+        scenario: String,
+        job: TransferJob,
+        onProgress: (TransferProgress) -> Unit,
+        onTransferStart: () -> Unit = {},
+        onValidation: () -> Unit = {},
+        claim: () -> Unit = {},
+    ): TransferResult {
+        val engine = ProgressiveTransfer(context.cacheDir) { input, file, checkpoint ->
+            try {
+                checkpoint(null)
+                claim()
+                prepareInterpreter(context, mutableListOf())
+                checkpoint(null)
+                val callback = TransferPoll { downloaded, total ->
+                    try {
+                        checkpoint(if (downloaded < 0) null else TransferProgress(downloaded, total.takeIf { it >= 0 }))
+                        if (downloaded == -2L) onValidation()
+                        0
+                    } catch (error: TransferException) {
+                        when (error.failure) {
+                            TransferFailure.CANCELLED -> 1
+                            TransferFailure.DEADLINE -> 2
+                            else -> 3
                         }
                     }
-                    val json = runTransfer(context.applicationInfo.nativeLibraryDir, file.absolutePath, input.url,
-                        input.maxBytes, scenario, callback) ?: throw TransferException(TransferFailure.ENGINE)
-                    val report = JSONObject(json)
-                    report.optJSONObject("evidence")?.let { Log.i(TAG, "Controlled HTTPS $it") }
-                    if (report.has("failure")) throw TransferException(TransferFailure.valueOf(report.getString("failure")))
-                    val codecs = report.getJSONArray("codecs")
-                    MediaInspection(report.getLong("bytes"), report.getLong("duration_ms"),
-                        (0 until codecs.length()).map(codecs::getString).toSet())
-                } catch (_: LinkageError) {
-                    throw TransferException(TransferFailure.ENGINE)
                 }
+                onTransferStart()
+                val json = runTransfer(context.applicationInfo.nativeLibraryDir, file.absolutePath, input.url,
+                    input.maxBytes, scenario, callback) ?: throw TransferException(TransferFailure.ENGINE)
+                val report = JSONObject(json)
+                report.optJSONObject("evidence")?.let { Log.i(TAG, "Controlled HTTPS $it") }
+                if (report.has("failure")) throw TransferException(TransferFailure.valueOf(report.getString("failure")))
+                val codecs = report.getJSONArray("codecs")
+                val media = MediaInspection(report.getLong("bytes"), report.getLong("duration_ms"),
+                    (0 until codecs.length()).map(codecs::getString).toSet())
+                if (scenario == "CONTROLLED_HTTPS") {
+                    Log.i(TAG, "Controlled FFprobe bytes=${media.bytes} duration_ms=${media.durationMs} codecs=${media.codecs}")
+                }
+                media
+            } catch (_: LinkageError) {
+                throw TransferException(TransferFailure.ENGINE)
             }
-            onResult(engine.stage(request, job, onProgress))
         }
+        return engine.stage(request, job, onProgress)
     }
 
     private fun interface EvaluationTransport {

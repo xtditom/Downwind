@@ -13,6 +13,8 @@ Phase 1.2D.2 starts at `b90470e`. It exercises the existing progressive transfer
 
 Build the ordinary ARM64 debug and instrumentation APKs with the offline Gradle wrapper. Run the default instrumentation suite first. The `controlledHttpsArtifact` test is skipped unless explicitly enabled. On the authorized physical device, run only that test with the `downwindControlledHttps` instrumentation argument set to `true`. The test checks the staged media and SHA-256, byte progress and removal of the job directory on close. Error handling stops at the first discrepancy. The transport never contacts another URL.
 
+Starting in Phase 1.2D.4, that opt-in test shares the download-and-save coordinator and its one-use approval with the debug action. The historical staging-only procedure above describes Phase 1.2D.2. [End-to-end download](END_TO_END_DOWNLOAD.md)
+
 ## Observed results
 
 On December 4, 2026, the Infinix X6837 (Android 13 / API 33, ARM64, 4 KB pages) made **one** external GET. It used a public DNS result, verified the connected IPv4 peer before and after TLS, and completed TLS 1.3 with hostname and certificate verification and HTTP/1.1 ALPN. The response was HTTP 200, `video/mp4`, with a declared length of 1,128,375 bytes. The app issued no redirect, repeat, or live cancellation request.

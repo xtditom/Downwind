@@ -1,19 +1,21 @@
 package me.ditom.downwind
 
-import android.os.SystemClock
+import android.provider.MediaStore.MediaColumns.IS_PENDING
+import android.provider.MediaStore.MediaColumns.SIZE
 import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import java.net.URI
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import me.ditom.downwind.download.DownloadOutcome
+import me.ditom.downwind.download.DownloadResult
+import me.ditom.downwind.download.DownloadStage
+import me.ditom.downwind.download.DownloadStart
+import me.ditom.downwind.probe.ControlledDownload
 import me.ditom.downwind.probe.PythonProbe
-import me.ditom.downwind.transfer.TransferJob
 import me.ditom.downwind.transfer.TransferProgress
-import me.ditom.downwind.transfer.TransferRequest
-import me.ditom.downwind.transfer.TransferResult
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -41,53 +43,47 @@ class HttpsTransferDeviceTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("downwindControlledHttps") == "true")
         ActivityScenario.launch(MainActivity::class.java).use {
             val initial = directories()
-            val job = TransferJob()
             val done = CountDownLatch(1)
             val progress = mutableListOf<TransferProgress>()
-            val start = SystemClock.elapsedRealtime()
-            var firstProgress = -1L
-            var result: TransferResult? = null
-            val url = URI("https", "developer.mozilla.org", "/shared-assets/videos/flower.mp4", null)
-            val request = TransferRequest(url.toASCIIString(), BYTES, 30_000)
-            PythonProbe.runControlledHttpsTransfer(context, request, job, { event ->
-                if (progress.isEmpty()) firstProgress = SystemClock.elapsedRealtime() - start
-                progress += event
+            var result: DownloadResult? = null
+            val start = ControlledDownload.start(context, { update ->
+                if (update.stage == DownloadStage.TRANSFERRING) update.progress?.let(progress::add)
             }) {
                 result = it
                 done.countDown()
             }
-            if (!done.await(35, TimeUnit.SECONDS)) {
-                job.cancel()
+            assertTrue(start is DownloadStart.Accepted)
+            if (!done.await(45, TimeUnit.SECONDS)) {
+                (start as DownloadStart.Accepted).job.cancel()
                 throw AssertionError("Controlled transfer did not complete")
             }
-            val elapsed = SystemClock.elapsedRealtime() - start
-            assertTrue("Controlled transfer gave $result", result is TransferResult.Staged)
-            (result as TransferResult.Staged).use { staged ->
-                assertEquals(setOf("media.mp4"), staged.file.parentFile!!.list()!!.toSet())
-                assertEquals(BYTES, staged.file.length())
-                assertEquals(BYTES, staged.media.bytes)
-                assertEquals(setOf("h264", "aac"), staged.media.codecs)
-                assertTrue("Unexpected duration ${staged.media.durationMs}", staged.media.durationMs in 5035L..5075L)
-                val digest = MessageDigest.getInstance("SHA-256")
-                staged.file.inputStream().buffered().use { input ->
-                    val buffer = ByteArray(65536)
-                    var count = input.read(buffer)
-                    while (count != -1) {
-                        digest.update(buffer, 0, count)
-                        count = input.read(buffer)
-                    }
-                }
-                val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
-                assertEquals(SHA256, sha256)
-                assertTrue(progress.isNotEmpty() && progress.first().downloadedBytes > 0)
-                assertTrue(progress.zipWithNext().all { (a, b) -> a.downloadedBytes < b.downloadedBytes })
-                assertTrue(progress.all { it.totalBytes == BYTES })
-                assertEquals(BYTES, progress.last().downloadedBytes)
-                Log.i(TAG, "Verified private artifact bytes=$BYTES sha256=$sha256 codecs=h264,aac duration_ms=${staged.media.durationMs} " +
-                    "progress_events=${progress.size} first_progress_ms=$firstProgress completed_ms=$elapsed")
+            assertTrue("Controlled operation gave $result", result?.outcome is DownloadOutcome.Saved)
+            val saved = (result?.outcome as DownloadOutcome.Saved).publication
+            assertFalse(checkNotNull(result).stagingCleanupFailed)
+            assertEquals(BYTES, saved.bytes)
+            assertEquals("video/mp4", saved.mimeType)
+            checkNotNull(context.contentResolver.query(saved.uri, arrayOf(IS_PENDING, SIZE), null, null, null)).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0, it.getInt(0))
+                assertEquals(BYTES, it.getLong(1))
             }
+            val digest = MessageDigest.getInstance("SHA-256")
+            checkNotNull(context.contentResolver.openInputStream(saved.uri)).use { input ->
+                val buffer = ByteArray(65536)
+                var count = input.read(buffer)
+                while (count != -1) {
+                    digest.update(buffer, 0, count)
+                    count = input.read(buffer)
+                }
+            }
+            val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+            assertEquals(SHA256, sha256)
+            assertTrue(progress.isNotEmpty() && progress.first().downloadedBytes > 0)
+            assertTrue(progress.zipWithNext().all { (a, b) -> a.downloadedBytes < b.downloadedBytes })
+            assertTrue(progress.all { it.totalBytes == BYTES })
+            assertEquals(BYTES, progress.last().downloadedBytes)
             assertEquals(initial, directories())
-            Log.i(TAG, "Controlled HTTPS artifact and staging cleanup PASS")
+            Log.i(TAG, "Controlled HTTPS published artifact and staging cleanup PASS uri=${saved.uri} sha256=$sha256")
         }
     }
 

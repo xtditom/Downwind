@@ -166,6 +166,7 @@ def stage(native_dir, filename, url, limit, open_response, poll_job, *, verify=N
             raise TransferError("INTERRUPTED")
         if not 0 < size <= limit:
             raise TransferError("SIZE_LIMIT")
+        checkpoint(-2)  # The existing poll callback marks validation before hashing or FFprobe.
         if verify is not None:
             verify(target, checkpoint)
         started = monotonic()
