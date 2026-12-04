@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <android/log.h>
 #include <jni.h>
 #include <signal.h>
 #include <stdint.h>
@@ -26,6 +27,23 @@ typedef struct {
     size_t length;
 } Evaluation;
 
+static void stage(const char *name) {
+    struct timespec clock;
+    struct rusage usage;
+    int64_t mono = -1, cpu = -1;
+    long peak = -1;
+    if (clock_gettime(CLOCK_BOOTTIME, &clock) == 0) {
+        mono = (int64_t)clock.tv_sec * 1000 + clock.tv_nsec / 1000000;
+    }
+    if (getrusage(RUSAGE_SELF, &usage) == 0) {
+        cpu = (int64_t)(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000
+            + (usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1000;
+        peak = usage.ru_maxrss;
+    }
+    __android_log_print(ANDROID_LOG_INFO, "DownwindEvaluator", "%s mono=%lld cpu=%lld peakKiB=%ld",
+        name, (long long)mono, (long long)cpu, peak);
+}
+
 static int interrupt(JSContext *context, void *opaque) {
     (void)context;
     const Evaluation *job = opaque;
@@ -41,6 +59,7 @@ static JSValue log_result(JSContext *context, JSValueConst receiver, int argc, J
         if (job->status == OK) job->status = EVALUATION_ERROR;
         return JS_ThrowTypeError(context, "Expected one result string");
     }
+    stage("result_encode_start");
     size_t length;
     const char *output = JS_ToCStringLen2(context, &length, argv[0], false);
     if (!output) {
@@ -59,18 +78,23 @@ static JSValue log_result(JSContext *context, JSValueConst receiver, int argc, J
         }
     }
     JS_FreeCString(context, output);
+    stage("result_encode_done");
     return job->status == OK ? JS_UNDEFINED : JS_ThrowTypeError(context, "Result rejected");
 }
 
 static void evaluate(Evaluation *job, const char *source, size_t length) {
+    stage("runtime_create_start");
     JSRuntime *runtime = JS_NewRuntime();
     job->status = EVALUATION_ERROR;
     if (!runtime) return;
     JS_SetMemoryLimit(runtime, HEAP_LIMIT);
     JS_SetMaxStackSize(runtime, STACK_LIMIT);
     JS_SetInterruptHandler(runtime, interrupt, job);
+    stage("runtime_create_done");
+    stage("context_create_start");
     JSContext *context = JS_NewContext(runtime);
     if (context) {
+        stage("context_create_done");
         JS_SetContextOpaque(context, job);
         JSValue global = JS_GetGlobalObject(context);
         JSValue console = JS_NewObject(context);
@@ -83,7 +107,10 @@ static void evaluate(Evaluation *job, const char *source, size_t length) {
                 console = JS_UNDEFINED;
                 if (added > 0) {
                     job->status = OK;
+                    // The pinned export exposes parsing, compilation and execution as one call.
+                    stage("js_eval_start");
                     JSValue value = JS_Eval(context, source, length, "<ejs>", JS_EVAL_TYPE_GLOBAL);
+                    stage("js_eval_done");
                     if (interrupt(context, job)) job->status = INTERRUPTED;
                     if (job->status == OK) {
                         if (JS_IsException(value)) job->status = EVALUATION_ERROR;
@@ -96,9 +123,11 @@ static void evaluate(Evaluation *job, const char *source, size_t length) {
         JS_FreeValue(context, logger);
         JS_FreeValue(context, console);
         JS_FreeValue(context, global);
+        stage("runtime_free_start");
         JS_FreeContext(context);
     }
     JS_FreeRuntime(runtime);
+    stage("runtime_free_done");
 }
 
 JNIEXPORT jstring JNICALL
@@ -132,6 +161,13 @@ Java_me_ditom_downwind_probe_IsolatedEvaluatorService_blockForWallProbe(JNIEnv *
     nanosleep(&duration, NULL);
 }
 
+JNIEXPORT void JNICALL
+Java_me_ditom_downwind_probe_IsolatedEvaluatorService_sampleEvaluation(JNIEnv *env, jobject service) {
+    (void)env;
+    (void)service;
+    stage("js_eval_sample");
+}
+
 JNIEXPORT jbyteArray JNICALL
 Java_me_ditom_downwind_probe_IsolatedEvaluatorService_nativeEvaluate(
     JNIEnv *env, jobject service, jbyteArray input, jlong deadline_ms
@@ -140,11 +176,13 @@ Java_me_ditom_downwind_probe_IsolatedEvaluatorService_nativeEvaluate(
     jsize length = (*env)->GetArrayLength(env, input);
     Evaluation job = { .deadline_ms = deadline_ms, .status = BAD_INPUT };
     if (length > 0 && length <= SOURCE_LIMIT) {
+        stage("jni_copy_start");
         char *source = malloc((size_t)length + 1);
         if (source) {
             (*env)->GetByteArrayRegion(env, input, 0, length, (jbyte *)source);
             if (!(*env)->ExceptionCheck(env) && !memchr(source, 0, (size_t)length)) {
                 source[length] = 0;
+                stage("jni_copy_done");
                 evaluate(&job, source, (size_t)length);
             }
             free(source);
@@ -153,6 +191,7 @@ Java_me_ditom_downwind_probe_IsolatedEvaluatorService_nativeEvaluate(
         }
     }
     size_t result_length = job.status == OK ? job.length : 0;
+    stage("frame_build_start");
     jbyte code = (jbyte)job.status;
     jbyteArray result = NULL;
     if (!(*env)->ExceptionCheck(env)) {
@@ -165,5 +204,6 @@ Java_me_ditom_downwind_probe_IsolatedEvaluatorService_nativeEvaluate(
         }
     }
     free(job.output);
+    stage("frame_build_done");
     return result;
 }

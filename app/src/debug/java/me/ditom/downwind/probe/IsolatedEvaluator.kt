@@ -130,6 +130,8 @@ internal class IsolatedEvaluator(
         var resultBytes = byteArrayOf()
         var status: Status
         val ioStopped = CountDownLatch(2)
+        val sourceWriteAt = AtomicLong(-1)
+        val sourceWriteDoneAt = AtomicLong(-1)
         try {
             val input = ParcelFileDescriptor.createPipe().also { descriptors.addAll(it) }
             val output = ParcelFileDescriptor.createPipe().also { descriptors.addAll(it) }
@@ -173,7 +175,9 @@ internal class IsolatedEvaluator(
             }
             writer = io.submit {
                 try {
+                    sourceWriteAt.set(SystemClock.elapsedRealtime())
                     ParcelFileDescriptor.AutoCloseOutputStream(input[1]).use { it.write(source) }
+                    sourceWriteDoneAt.set(SystemClock.elapsedRealtime())
                 } finally { ioStopped.countDown() }
             }
             while (true) {
@@ -274,6 +278,7 @@ internal class IsolatedEvaluator(
         val completedAt = SystemClock.elapsedRealtime()
         report("Evaluator timing $id | $mode $status pid=$workerPid startMono=$boundAt " +
             "bound=${boundMillis}ms ready=${startup}ms jni=${jni}ms read=${inputMillis}ms " +
+            "sourceWriteMono=${sourceWriteAt.get()} sourceDoneMono=${sourceWriteDoneAt.get()} " +
             "eval=${evalMillis}ms write=${outputMillis}ms validate=${validation}ms " +
             "reply=${if (resultAt < 0) -1 else resultAt - boundAt}ms " +
             "release=${releasedAt - teardownAt}ms deathMono=${diedAt.get()} " +

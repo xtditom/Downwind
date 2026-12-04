@@ -44,6 +44,9 @@ internal object IsolatedEvaluatorProbe {
         evaluate("import 'qjs:std';", Status.EVALUATION_ERROR)
         expect(evaluator.evaluate(byteArrayOf(0xC3.toByte(), 0x28)), Status.BAD_INPUT)
         expect(evaluator.evaluate(byteArrayOf(5, 0, 1, 2)), Status.BAD_INPUT)
+        val longComment = "/*" + "a".repeat(8189)
+        check(evaluate(longComment + "😀雪*/" + SIMPLE)?.getInt("answer") == 42)
+        expect(evaluator.evaluate(longComment.toByteArray() + byteArrayOf(0xF0.toByte(), 0x9F.toByte())), Status.BAD_INPUT)
         expect(evaluator.evaluate(SIMPLE.toByteArray(), declaredLength = SIMPLE.toByteArray().size + 1), Status.BAD_INPUT)
         expect(evaluator.evaluate(SIMPLE.toByteArray(), declaredLength = SIMPLE.toByteArray().size - 1), Status.BAD_INPUT)
         expect(evaluator.evaluate(ByteArray(EvaluatorProtocol.SOURCE_LIMIT + 1)), Status.BAD_INPUT)
@@ -83,5 +86,38 @@ internal object IsolatedEvaluatorProbe {
         check(late.workerPid > 0 && late.bytes.isEmpty() && !late.diedBeforeUnbind)
         check(evaluate(SIMPLE)?.getInt("answer") == 42)
         report += "Resource and lifecycle PASS | heap, stack, interrupt, hard CPU/wall, overlap, cancellation, deadline and recovery"
+    }
+
+    fun measureWorkloads(evaluator: IsolatedEvaluator, report: MutableList<String>) {
+        val pids = mutableSetOf<Int>()
+        fun run(label: String, source: String, answer: Int) {
+            val bytes = source.toByteArray(Charsets.UTF_8)
+            val outcome = evaluator.evaluate(bytes)
+            check(outcome.workerPid > 0 && pids.add(outcome.workerPid)) { "Missing or reused workload worker" }
+            check(outcome.status != Status.TEARDOWN_ERROR) { "Workload teardown failed" }
+            val correct = outcome.status == Status.OK &&
+                JSONObject(EvaluatorProtocol.utf8(outcome.bytes)).getInt("answer") == answer
+            check(outcome.status != Status.OK || correct) { "Incorrect workload result" }
+            report += "Evaluator workload | $label source=${bytes.size}B pid=${outcome.workerPid} " +
+                "status=${outcome.status} correct=$correct"
+        }
+
+        run("small", SIMPLE, 42)
+        val block = """total += (function (seed) {
+            const record = { category: "local", values: [seed, seed + 2, seed * 2] };
+            function score(item) { return item.values.reduce((sum, value) => sum + value, 0); }
+            return score(record) + record.category.length;
+        })(4);
+        """
+        val start = "let total = 0;\n"
+        val end = "\nconsole.log(JSON.stringify({answer:total}));"
+        val leaf = "console.log(JSON.stringify({answer:42}));"
+        for (size in listOf(256 * 1024, 1024 * 1024, 2_866_721, 4 * 1024 * 1024)) {
+            run("transfer", "/*" + "x".repeat(size - leaf.length - 4) + "*/" + leaf, 42)
+            val count = (size - start.length - end.length) / block.length
+            val padding = size - start.length - end.length - count * block.length
+            run("structured", start + block.repeat(count) + " ".repeat(padding) + end, count * 23)
+        }
+        run("recovery", SIMPLE, 42)
     }
 }

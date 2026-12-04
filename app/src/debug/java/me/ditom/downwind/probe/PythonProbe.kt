@@ -81,6 +81,7 @@ internal object PythonProbe {
                 val home = prepareInterpreter(context, lines)
                 IsolatedEvaluator(context, lines::add).use { evaluator ->
                     IsolatedEvaluatorProbe.verify(context, evaluator, lines)
+                    IsolatedEvaluatorProbe.measureWorkloads(evaluator, lines)
                     val transport = EvaluationTransport { source ->
                         val result = evaluator.evaluate(source)
                         byteArrayOf(result.status.ordinal.toByte()) + result.bytes

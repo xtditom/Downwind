@@ -18,11 +18,14 @@ import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
+import android.util.Log
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 
 internal object EvaluatorProtocol {
     const val VERSION = 1
@@ -42,10 +45,30 @@ internal object EvaluatorProtocol {
         TIMEOUT, CANCELLED, WORKER_DIED, BUSY, PROTOCOL_ERROR, LOAD_ERROR, TEARDOWN_ERROR,
     }
 
+    private fun strictUtf8() = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+
     fun utf8(bytes: ByteArray, offset: Int = 0): String =
-        Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes, offset, bytes.size - offset)).toString()
+        strictUtf8().decode(ByteBuffer.wrap(bytes, offset, bytes.size - offset)).toString()
+
+    fun validateSourceUtf8(bytes: ByteArray): Boolean {
+        val input = ByteBuffer.wrap(bytes)
+        val scratch = CharBuffer.allocate(minOf(bytes.size, 8192))
+        val decoder = strictUtf8()
+        while (true) {
+            val result = decoder.decode(input, scratch, true)
+            if (result.isError) return false
+            if (result.isUnderflow) break
+            scratch.clear()
+        }
+        scratch.clear()
+        while (true) {
+            // Android's decoder can defer reporting a truncated sequence until flush.
+            val result = decoder.flush(scratch)
+            if (!result.isOverflow) return result.isUnderflow
+            scratch.clear()
+        }
+    }
 }
 
 class IsolatedEvaluatorService : Service() {
@@ -63,6 +86,7 @@ class IsolatedEvaluatorService : Service() {
     private external fun nativeVersion(): String
     private external fun armLimits(wallMillis: Int, cpuSeconds: Int): Boolean
     private external fun blockForWallProbe()
+    private external fun sampleEvaluation()
     private external fun nativeEvaluate(source: ByteArray, deadline: Long): ByteArray
 
     @Suppress("DEPRECATION")
@@ -107,18 +131,23 @@ class IsolatedEvaluatorService : Service() {
         var elapsed = 0L
         var readMillis = -1L
         var writeMillis = -1L
+        stage("job_start")
         try {
             ParcelFileDescriptor.AutoCloseInputStream(source).use { input ->
                 ParcelFileDescriptor.AutoCloseOutputStream(result).use outputScope@ { output ->
                     check(Process.myUid() != applicationInfo.uid &&
                         checkSelfPermission(Manifest.permission.INTERNET) != PackageManager.PERMISSION_GRANTED)
                     val jniAt = SystemClock.elapsedRealtime()
+                    stage("jni_load_start")
                     System.loadLibrary("downwind_evaluator_jni")
                     val version = nativeVersion()
                     val jniMillis = SystemClock.elapsedRealtime() - jniAt
                     check(version == EvaluatorProtocol.RUNTIME_VERSION)
+                    stage("jni_load_done")
+                    stage("limits_start")
                     check(armLimits(if (mode == EvaluatorProtocol.Mode.HARD_WALL) 700 else 6500,
                         if (mode == EvaluatorProtocol.Mode.HARD_CPU) 1 else 3))
+                    stage("limits_armed")
                     send(reply, EvaluatorProtocol.ARMED, id, Bundle().apply {
                         putInt("pid", Process.myPid())
                         putString("version", version)
@@ -128,6 +157,7 @@ class IsolatedEvaluatorService : Service() {
                     })
                     status = EvaluatorProtocol.Status.BAD_INPUT
                     val readAt = SystemClock.elapsedRealtime()
+                    stage("source_read_start")
                     val bytes = ByteArray(length)
                     var offset = 0
                     while (offset < length) {
@@ -135,8 +165,12 @@ class IsolatedEvaluatorService : Service() {
                         if (read < 0) return@outputScope
                         offset += read
                     }
-                    if (input.read() != -1 || bytes.contains(0)) return@outputScope
-                    EvaluatorProtocol.utf8(bytes)
+                    if (input.read() != -1) return@outputScope
+                    stage("source_read_done")
+                    stage("utf8_start")
+                    // Validate without materializing a String. JNI also rejects embedded NULs.
+                    if (!EvaluatorProtocol.validateSourceUtf8(bytes)) return@outputScope
+                    stage("utf8_done")
                     readMillis = SystemClock.elapsedRealtime() - readAt
                     if (SystemClock.elapsedRealtime() >= deadline) {
                         status = EvaluatorProtocol.Status.TIMEOUT
@@ -148,13 +182,20 @@ class IsolatedEvaluatorService : Service() {
                     val evalDeadline = if (mode == EvaluatorProtocol.Mode.INTERRUPT) {
                         minOf(deadline, started + 125)
                     } else deadline
-                    val frame = nativeEvaluate(bytes, evalDeadline)
+                    val sampler = if (bytes.size >= 256 * 1024) startEvaluationSampler() else null
+                    val frame = try {
+                        nativeEvaluate(bytes, evalDeadline)
+                    } finally {
+                        sampler?.interrupt()
+                    }
                     elapsed = SystemClock.elapsedRealtime() - started
                     status = EvaluatorProtocol.Status.entries[frame[0].toInt()]
                     if (status == EvaluatorProtocol.Status.OK) {
                         size = frame.size - 1
                         val writeAt = SystemClock.elapsedRealtime()
+                        stage("result_write_start")
                         output.write(frame, 1, size)
+                        stage("result_write_done")
                         writeMillis = SystemClock.elapsedRealtime() - writeAt
                     }
                 }
@@ -168,6 +209,7 @@ class IsolatedEvaluatorService : Service() {
         } finally {
             source.closeQuietly()
             result.closeQuietly()
+            stage("worker_pipes_closed")
         }
         send(reply, EvaluatorProtocol.RESULT, id, Bundle().apply {
             putInt("status", status.ordinal)
@@ -178,6 +220,22 @@ class IsolatedEvaluatorService : Service() {
             putInt("pss", Debug.getPss().toInt())
             putInt("peak", peakRss())
         })
+        stage("result_sent")
+    }
+
+    private fun stage(name: String) {
+        Log.i("DownwindEvaluator", "$name mono=${SystemClock.elapsedRealtime()} cpu=${Process.getElapsedCpuTime()}")
+    }
+
+    private fun startEvaluationSampler() = thread(name = "evaluator-sample", isDaemon = true) {
+        try {
+            while (true) {
+                Thread.sleep(250)
+                sampleEvaluation()
+            }
+        } catch (_: InterruptedException) {
+            // Native evaluation returned, or the worker is shutting down.
+        }
     }
 
     private fun peakRss(): Int = try {

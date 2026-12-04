@@ -112,5 +112,5 @@ if ($LASTEXITCODE -ne 0) { throw 'Probe executable compilation failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Isolation probe JNI compilation failed.' }
 $hardening = @('-fvisibility=hidden', '-fstack-protector-strong', '-D_FORTIFY_SOURCE=2',
     '-Wl,--no-undefined,-z,max-page-size=16384,-z,relro,-z,now,-z,noexecstack,-soname,libdownwind_evaluator_jni.so')
-& $clang @flags @hardening '-shared' '-fPIC' '-I' (Join-Path $verifiedEvaluator 'include') (Join-Path $PSScriptRoot 'quickjs_evaluator_jni.c') $evaluator '-o' (Join-Path $arm64 'libdownwind_evaluator_jni.so')
+& $clang @flags @hardening '-shared' '-fPIC' '-I' (Join-Path $verifiedEvaluator 'include') (Join-Path $PSScriptRoot 'quickjs_evaluator_jni.c') $evaluator '-llog' '-o' (Join-Path $arm64 'libdownwind_evaluator_jni.so')
 if ($LASTEXITCODE -ne 0) { throw 'Evaluator JNI compilation failed.' }

@@ -1,4 +1,5 @@
 import json
+from itertools import count
 from pathlib import Path
 import sys
 import tempfile
@@ -27,13 +28,17 @@ TRANSPORT_ERRORS = {
 
 
 class IsolatedQuickJSJCP(QuickJSJCP):
+    last_source_size = 0
+
     @property
     def runtime_info(self):
         return RUNTIME
 
     def _run_js_runtime(self, stdin, /):
         try:
-            result = evaluate_isolated(stdin.encode("utf-8", errors="strict"))
+            source = stdin.encode("utf-8", errors="strict")
+            self.last_source_size = len(source)
+            result = evaluate_isolated(source)
             if result[0]:
                 raise JsChallengeProviderError(
                     f"Isolated QuickJS: {TRANSPORT_ERRORS.get(result[0], 'unknown status')}")
@@ -64,9 +69,11 @@ PLAYER_ID = "downwind-offline-player"
 
 
 class FixtureExtractor(InfoExtractor):
+    player = PLAYER
+
     def _load_player(self, video_id, player_url, *args, **kwargs):
         check(player_url == PLAYER_ID, "Unexpected fixture player identity")
-        return PLAYER
+        return self.player
 
 
 class OfflineYoutubeDL(YoutubeDL):
@@ -89,15 +96,46 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
-def solve(provider):
-    requests = [
+def challenge_requests():
+    return [
         JsChallengeRequest(JsChallengeType.N, NChallengeInput(PLAYER_ID, ["xyz"])),
         JsChallengeRequest(JsChallengeType.SIG, SigChallengeInput(PLAYER_ID, ["abcd"])),
     ]
-    responses = list(provider.bulk_solve(requests))
+
+
+def solve(provider):
+    responses = list(provider.bulk_solve(challenge_requests()))
     check(len(responses) == 2 and all(item.error is None and item.response for item in responses),
           f"Provider failed synthetic challenges: {[item.error for item in responses]}")
     return [item.response.output.results for item in responses]
+
+
+def measure_ejs_workloads(ydl, logger, solutions, report):
+    # Repeated sibling functions model parser and AST traversal pressure in a locally written player.
+    block = ('function helper%d(entry){const item={parts:[entry,entry+1],tag:"fixture"};'
+             'return item.parts.map((value,index)=>value+index).join(item.tag);}\n')
+    marker = "    function FakeParameters()"
+    for size in (1024 * 1024, 2_866_721):
+        ie = FixtureExtractor(ydl)
+        provider = IsolatedQuickJSJCP(ie, logger, {})
+        requests = challenge_requests()
+        budget = size - len(provider._construct_stdin(PLAYER, False, requests).encode("utf-8"))
+        helpers = []
+        for index in count():
+            helper = block % index
+            # The provider embeds player source as a JSON string. This fixture is ASCII.
+            size_in_json = len(json.dumps(helper)) - 2
+            if size_in_json > budget:
+                break
+            helpers.append(helper)
+            budget -= size_in_json
+        ie.player = PLAYER.replace(marker, "".join(helpers) + " " * budget + marker, 1)
+        try:
+            matched = solve(provider) == solutions
+        except (JsChallengeProviderError, RuntimeError):
+            matched = False
+        check(provider.last_source_size == size, "Unexpected assembled workload size")
+        report.append(f"Evaluator workload | ejs source={size}B functions={len(helpers)} correct={str(matched).lower()}")
 
 
 def run():
@@ -128,6 +166,8 @@ def run():
             raise RuntimeError("Provider accepted a failed evaluation")
         check(solve(provider) == solutions, "Isolated EJS recovery failed")
         report.append("EJS provider error and recovery PASS")
+        measure_ejs_workloads(ydl, logger, solutions, report)
+        check(solve(provider) == solutions, "Isolated EJS workload recovery failed")
 
     # Independently compare the trusted fixture after isolated execution has already passed.
     cli_path = str(Path(probe_executable) / "libqjs.so")
