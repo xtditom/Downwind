@@ -52,6 +52,55 @@ static int interrupt(JSContext *context, void *opaque) {
         || (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000 >= job->deadline_ms;
 }
 
+static const char error_types_source[] = "({ allocation: InternalError.prototype, stack: RangeError.prototype })";
+
+static void report_exception(JSRuntime *runtime, JSContext *context, JSValue *types) {
+    JSValue error = JS_GetException(context);
+    const char *category = JS_IsNull(error) ? "exception_unknown_null" : "exception_unknown";
+    if (JS_IsObject(error) && !JS_IsException(*types)) {
+        // A fresh realm provides untouched intrinsics. Error.isError checks the native
+        // class without invoking proxy traps. Inspect only the real error's own data.
+        static const char classifier[] =
+            "(() => { const e = probeError; if (!Error.isError(e)) return 3;"
+            "const p = Object.getPrototypeOf(e);"
+            "const m = Object.getOwnPropertyDescriptor(e, 'message')?.value;"
+            "if (p === probeTypes.allocation && m === 'out of memory') return 1;"
+            "if (p === probeTypes.stack && m === 'Maximum call stack size exceeded') return 2;"
+            "return 3; })()";
+        JSContext *probe = JS_NewContext(runtime);
+        category = "exception_unknown_context";
+        if (probe) {
+            category = "exception_unknown_inspection";
+            JSValue global = JS_GetGlobalObject(probe);
+            int added = JS_SetPropertyStr(probe, global, "probeError", error);
+            error = JS_UNDEFINED;
+            if (added > 0) {
+                added = JS_SetPropertyStr(probe, global, "probeTypes", *types);
+                *types = JS_UNDEFINED;
+                if (added > 0) {
+                    JSValue result = JS_Eval(probe, classifier, sizeof(classifier) - 1, "<diagnostic>", JS_EVAL_TYPE_GLOBAL);
+                    if (JS_VALUE_GET_TAG(result) == JS_TAG_INT) {
+                        switch (JS_VALUE_GET_INT(result)) {
+                        case 1: category = "exception_allocation_failure"; break;
+                        case 2: category = "exception_stack_limit"; break;
+                        case 3: category = "exception_syntax_runtime"; break;
+                        }
+                    }
+                    JS_FreeValue(probe, result);
+                }
+            }
+            JS_FreeValue(probe, global);
+            JS_FreeContext(probe);
+        }
+    } else if (!JS_IsObject(error) && !JS_IsNull(error) && !JS_IsUninitialized(error)) {
+        category = "exception_syntax_runtime";
+    }
+    // The engine can throw null if it cannot allocate an Error object. A script can
+    // also throw null. Leave it unknown, including failures to allocate this realm.
+    JS_FreeValue(context, error);
+    stage(category);
+}
+
 static JSValue log_result(JSContext *context, JSValueConst receiver, int argc, JSValueConst *argv) {
     (void)receiver;
     Evaluation *job = JS_GetContextOpaque(context);
@@ -66,6 +115,7 @@ static JSValue log_result(JSContext *context, JSValueConst receiver, int argc, J
         job->status = EVALUATION_ERROR;
         return JS_ThrowTypeError(context, "Could not encode result");
     }
+    __android_log_print(ANDROID_LOG_INFO, "DownwindEvaluator", "result_bytes count=%zu", length);
     if (length > OUTPUT_CEILING) {
         job->status = OUTPUT_LIMIT;
     } else {
@@ -75,6 +125,7 @@ static JSValue log_result(JSContext *context, JSValueConst receiver, int argc, J
             job->length = length;
         } else {
             job->status = EVALUATION_ERROR;
+            stage("exception_allocation_failure");
         }
     }
     JS_FreeCString(context, output);
@@ -106,16 +157,27 @@ static void evaluate(Evaluation *job, const char *source, size_t length) {
                 added = JS_SetPropertyStr(context, global, "console", console);
                 console = JS_UNDEFINED;
                 if (added > 0) {
+                    JSValue types = JS_Eval(context, error_types_source, sizeof(error_types_source) - 1,
+                        "<diagnostic-types>", JS_EVAL_TYPE_GLOBAL);
+                    if (JS_IsException(types)) JS_FreeValue(context, JS_GetException(context));
                     job->status = OK;
                     // The pinned export exposes parsing, compilation and execution as one call.
                     stage("js_eval_start");
                     JSValue value = JS_Eval(context, source, length, "<ejs>", JS_EVAL_TYPE_GLOBAL);
                     stage("js_eval_done");
-                    if (interrupt(context, job)) job->status = INTERRUPTED;
-                    if (job->status == OK) {
-                        if (JS_IsException(value)) job->status = EVALUATION_ERROR;
-                        else if (!job->output) job->status = NO_OUTPUT;
+                    if (interrupt(context, job)) {
+                        job->status = INTERRUPTED;
+                        stage("exception_interrupted");
                     }
+                    if (job->status == OK) {
+                        if (JS_IsException(value)) {
+                            job->status = EVALUATION_ERROR;
+                            report_exception(runtime, context, &types);
+                        } else if (!job->output) {
+                            job->status = NO_OUTPUT;
+                        }
+                    }
+                    JS_FreeValue(context, types);
                     JS_FreeValue(context, value);
                 }
             }
@@ -188,6 +250,7 @@ Java_me_ditom_downwind_probe_IsolatedEvaluatorService_nativeEvaluate(
             free(source);
         } else {
             job.status = EVALUATION_ERROR;
+            stage("exception_allocation_failure");
         }
     }
     size_t result_length = job.status == OK ? job.length : 0;

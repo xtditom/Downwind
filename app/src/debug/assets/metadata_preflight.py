@@ -27,6 +27,8 @@ from yt_dlp.utils._jsruntime import JsRuntimeInfo
 from yt_dlp.utils.networking import HTTPHeaderDict
 from yt_dlp.version import __version__ as YTDLP_VERSION
 
+from downwind_ejs import CompactQuickJSJCP
+
 
 LIVE_ENABLED = False
 DIAGNOSTICS = None
@@ -438,7 +440,7 @@ class MetadataDownloader(YoutubeDL):
         raise Stop("download_denied")
 
 
-class MetadataQuickJSJCP(QuickJSJCP):
+class MetadataQuickJSJCP(CompactQuickJSJCP):
     def __init__(self, *args, evaluate, **kwargs):
         super().__init__(*args, **kwargs)
         self.evaluate = evaluate

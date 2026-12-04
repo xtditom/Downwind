@@ -18,6 +18,8 @@ from yt_dlp.extractor.youtube.jsc.provider import (
 from yt_dlp.globals import plugin_dirs
 from yt_dlp.utils._jsruntime import JsRuntimeInfo
 
+from downwind_ejs import CompactQuickJSJCP
+
 
 RUNTIME = JsRuntimeInfo("quickjs-ng", "downwind-isolated:ba8db47", "0.18.0", (0, 18, 0))
 TRANSPORT_ERRORS = {
@@ -27,8 +29,9 @@ TRANSPORT_ERRORS = {
 }
 
 
-class IsolatedQuickJSJCP(QuickJSJCP):
+class IsolatedQuickJSJCP(CompactQuickJSJCP):
     last_source_size = 0
+    last_result_size = 0
 
     @property
     def runtime_info(self):
@@ -39,12 +42,18 @@ class IsolatedQuickJSJCP(QuickJSJCP):
             source = stdin.encode("utf-8", errors="strict")
             self.last_source_size = len(source)
             result = evaluate_isolated(source)
+            self.last_result_size = len(result) - 1
             if result[0]:
                 raise JsChallengeProviderError(
                     f"Isolated QuickJS: {TRANSPORT_ERRORS.get(result[0], 'unknown status')}")
             return result[1:].decode("utf-8", errors="strict")
         except (IndexError, UnicodeError, RuntimeError, ValueError) as error:
             raise JsChallengeProviderError("Isolated QuickJS transport error") from error
+
+
+class OriginalOutputJCP(IsolatedQuickJSJCP):
+    def _construct_stdin(self, player, preprocessed, requests, /):
+        return QuickJSJCP._construct_stdin(self, player, preprocessed, requests)
 
 
 # Written locally for the pinned solver's AST recognizer. It performs no I/O.
@@ -110,14 +119,14 @@ def solve(provider):
     return [item.response.output.results for item in responses]
 
 
-def measure_ejs_workloads(ydl, logger, solutions, report):
+def measure_ejs_workloads(ydl, logger, solutions, report, *, provider_type=IsolatedQuickJSJCP):
     # Repeated sibling functions model parser and AST traversal pressure in a locally written player.
     block = ('function helper%d(entry){const item={parts:[entry,entry+1],tag:"fixture"};'
              'return item.parts.map((value,index)=>value+index).join(item.tag);}\n')
     marker = "    function FakeParameters()"
     for size in (1024 * 1024, 2_866_721):
         ie = FixtureExtractor(ydl)
-        provider = IsolatedQuickJSJCP(ie, logger, {})
+        provider = provider_type(ie, logger, {})
         requests = challenge_requests()
         budget = size - len(provider._construct_stdin(PLAYER, False, requests).encode("utf-8"))
         helpers = []
@@ -135,7 +144,9 @@ def measure_ejs_workloads(ydl, logger, solutions, report):
         except (JsChallengeProviderError, RuntimeError):
             matched = False
         check(provider.last_source_size == size, "Unexpected assembled workload size")
-        report.append(f"Evaluator workload | ejs source={size}B functions={len(helpers)} correct={str(matched).lower()}")
+        profile = "compact" if provider_type is IsolatedQuickJSJCP else "original"
+        report.append(f"Evaluator workload | ejs-{profile} source={size}B functions={len(helpers)} "
+                      f"result={provider.last_result_size}B correct={str(matched).lower()}")
 
 
 def run():
@@ -157,6 +168,14 @@ def run():
         check(json.loads(provider._run_js_runtime(fixture)) == expected, "Isolated EJS fixture mismatch")
         solutions = solve(provider)
         check(solutions == [{"xyz": "fixture-xyz"}, {"abcd": "dcba"}], "Unexpected synthetic challenge solutions")
+        requests = challenge_requests()
+        original = OriginalOutputJCP(FixtureExtractor(ydl), logger, {})
+        original_result = json.loads(original._run_js_runtime(original._construct_stdin(PLAYER, False, requests)))
+        compact_result = json.loads(provider._run_js_runtime(provider._construct_stdin(PLAYER, False, requests)))
+        check(isinstance(original_result.pop("preprocessed_player", None), str)
+              and original_result == compact_result and provider.last_result_size < original.last_result_size,
+              "Compact solver output differed beyond the optional field")
+        report.append(f"EJS result bytes PASS | original={original.last_result_size} compact={provider.last_result_size}")
         report.append("EJS provider PASS | pinned 0.8.0 lib/core, upstream assembly and parsing, local N and SIG challenges")
         try:
             provider._run_js_runtime("throw new Error('local fixture');")

@@ -92,6 +92,7 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tls_probe.py') -Destination $py
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'https_probe.py') -Destination $pythonAssets
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'engine_probe.py') -Destination $pythonAssets
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'isolated_engine_probe.py') -Destination $pythonAssets
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'downwind_ejs.py') -Destination $stdlib
 & (Join-Path $PSScriptRoot 'New-TlsFixtures.ps1') -Destination (Join-Path $Assets 'tls-probe')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'javascript-probe') -Destination $Assets -Recurse
 $fixtures = (New-Item -ItemType Directory -Path (Join-Path $pythonAssets 'media-fixtures')).FullName

@@ -66,6 +66,9 @@ internal object IsolatedEvaluatorProbe {
         check(evaluate(heap(32))?.getInt("size") == 32 * 1024 * 1024)
         // This pin treats its out-of-memory InternalError as uncatchable.
         evaluate(heap(80), Status.EVALUATION_ERROR)
+        evaluate("function recurse() { return 1 + recurse(); } recurse();", Status.EVALUATION_ERROR)
+        evaluate("const invalid = ;", Status.EVALUATION_ERROR)
+        evaluate("throw null;", Status.EVALUATION_ERROR)
         val stack = evaluate("""try { function recurse(n) { return n + recurse(n + 1); } recurse(0); }
             catch(e) { console.log(JSON.stringify({error:e.message})); }""")
         check(stack?.optString("error")?.contains("stack", ignoreCase = true) == true) { "Stack ceiling did not report overflow" }
