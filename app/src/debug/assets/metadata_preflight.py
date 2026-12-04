@@ -3,6 +3,7 @@ from http.client import HTTPSConnection
 from io import BytesIO
 from ipaddress import ip_address, ip_network
 import json
+from math import isfinite
 import re
 import socket
 import ssl
@@ -31,6 +32,11 @@ PLAYER_PATH = re.compile(r"/s/player/[0-9a-f]{8}/player_ias\.vflset/en_US/base\.
 RESPONSE_LIMIT = 7 * 1024 * 1024
 READY_SOURCE = b'console.log(JSON.stringify({ready:true}));'
 REQUEST_LIMIT = 6
+FORMAT_ROW_LIMIT = 40
+FORMAT_VALUE_LIMIT = 32
+VIDEO_CODEC = (r"(?:none|avc[13](?:\.[0-9A-Fa-f]{6})?|h26[456]|hevc"
+               r"|(?:av01|vp0?[89]|hev1|hvc1|dvhe|dvh1)(?:\.[0-9A-Za-z]{1,6}){0,8})")
+AUDIO_CODEC = r"(?:none|mp4a(?:\.[0-9A-Fa-f]{1,3}){0,3}|opus|vorbis|aac|ac-3|ec-3|ac3|eac3|flac|alac|mp3)"
 NETWORK_THREAD = "downwind-metadata-network"
 GLOBAL_V6 = ip_network("2000::/3")
 HEADERS = {
@@ -347,6 +353,74 @@ class MetadataExtractor(YoutubeIE):
         return result
 
 
+def positive_number(value, ceiling, *, integer=False):
+    # Reject booleans and nonnumeric extractor values without coercion.
+    if type(value) is int and 0 < value <= ceiling:
+        return value
+    if not integer and type(value) is float and isfinite(value) and 0 < value <= ceiling:
+        return value
+    return None
+
+
+def label(value, pattern):
+    return value if isinstance(value, str) and re.fullmatch(pattern, value, flags=re.ASCII) else None
+
+
+def format_summary(formats):
+    entries = []
+    counts = dict.fromkeys(("video_only", "audio_only", "combined", "unknown"), 0)
+    available = {key: set() for key in ("heights", "containers", "video_codecs", "audio_codecs")}
+    summary_truncated = False
+    for index, raw in enumerate(formats if isinstance(formats, list) else []):
+        if index % 64 == 0:
+            still_running()
+        if not isinstance(raw, dict):
+            continue
+        video = label(raw.get("vcodec"), VIDEO_CODEC)
+        audio = label(raw.get("acodec"), AUDIO_CODEC)
+        if video == audio == "none":
+            continue  # Image-only storyboard formats are outside this output.
+        kind = "unknown"
+        if video and audio:
+            kind = "audio_only" if video == "none" else "video_only" if audio == "none" else "combined"
+        counts[kind] += 1
+        height = positive_number(raw.get("height"), 32768, integer=True)
+        container = label(raw.get("ext"), r"(?:mp4|webm|m4a|mov|mkv|3gp|flv|ogg|opus|aac|mp3|ts)")
+        for key, value in (("heights", height), ("containers", container),
+                           ("video_codecs", video), ("audio_codecs", audio)):
+            if value is not None and value != "none" and value not in available[key]:
+                if len(available[key]) == FORMAT_VALUE_LIMIT:
+                    summary_truncated = True
+                else:
+                    available[key].add(value)
+        if len(entries) == FORMAT_ROW_LIMIT:
+            continue
+        exact = positive_number(raw.get("filesize"), 2**53 - 1, integer=True)
+        estimate = positive_number(raw.get("filesize_approx"), 2**53 - 1, integer=True)
+        entries.append({
+            "format_id": label(raw.get("format_id"), r"[0-9]{1,6}(?:-(?:drc|sr|dashy|[0-9]{1,3})){0,4}"),
+            "kind": kind,
+            "width": positive_number(raw.get("width"), 32768, integer=True),
+            "height": height,
+            "fps": positive_number(raw.get("fps"), 1000),
+            "container": container,
+            "video_codec": None if video == "none" else video,
+            "audio_codec": None if audio == "none" else audio,
+            "bitrate_kbps": positive_number(raw.get("tbr"), 10_000_000),
+            "size_bytes": exact or estimate,
+            "size_kind": "exact" if exact is not None else "estimated" if estimate is not None else None,
+        })
+    total = sum(counts.values())
+    return {
+        "format_count": total,
+        "format_counts": counts,
+        "available": {key: sorted(values) for key, values in available.items()},
+        "entries_truncated": len(entries) < total,
+        "summary_truncated": summary_truncated,
+        "formats": entries,
+    }
+
+
 def read_metadata(url, transport, evaluate):
     video_id = submitted_video(url)
     check(json.loads(result_text(evaluate(READY_SOURCE))) == {"ready": True}, "evaluator_unavailable")
@@ -357,7 +431,14 @@ def read_metadata(url, transport, evaluate):
         check(info.get("id") == video_id and info.get("_type", "video") == "video"
               and isinstance(info.get("title"), str), "unexpected_metadata_result")
         check(not list(ydl.cookiejar), "credentials_denied")
-        return {"title": info["title"][:256], "duration": info.get("duration")}, ydl.request_kinds
+        title = re.sub(r"(?i)(?:(?:[a-z][a-z0-9+.-]*:)?//|www\.|[\w.-]*googlevideo\.com/)\S+",
+                       "[link omitted]", info["title"])
+        return {
+            "video_id": video_id,
+            "title": " ".join(title.split())[:256],
+            "duration": positive_number(info.get("duration"), 2**31 - 1),
+            **format_summary(info.get("formats")),
+        }, ydl.request_kinds
 
 
 # Authored locally. The pinned EJS recognizer identifies the alr parameter setter.
@@ -384,11 +465,12 @@ PLAYER = b"""
 def fixture_response(request, path, headers):
     player = {
         "playabilityStatus": {"status": "OK"},
-        "videoDetails": {"videoId": FIXTURE_VIDEO, "title": "Local metadata fixture",
+        "videoDetails": {"videoId": FIXTURE_VIDEO, "title": "Local metadata fixture https://media.invalid/?token=fixture",
                          "lengthSeconds": "42", "isLiveContent": False},
         "streamingData": {"formats": [{
             "itag": 18, "url": "https://media.invalid/video?n=xyz",
             "mimeType": 'video/mp4; codecs="avc1.42001E, mp4a.40.2"', "bitrate": 90000,
+            "width": 640, "height": 360, "fps": 30, "contentLength": "1234567",
         }]},
     }
     if path.startswith("/watch?"):
@@ -414,6 +496,39 @@ def expect(code, invoke):
         raise Stop(f"fixture_expected_{code}")
 
 
+def verify_format_projection():
+    mixed = [
+        {"format_id": "137", "vcodec": "avc1.640028", "acodec": "none", "ext": "mp4",
+         "height": 1080, "filesize": 4000, "filesize_approx": 5000},
+        {"format_id": "251", "vcodec": "none", "acodec": "opus", "ext": "webm",
+         "tbr": 128.5, "filesize_approx": 3000},
+        {"format_id": "18", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2",
+         "url": "https://media.invalid/v?signature=fixture", "http_headers": {"Cookie": "secret"}},
+        {"format_id": "https://media.invalid", "vcodec": "unknown", "acodec": "%",
+         "ext": "https://media.invalid", "width": -1, "height": "720", "fps": True,
+         "tbr": float("inf"), "filesize": 0, "filesize_approx": float("nan")},
+        {"format_id": "sb0", "vcodec": "none", "acodec": "none", "ext": "mhtml"},
+        "invalid",
+    ]
+    data = format_summary(mixed)
+    check(data["format_count"] == 4 and all(n == 1 for n in data["format_counts"].values()), "fixture_format_count")
+    video, audio, combined, malformed = data["formats"]
+    check(video["kind"] == "video_only" and video["height"] == 1080 and video["audio_codec"] is None
+          and (video["size_bytes"], video["size_kind"]) == (4000, "exact"), "fixture_video_format")
+    check(audio["kind"] == "audio_only" and audio["video_codec"] is None and audio["bitrate_kbps"] == 128.5
+          and (audio["size_bytes"], audio["size_kind"]) == (3000, "estimated"), "fixture_audio_format")
+    check(combined["kind"] == "combined" and combined["size_kind"] is None, "fixture_combined_format")
+    check(malformed["kind"] == "unknown" and all(x is None for k, x in malformed.items() if k != "kind")
+          and format_summary(None)["format_count"] == 0, "fixture_malformed_format")
+    check(all(secret not in json.dumps(data, allow_nan=False)
+              for secret in ("media.invalid", "signature", "Cookie", "secret")), "fixture_redaction")
+    many = format_summary([dict(mixed[0], height=n) for n in range(1, 101)])
+    check(many["format_count"] == 100 and len(many["formats"]) == FORMAT_ROW_LIMIT
+          and len(many["available"]["heights"]) == FORMAT_VALUE_LIMIT
+          and many["entries_truncated"] and many["summary_truncated"]
+          and len(json.dumps(many, allow_nan=False)) < 16_000, "fixture_format_bound")
+
+
 def offline():
     report, requests, calls = [], [], []
     fixture_paths = {"/watch", "/youtubei/v1/player", FIXTURE_PLAYER}
@@ -430,10 +545,18 @@ def offline():
         requests.clear()
         calls.clear()
         fields, request_kinds = read_metadata(FIXTURE_URL, fetch, evaluate)
-        check(fields == {"title": "Local metadata fixture", "duration": 42}, "fixture_metadata")
+        check((fields["video_id"], fields["title"], fields["duration"]) ==
+              (FIXTURE_VIDEO, "Local metadata fixture [link omitted]", 42), "fixture_metadata")
+        check(fields["format_count"] == 1 and fields["format_counts"]["combined"] == 1, "fixture_metadata_formats")
+        item = fields["formats"][0]
+        check((item["format_id"], item["width"], item["height"], item["fps"], item["container"],
+               item["size_bytes"], item["size_kind"]) == ("18", 640, 360, 30, "mp4", 1234567, "exact"),
+              "fixture_metadata_entry")
         check(sorted(request_kinds) == ["GET player_source", "GET watch", "POST player_api"]
               and set(requests) == fixture_paths and len(calls) == 2, "fixture_dispatch")
     report.append("Metadata extractor PASS | two synthetic watch, API and player runs, isolated challenge each time")
+    verify_format_projection()
+    report.append("Format projection PASS | classification, unavailable fields, size provenance, bounds and URL redaction")
 
     for frame, code in ((b"\x0c", "evaluator_init"), (b"\x07", "evaluator_timeout"),
                         (b"\x08", "cancelled"), (b"\x06", "evaluator_invalid_output"),
@@ -554,7 +677,7 @@ def run():
         fields, request_kinds = read_metadata(url, DirectHttps(), evaluate_isolated)
     finally:
         sys.settrace(previous)
-    return json.dumps({"status": "ok", **fields, "request_kinds": request_kinds}, ensure_ascii=True)
+    return json.dumps({"status": "ok", **fields, "request_kinds": request_kinds}, ensure_ascii=True, allow_nan=False)
 
 
 try:
