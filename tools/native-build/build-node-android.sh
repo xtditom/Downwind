@@ -12,10 +12,11 @@ repo_dir=$(cd -- "$script_dir/../.." && pwd -P)
 # shellcheck source=tools/native-build/node-android-pins.sh
 source "$script_dir/node-android-pins.sh"
 work_root=${1:-"$repo_dir/.native-work/node-android"}
-for tool in awk bash comm curl df find git gpg gzip make python3.12 sha1sum sha256sum sort stat tar tee unzip xargs xz; do
+for tool in awk bash comm curl df find git gpg gzip make python3.12 realpath sha1sum sha256sum sort stat tar tee unzip xargs xz; do
     command -v "$tool" >/dev/null || die "Required host tool missing: $tool"
 done
 [[ -x /usr/bin/time ]] || die 'GNU time is required.'
+[[ -x /usr/bin/g++ ]] || die '/usr/bin/g++ is required to locate the native Linux libatomic.'
 mkdir -p -- "$work_root"
 work_root=$(cd -- "$work_root" && pwd -P)
 [[ $work_root =~ ^[a-zA-Z0-9_./-]+$ ]] || die 'Use a work directory without spaces or shell metacharacters.'
@@ -100,13 +101,70 @@ apply_patches() {
 run_logged "$evidence/patch.log" apply_patches
 
 target="$bin/aarch64-linux-android$android_api"
-host_cc="$bin/clang --target=x86_64-linux-gnu"
-host_cxx="$bin/clang++ --target=x86_64-linux-gnu"
+host_cc=("$bin/clang" --target=x86_64-linux-gnu)
+host_cxx=("$bin/clang++" --target=x86_64-linux-gnu)
+host_link=("${host_cxx[@]}" "-L$run/host-link")
 build_env=(env -i "PATH=$bin:/usr/bin:/bin" "HOME=$run/build-home" LC_ALL=C TZ=UTC
     "CC=$target-clang" "CXX=$target-clang++" "CC_target=$target-clang" "CXX_target=$target-clang++"
     "LINK_target=$target-clang++" "AR_target=$bin/llvm-ar"
-    "CC_host=$host_cc" "CXX_host=$host_cxx" "LINK_host=$host_cxx" "AR_host=$bin/llvm-ar"
+    "CC_host=${host_cc[*]}" "CXX_host=${host_cxx[*]}" "LINK_host=${host_link[*]}" "AR_host=$bin/llvm-ar"
     "GYP_DEFINES=OS=android host_os=linux android_ndk_path=$ndk android_target_arch=arm64")
+
+check_host_atomic_link() {
+    local host_atomic report
+    local override="$run/host-link/libatomic.so"
+    local probe="$run/host-atomic-probe" trace="$run/host-atomic-link.txt"
+    host_atomic=$("${build_env[@]}" /usr/bin/g++ -print-file-name=libatomic.so) ||
+        die 'Unable to locate GNU host libatomic.so.'
+    [[ $host_atomic == /* && -f $host_atomic && -r $host_atomic ]] ||
+        die 'GNU host libatomic.so did not resolve to an absolute, readable file.'
+    host_atomic=$(realpath -e -- "$host_atomic")
+    printf 'GNU host libatomic: %s\n' "$host_atomic"
+    report=$("$bin/llvm-readelf" --wide --file-header --dynamic-table --dyn-syms "$host_atomic") ||
+        die 'Unable to inspect GNU host libatomic.so.'
+    grep -Eq 'Class:[[:space:]]+ELF64$' <<< "$report" &&
+        grep -Eq 'Type:[[:space:]]+DYN([[:space:]]|$)' <<< "$report" &&
+        grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64$' <<< "$report" &&
+        grep -Eq '\(SONAME\).*\[libatomic\.so\.1\]' <<< "$report" &&
+        grep -Eq '\(NEEDED\).*\[libc\.so\.6\]' <<< "$report" ||
+        die 'Expected an x86-64 GNU/Linux libatomic shared library with SONAME libatomic.so.1.'
+    awk '$5=="GLOBAL" && $6=="DEFAULT" && $7!="UND" && $8=="__atomic_compare_exchange@@LIBATOMIC_1.0" { found=1 }
+         END { exit !found }' <<< "$report" ||
+        die 'GNU host libatomic.so does not define the versioned atomic symbol.'
+
+    # Give only libatomic precedence over the NDK linker script for host links.
+    mkdir -- "$run/host-link"
+    ln -s -- "$host_atomic" "$override"
+    cat > "$probe.c" <<'EOF'
+struct triple { char bytes[3]; };
+static struct triple value;
+
+int main(void) {
+    struct triple expected = {{0, 0, 0}};
+    struct triple desired = {{1, 2, 3}};
+    return !__atomic_compare_exchange(&value, &expected, &desired, 0,
+                                      __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+}
+EOF
+    # Three bytes force the generic runtime call used by the V8 host objects.
+    "${build_env[@]}" "${host_cc[@]}" -O2 -fPIC -Wno-atomic-alignment -c "$probe.c" -o "$probe.o"
+    "$bin/llvm-nm" --undefined-only "$probe.o" |
+        awk '$1=="U" && $2=="__atomic_compare_exchange" { found=1 } END { exit !found }' ||
+        die 'The host atomic probe did not emit __atomic_compare_exchange.'
+    "${build_env[@]}" "${host_link[@]}" -rdynamic -fPIC -m64 -pthread -o "$probe" \
+        -Wl,--trace-symbol=__atomic_compare_exchange "$probe.o" -latomic 2>&1 | tee "$trace" ||
+        die 'Host atomic probe failed to link.'
+    grep -Fxq "$override: shared definition of __atomic_compare_exchange" "$trace" ||
+        die 'Host atomic probe resolved the symbol from an unexpected library.'
+    report=$("$bin/llvm-readelf" --wide --dynamic-table --dyn-syms "$probe")
+    grep -Eq '\(NEEDED\).*\[libatomic\.so\.1\]' <<< "$report" &&
+        awk '$7=="UND" && $8=="__atomic_compare_exchange@LIBATOMIC_1.0" { found=1 }
+             END { exit !found }' <<< "$report" ||
+        die 'Host atomic probe did not record the expected library dependency and symbol version.'
+    printf 'Host atomic link preflight passed.\n'
+}
+run_logged "$evidence/host-link-preflight.log" check_host_atomic_link
+
 {
     printf 'Downwind commit: %s\n' "$(git -C "$repo_dir" rev-parse HEAD)"
     printf 'Source: %s/%s\nRelease commit: %s\nSigner key: %s\n' "$release_url" "$source_name" "$node_release_commit" "$key_url"

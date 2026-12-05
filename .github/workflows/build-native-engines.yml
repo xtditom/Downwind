@@ -223,6 +223,7 @@ jobs:
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/verification.log
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/signature.txt
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/patch.log
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/host-link-preflight.log
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/configure.log
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/build.log
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/build-time.txt
