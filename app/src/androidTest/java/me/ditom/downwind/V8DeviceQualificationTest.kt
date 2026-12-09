@@ -32,9 +32,36 @@ class V8DeviceQualificationTest {
 
     private fun requireOptIn() = assumeTrue("Requires the opt-in debug V8 APK", V8DeviceProbe.isPackaged(context))
 
-    private fun withEvaluator(block: (IsolatedEvaluator) -> Unit) {
-        requireOptIn()
-        IsolatedEvaluator(context) { Log.i("DownwindV8", it) }.use(block)
+    private fun withForegroundEvaluator(block: (IsolatedEvaluator, ForegroundCheck) -> Unit) =
+        inForeground { check ->
+            IsolatedEvaluator(context, traceLifecycle = true) {
+                check.record(it)
+                Log.i("DownwindCompare", it)
+            }.use {
+                block(it, check)
+            }
+        }
+
+    internal class ForegroundCheck(val signal: CancellationSignal, val verify: () -> Unit) {
+        private var deadline = 0L
+
+        fun record(message: String) {
+            if (message.contains(" job_deadline deadline=")) {
+                deadline = message.substringAfter(" job_deadline deadline=").substringBefore(' ').toLong()
+            }
+        }
+
+        fun evaluate(expectExpiry: Boolean = false, job: () -> IsolatedEvaluator.Outcome): IsolatedEvaluator.Outcome {
+            verify()
+            deadline = 0
+            val outcome = job()
+            val returned = SystemClock.elapsedRealtime()
+            verify()
+            check(expectExpiry || deadline == 0L || returned < deadline) {
+                "Guarded evaluator retired after the job deadline"
+            }
+            return outcome
+        }
     }
 
     private fun expect(outcome: IsolatedEvaluator.Outcome, status: Status): IsolatedEvaluator.Outcome {
@@ -52,11 +79,12 @@ class V8DeviceQualificationTest {
                 marker.writeText("trusted offline boundary fixture")
                 check(marker.readText() == "trusted offline boundary fixture")
             }
-            withEvaluator { evaluator ->
-                val result = evaluator.evaluate(
+            withForegroundEvaluator { evaluator, foreground ->
+                val result = foreground.evaluate { evaluator.evaluate(
                     V8DeviceProbe.STARTUP_SOURCE.encodeToByteArray(), mode = Mode.V8_STARTUP,
-                    fixture = token, operationDeadline = SystemClock.elapsedRealtime() + 30_000,
-                )
+                    fixture = token, cancellation = foreground.signal,
+                    operationDeadline = SystemClock.elapsedRealtime() + 30_000,
+                ) }
                 check(result.status == Status.OK) { "Guarded V8 startup returned ${result.status}" }
                 check(result.workerPid > 0 && !result.diedBeforeUnbind && result.boundary)
                 check(result.bytes.decodeToString(throwOnInvalidSequence = true) == "{\"answer\":42}")
@@ -67,31 +95,40 @@ class V8DeviceQualificationTest {
     }
 
     @Test
-    fun guardedControls() = withEvaluator { evaluator ->
-        runGuardedControls(evaluator)
+    fun guardedControls() = withForegroundEvaluator { evaluator, foreground ->
+        runGuardedControls(evaluator, foreground = foreground)
     }
 
     internal fun runGuardedControls(
         evaluator: IsolatedEvaluator,
         recordWallTimeout: Boolean = false,
+        foreground: ForegroundCheck? = null,
     ): Pair<IsolatedEvaluator.Outcome, IsolatedEvaluator.Outcome> {
         val pids = mutableSetOf<Int>()
         val deadline = SystemClock.elapsedRealtime() + 30_000
+        fun evaluate(
+            source: ByteArray, mode: Mode, declaredLength: Int = source.size,
+            budget: Long = 7_000, cancelWhenArmed: Boolean = false,
+        ): IsolatedEvaluator.Outcome {
+            val cancellation = if (cancelWhenArmed) CancellationSignal() else foreground?.signal
+            val job = {
+                evaluator.evaluate(source, mode = mode, declaredLength = declaredLength,
+                    budget = budget, cancellation = cancellation, operationDeadline = deadline,
+                    armed = if (cancelWhenArmed) { { checkNotNull(cancellation).cancel() } } else null)
+            }
+            return foreground?.evaluate(expectExpiry = budget == 450L, job = job) ?: job()
+        }
         fun run(source: String, status: Status, mode: Mode = Mode.V8_FIXTURE): IsolatedEvaluator.Outcome {
-            val outcome = expect(evaluator.evaluate(source.encodeToByteArray(), mode = mode,
-                operationDeadline = deadline), status)
+            val outcome = expect(evaluate(source.encodeToByteArray(), mode), status)
             check(outcome.workerPid > 0 && pids.add(outcome.workerPid))
             return outcome
         }
 
         run("40 + 2", Status.BAD_INPUT)
-        expect(evaluator.evaluate(byteArrayOf(0xC3.toByte(), 0x28), mode = Mode.V8_FIXTURE,
-            operationDeadline = deadline), Status.BAD_INPUT)
+        expect(evaluate(byteArrayOf(0xC3.toByte(), 0x28), Mode.V8_FIXTURE), Status.BAD_INPUT)
         val startup = V8DeviceProbe.STARTUP_SOURCE.encodeToByteArray()
-        expect(evaluator.evaluate(startup, mode = Mode.V8_STARTUP, declaredLength = startup.size + 1,
-            operationDeadline = deadline), Status.BAD_INPUT)
-        expect(evaluator.evaluate(ByteArray(8 * 1024 * 1024 + 1), mode = Mode.V8_FIXTURE,
-            operationDeadline = deadline), Status.BAD_INPUT)
+        expect(evaluate(startup, Mode.V8_STARTUP, declaredLength = startup.size + 1), Status.BAD_INPUT)
+        expect(evaluate(ByteArray(8 * 1024 * 1024 + 1), Mode.V8_FIXTURE), Status.BAD_INPUT)
         run(V8DeviceProbe.OUTPUT_LIMIT, Status.OUTPUT_LIMIT)
         run(V8DeviceProbe.BAD_JSON, Status.BAD_JSON)
         run(V8DeviceProbe.DOUBLE_RESULT, Status.EVALUATION_ERROR)
@@ -101,15 +138,12 @@ class V8DeviceQualificationTest {
         check(stack.bytes.decodeToString() == "{\"limited\":true}")
         run(V8DeviceProbe.STARTUP_SOURCE, Status.OK, Mode.V8_WRONG_REPLY)
 
-        val cancellation = CancellationSignal()
-        expect(evaluator.evaluate(startup, mode = Mode.V8_DELAY, cancellation = cancellation,
-            operationDeadline = deadline, armed = cancellation::cancel), Status.CANCELLED)
-        expect(evaluator.evaluate(startup, mode = Mode.V8_DELAY, budget = 450,
-            operationDeadline = deadline), Status.TIMEOUT)
+        expect(evaluate(startup, Mode.V8_DELAY, cancelWhenArmed = true), Status.CANCELLED)
+        expect(evaluate(startup, Mode.V8_DELAY, budget = 450), Status.TIMEOUT)
 
         check(run(V8DeviceProbe.CPU, Status.WORKER_DIED).diedBeforeUnbind)
         run(V8DeviceProbe.STARTUP_SOURCE, Status.OK, Mode.V8_STARTUP)
-        val wall = evaluator.evaluate(startup, mode = Mode.V8_WALL, operationDeadline = deadline)
+        val wall = evaluate(startup, Mode.V8_WALL)
         check(wall.workerPid > 0 && pids.add(wall.workerPid))
         if (!recordWallTimeout || wall.status != Status.TIMEOUT) {
             check(expect(wall, Status.WORKER_DIED).diedBeforeUnbind)
@@ -125,7 +159,11 @@ class V8DeviceQualificationTest {
     }
 
     @Test
-    fun compareTrustedFixtures() {
+    fun compareTrustedFixtures() = inForeground { foreground ->
+        compareInForeground(foreground.signal, foreground.verify)
+    }
+
+    private fun inForeground(block: (ForegroundCheck) -> Unit) {
         requireOptIn()
         val cancellation = CancellationSignal()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -160,7 +198,7 @@ class V8DeviceQualificationTest {
                 check(!cancellation.isCanceled) { "Foreground lost during the comparison" }
             }
             try {
-                compareInForeground(cancellation, ::checkForeground)
+                block(ForegroundCheck(cancellation, ::checkForeground))
             } finally {
                 context.unregisterReceiver(screen)
                 scenario.onActivity { activity ->

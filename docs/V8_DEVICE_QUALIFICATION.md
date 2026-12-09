@@ -1,5 +1,82 @@
 # Offline V8 Android device qualification
 
+## Phase 1.2E.11 Node.js 24.24.0 device qualification
+
+Completed on December 10, 2026 from clean `main` and local `origin/main` at `cc8dccee2be7826db22737483e26032257426acf`. The Infinix X6837 reported Android 13 / API 33, `arm64-v8a`, 4,096-byte pages and 3,053,448 KiB available memory before the probe sequence. All device records further down this document use the earlier Node.js 24.23.0 candidate.
+
+The opt-in APK used **XT-VM build #10**, Node.js **24.24.0**. Before packaging, the source archive matched SHA-256 `143ba4bbb5f2503691818f4280ff1c828f14b6f24566a24eb4f0bcf4d69f14a2`, all 164 manifest entries verified, and the extracted library matched SHA-256 `6ce9505b3a553612e1df1cd9be022519e80a3240e9313630d33e9595a519199a`. The APK and installed library matched the same pin. The rebuilt JNI bridge matched its existing digest `74d5a537c5b41dc001c3fdd856fcd43d616d26eb06532f5d2f9578305f2f299f`. The APK contained exactly two experimental DSOs, four verified fixture inputs and six notices. ZIP alignment passed with `zipalign -c -P 16 4`. [Build #10 provenance](NODE_ANDROID_QUALIFICATION.md#phase-12e10-build-10-qualification)
+
+### Guarded startup, isolation and retirement
+
+The three test entry points used a resumed and visibly focused `MainActivity`. The existing in-process focus, pause and screen-off checks now also cover startup and the guard controls. Active evaluation uses the focus cancellation signal except when the deliberate cancellation control supplies its own signal, with the focus latch still checked before and after that call. The tests observed 82 successful foreground checks across the sequence.
+
+| Check | Observed result |
+| --- | --- |
+| Loading, snapshot and ICU | Native guard arming preceded library load. ICU initialization, V8 initialization (`13.6.233.17-node.66`), isolate and context creation, and the trusted startup expression returned `42`. The startup fixture passed German number formatting. Native initialization measured 40 ms, the worker evaluation path including loading and cleanup 60 ms, and job start through return 592 ms. |
+| Code generation and isolation | The probe set `--jitless --no-expose-wasm`. Trusted checks found `require`, `process`, `Buffer` and `WebAssembly` absent. Evaluation recorded zero machine-code creation events across 22 measured V8 invocations. The worker had an isolated UID, could open neither parent-readable app-private marker and could not create an IPv4 stream socket. |
+| Memory and ownership | The 512 KiB stack control caught `RangeError`. V8 reported an 88 MiB effective managed-heap limit. Startup allocated and released all 3 backing-store bytes. The external allocator held and released exactly 8,388,608 bytes and refused requests beyond the cap, with four refusals during V8 retries. All 12 V8 comparison runs balanced allocations through teardown. |
+| Admission and output | Changed source, malformed UTF-8, early EOF, over-cap source, oversized output, duplicate JSON keys and repeated result callback were rejected. The injected wrong job ID was ignored. Cancellation and deliberate 450 ms expiry returned empty output with confirmed retirement. |
+| CPU and independent wall guards | The trusted CPU loop returned `WORKER_DIED` before unbinding, 4,286 ms after the armed acknowledgment. The independent 6.5 s wall control returned `WORKER_DIED` before unbinding, with 6,527 ms from armed acknowledgment to parent observation and 387 ms left at the parent return trace. Both controls recovered in fresh workers that returned `42`. |
+
+ActivityManager process exits, Binder death and pipe closure were verified for the startup worker, all 15 worker-backed control jobs and all 24 fixture jobs. The oversize source was rejected before binding. None of the unexpected stop conditions fired. Code-event counts cover the evaluation logger, with executable mapping inspection and managed heap pressure still open.
+
+### Trusted fixture comparison
+
+Both engines reproduced all four historical result digests across 24 paired runs, with three samples per engine and fixture. The comparison held the existing V8 and QuickJS-NG 0.18.0 resource profiles. Returns had **5,722–6,848 ms** of parent deadline remaining. JavaScript evaluation includes the runtime loader and native shutdown. PSS is a sample before reply and RSS is a process high-water mark. Both include Android worker overhead. Full minimum, median and maximum results are in local audit evidence.
+
+| Fixture | Runtime | Median evaluation / end-to-end ms | Median reply PSS / peak RSS KiB | Historical 24.23.0 V8 medians, ms / KiB |
+| --- | --- | ---: | ---: | ---: |
+| Small | QuickJS-NG | 34 / 457 | 34,865 / 119,908 | |
+| Small | V8 24.24.0 | 93 / 516 | 66,308 / 154,144 | 95 / 509 · 66,673 / 154,760 |
+| Packed table | QuickJS-NG | 647 / 1,097 | 51,322 / 137,216 | |
+| Packed table | V8 24.24.0 | 462 / 919 | 69,896 / 169,272 | 460 / 930 · 70,107 / 170,160 |
+| Object records | QuickJS-NG | 1,124 / 1,564 | 64,686 / 150,524 | |
+| Object records | V8 24.24.0 | 695 / 1,168 | 77,895 / 194,676 | 690 / 1,141 · 78,162 / 195,324 |
+| Structured control | QuickJS-NG | 301 / 776 | 69,932 / 158,236 | |
+| Structured control | V8 24.24.0 | 625 / 1,109 | 97,977 / 203,928 | 640 / 1,118 · 98,043 / 204,364 |
+
+V8 retained its time advantage on the packed table and object records. QuickJS-NG was faster on the small and structured fixtures and had lower reply PSS and peak RSS on all four. Relative to historical V8, median end-to-end changes ranged from −11 to +27 ms and reply PSS from −365 to −66 KiB across these samples. Three pairs per fixture, different APK builds and system state limit causal performance conclusions.
+
+### Packaging and restoration
+
+| Debug ARM64 application | APK bytes | Readable installed package KiB | Private app data KiB |
+| --- | ---: | ---: | ---: |
+| Original ordinary APK | 58,845,348 | 78,123 | 73,262 |
+| XT-VM #10 opt-in APK | 99,617,103 | 220,299 | 73,262 |
+| Historical #9 opt-in APK | 99,589,297 | 220,223 | 73,262 |
+
+The #10 opt-in APK added 40,771,755 B and 142,176 KiB against the ordinary app, and measured 27,806 B and 76 KiB above the historical #9 opt-in package. Readable allocated size comes from `du -sk` and excludes directories the shell cannot read. The installed opt-in app SHA-256 was `d3170252cb6d326b6d9cc3f1a0d4ec54028bdf56c20803e6ba5340fa8ca41b55`. The test APK was 2,881,326 B with no native entries, SHA-256 `3bd34ddaa589df967031ff504ba21cc120794a0a2ff72c3bbb560d440ed5f07d`.
+
+The original app and test APKs both passed ZIP alignment and contained no experimental libraries or fixture assets. The installed originals were backed up before replacement. Restoration verified the original app SHA-256 `c3f9cb4fe7abed11d5b2d96c6a5e101f8e4fc1b27ce1cbc323daa96cd555d810` and test APK SHA-256 `7ff864ddcf4ea1fc1b76ccb302fd0be1032bbec54d351fcfd841038f6315ce80`. USB keep-awake was restored to its original value of `0`.
+
+Eight JVM tests passed. The seven established ordinary instrumentation classes reported 11 passed cases and three skipped opt-in cases in 25.863 s. Both existing exports retained their SHA-256 digests. The data directory measured 73,262 KiB before and after, and the APKs were replaced in place with `adb install -r` to preserve app data. The restored app's readable installed package size returned to 78,123 KiB. No evaluator worker remained.
+
+### Commands and architecture decision
+
+Use the verified archive extraction, APK inspection and restoration procedure recorded in local evidence under `.native-work/v8-device-e11/`. The opt-in Gradle input now selects the independently pinned XT-VM artifact at `.native-work/v8-device-e11/xt`. The driver verifies the manifest, headers, notices and exact library before staging. The existing foreground check now also gates both startup and guard controls. The changes are limited to the opt-in Gradle task, qualification driver, instrumentation and documentation.
+
+```powershell
+$env:GRADLE_USER_HOME = "$env:USERPROFILE/.gradle"
+.\gradlew.bat --no-daemon --offline -PdownwindV8DeviceProbe=true :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest
+.\gradlew.bat --no-daemon --offline -PdownwindV8DeviceProbe=true :app:assembleDebugAndroidTest -x :app:prepareDebugV8DeviceProbe -x :app:prepareDebugPythonProbe
+.\.native-work\v8-device-e11\Check-Apks.ps1
+# The local device runner verifies the installed APKs and arranges restoration before starting these tests.
+$runner = 'me.ditom.downwind.test/androidx.test.runner.AndroidJUnitRunner'
+foreach ($case in 'guardedStartup', 'guardedControls', 'compareTrustedFixtures') {
+    adb shell am instrument -w -r -e class "me.ditom.downwind.V8DeviceQualificationTest#$case" $runner
+}
+# Run against the restored originals, with no live or demo opt-ins.
+$classes = 'DownloadCoordinatorDeviceTest', 'ExampleInstrumentedTest', 'HttpsTransferDeviceTest',
+    'MediaPostprocessingDeviceTest', 'MediaPublicationDeviceTest', 'MultistreamDownloadDeviceTest',
+    'ProgressiveTransferDeviceTest'
+$selectors = ($classes | ForEach-Object { "me.ditom.downwind.$_" }) -join ','
+adb shell am instrument -w -r -e class $selectors $runner
+```
+
+Keep QuickJS-NG as the ordinary runtime and retain the patched V8 candidate as an experimental option. The V8 gain on two fixed workloads comes with higher memory use on every tested fixture and a roughly 41 MB APK increase. For the next architecture decision, prioritize an owner-approved offline comparison using a trusted representative of the previously blocked listing workload and explicit managed-memory pressure cases. Require evidence of a functional advantage and acceptable memory and package costs before considering a production switch. Background execution, minimum API 29 runtime behavior, an actual 16 KB runtime, and native dependency reachability remain open. The signed upstream update and successful trusted-fixture run do not qualify external scripts or production distribution.
+
+## Historical build #9 device evidence
+
 Phase 1.2E.7 began from clean `main` and `origin/main` at `c48ed44bcea107fe0e623edab5c1994c0803c94e`. **Guarded V8 startup passed. The application-side wall-time test failed.** The larger comparisons stopped at that gate, and the original APK was restored.
 
 ## Candidate and test architecture

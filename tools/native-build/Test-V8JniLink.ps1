@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Device')][string]$Candidate,
     [Parameter(Mandatory)][string]$Ndk,
     [Parameter(ParameterSetName = 'Link')]
+    [Parameter(ParameterSetName = 'Device')]
     [ValidateSet('GitHub9', 'GitHub10', 'XtVm10')][string]$CandidateBuild = 'GitHub9',
     [Parameter(ParameterSetName = 'Link')][switch]$AuditDeviceProbe,
     [Parameter(Mandatory, ParameterSetName = 'Device')][string]$DeviceSource,

@@ -4,6 +4,8 @@
 
 The existing standalone and device-probe sources cross-compiled with Windows NDK r28c Clang 19.0.1 and strictly linked against each qualified **24.24.0** build #10 DSO. The two outputs for a given probe match each other and the earlier build #9 probe binary by SHA-256. The DSO itself differs by builder and release. The new explicit `-CandidateBuild` argument selects a pinned manifest, library digest and size for standalone audits. `-AuditDeviceProbe` selects the existing device C++ source and produces only a local link-audit output. The existing Gradle device staging entry point still takes the build #9 pins. [Artifact identities](NODE_ANDROID_QUALIFICATION.md#phase-12e10-build-10-qualification)
 
+Phase 1.2E.11 enabled explicit `-CandidateBuild XtVm10` selection in the opt-in device staging task. The staged JNI bridge retained the same digest and passed guarded loading, native initialization and tested allocator cleanup on Android. [Device results](V8_DEVICE_QUALIFICATION.md#phase-12e11-nodejs-24240-device-qualification)
+
 | Probe | Bytes | SHA-256 | Resolved imports |
 | --- | --- | --- | --- |
 | Standalone JNI | 13,392 | `8106af4a9ede7a58076f8404746243e8a3d2919999cba3d92096f500d9e49813` | 26 V8, 7 Bionic |

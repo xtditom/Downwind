@@ -167,6 +167,7 @@ abstract class PrepareV8DeviceProbe @Inject constructor(
             commandLine(
                 "pwsh.exe", "-NoProfile", "-NonInteractive", "-File", driver.get().asFile,
                 "-Candidate", candidate.get().asFile, "-Ndk", ndk.get().asFile,
+                "-CandidateBuild", "XtVm10",
                 "-DeviceSource", source.get().asFile,
                 "-DeviceJniLibs", jniLibs.get().asFile, "-DeviceAssets", assets.get().asFile,
                 "-DeviceFixtures", fixtures.get().asFile,
@@ -221,7 +222,7 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
 
     if (v8DeviceProbe) {
         val prepareV8 = tasks.register<PrepareV8DeviceProbe>("prepareDebugV8DeviceProbe") {
-            candidate.set(rootProject.layout.projectDirectory.dir(".native-work/node-qualification-48282925323/gh"))
+            candidate.set(rootProject.layout.projectDirectory.dir(".native-work/v8-device-e11/xt"))
             ndk.set(androidComponents.sdkComponents.sdkDirectory.map { it.dir("ndk/28.2.13676358") })
             driver.set(rootProject.layout.projectDirectory.file("tools/native-build/Test-V8JniLink.ps1"))
             source.set(rootProject.layout.projectDirectory.file("tools/native-build/v8_device_probe.cpp"))

@@ -47,6 +47,8 @@ The bridge enters V8 platform, ICU, isolate and context APIs directly. Its JavaS
 
 **Recommend XT-VM build #10 for the next separately approved trusted offline Android device milestone.** Its archive and DSO have independent owner-provided digests, and both builders passed the same static and JNI checks. Keep GitHub #10 as corroborating output and verify the private run and published ZIP digest before using it as the reference. The next gate covers one isolated, opt-in debug candidate with the existing guarded fixed-fixture matrix. API 29 runtime, an actual 16 KB runtime, experimental APK ZIP alignment and installed size, untrusted workloads, production replacement and distribution require further evidence and approval.
 
+Phase 1.2E.11 subsequently passed the guarded trusted-fixture matrix using the XT-VM candidate on the API 33 Infinix with 4 KiB pages. That milestone also measured the opt-in APK and installed package size and verified static ZIP alignment. [Phase 1.2E.11 results](V8_DEVICE_QUALIFICATION.md#phase-12e11-nodejs-24240-device-qualification)
+
 ### Repeat the host checks
 
 From the repository root, use the backups supplied for build #10 and the previously retained build #9 and phase 1.2E.9 inputs. Working outputs are under ignored `.native-work/phase-1.2e10/` and `.native-work/v8-jni-bridge/`.
