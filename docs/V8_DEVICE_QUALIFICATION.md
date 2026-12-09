@@ -1,5 +1,7 @@
 # Offline V8 Android device qualification
 
+Phase 1.2E.12 tested the same XT-VM build under the existing guards with listing-shaped EJS, the earlier repeated-helper shapes and explicit managed-memory pressure. V8 completed the 1 MiB helper fixture and reached its fatal allocation path on the mixed, larger helper and upper-heap fixtures. [Listing architecture assessment](LISTING_RUNTIME_ASSESSMENT.md)
+
 ## Phase 1.2E.11 Node.js 24.24.0 device qualification
 
 Completed on December 10, 2026 from clean `main` and local `origin/main` at `cc8dccee2be7826db22737483e26032257426acf`. The Infinix X6837 reported Android 13 / API 33, `arm64-v8a`, 4,096-byte pages and 3,053,448 KiB available memory before the probe sequence. All device records further down this document use the earlier Node.js 24.23.0 candidate.

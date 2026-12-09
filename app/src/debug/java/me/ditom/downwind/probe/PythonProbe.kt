@@ -175,6 +175,20 @@ internal object PythonProbe {
         url: String?,
         cancellation: CancellationSignal,
         onResult: (String) -> Unit,
+    ) = runMetadata(context, if (url == null) "offline" else "url:$url", cancellation, onResult)
+
+    fun runOfflineListing(
+        context: Context,
+        fixture: String,
+        cancellation: CancellationSignal,
+        onResult: (String) -> Unit,
+    ) = runMetadata(context, "listing:$fixture", cancellation, onResult)
+
+    private fun runMetadata(
+        context: Context,
+        argument: String,
+        cancellation: CancellationSignal,
+        onResult: (String) -> Unit,
     ) {
         worker.execute {
             val deadline = SystemClock.elapsedRealtime() + 30_000
@@ -197,7 +211,7 @@ internal object PythonProbe {
                             }
                         }
                     }
-                    runScript(script.absolutePath, if (url == null) "offline" else "url:$url", transport)
+                    runScript(script.absolutePath, argument, transport)
                 }
             } catch (_: Exception) {
                 "Metadata preflight FAIL | internal_error"
@@ -205,7 +219,7 @@ internal object PythonProbe {
                 "Metadata preflight FAIL | runtime_unavailable"
             }
             lines.forEach { Log.i(TAG, it) }
-            if (url == null) result.lines().forEach { Log.i(TAG, it) }
+            if (argument == "offline") result.lines().forEach { Log.i(TAG, it) }
             else Log.i(TAG, "Metadata gate check completed")
             onResult(result)
         }

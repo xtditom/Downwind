@@ -719,7 +719,7 @@ PLAYER = b"""
 """
 
 
-def fixture_response(request, path, headers, *, sabr_only=False, visitor_data=None):
+def fixture_response(request, path, headers, *, sabr_only=False, visitor_data=None, listing=False):
     player = {
         "playabilityStatus": {"status": "OK"},
         "videoDetails": {"videoId": FIXTURE_VIDEO, "title": "Local metadata fixture https://media.invalid/?token=fixture",
@@ -730,6 +730,20 @@ def fixture_response(request, path, headers, *, sabr_only=False, visitor_data=No
             "width": 640, "height": 360, "fps": 30, "contentLength": "1234567",
         }]},
     }
+    if listing:
+        combined = player["streamingData"]["formats"][0]
+        combined["contentLength"] = "24288"
+        player["streamingData"]["adaptiveFormats"] = [
+            dict(itag=136, url="https://media.invalid/video-only",
+                 mimeType='video/mp4; codecs="avc1.42001E"', bitrate=120000, width=1280, height=720,
+                 fps=30, contentLength="15063"),
+            dict(itag=140, url="https://media.invalid/audio-only",
+                 mimeType='audio/mp4; codecs="mp4a.40.2"', bitrate=72000,
+                 audioSampleRate="48000", contentLength="9334"),
+            dict(itag=251, url="https://media.invalid/opus",
+                 mimeType='audio/webm; codecs="opus"', bitrate=72000,
+                 audioSampleRate="48000", contentLength="4000"),
+        ]
     if sabr_only:
         streaming = player["streamingData"]
         streaming["formats"][0].pop("url")
@@ -749,6 +763,24 @@ def fixture_response(request, path, headers, *, sabr_only=False, visitor_data=No
     if path == "/youtubei/v1/player?prettyPrint=false":
         return 200, json.dumps(player).encode(), {"Content-Type": "application/json"}
     raise Stop("unexpected_fixture_request")
+
+
+def replay_listing(case):
+    check(case in ("available", "unavailable", "malformed", "restricted", "disallowed"), "entry_point")
+
+    def fetch(request, path, headers):
+        if request.method == "POST":
+            if case == "malformed":
+                return 200, b'{"broken":', {"Content-Type": "application/json"}
+            if case == "restricted":
+                return 200, b'{"playabilityStatus":{"status":"LOGIN_REQUIRED"}}', {
+                    "Content-Type": "application/json"}
+        return fixture_response(request, path, headers, listing=case == "available",
+                                sabr_only=case == "unavailable", visitor_data=FIXTURE_VISITOR)
+
+    url = FIXTURE_URL if case != "disallowed" else "https://media.invalid/watch?v=DwFixture01"
+    fields, request_kinds = read_metadata(url, fetch, evaluate_isolated, standard_players=True)
+    return json.dumps({"status": "ok", **fields, "request_kinds": request_kinds}, allow_nan=False)
 
 
 def expect(code, invoke):
@@ -1095,6 +1127,8 @@ def run():
     still_running()
     if probe_executable == "offline":
         return offline()
+    if probe_executable.startswith("listing:"):
+        return replay_listing(probe_executable.removeprefix("listing:"))
     check(probe_executable.startswith("url:"), "entry_point")
     url = probe_executable[4:]
     submitted_video(url)

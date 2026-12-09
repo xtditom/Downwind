@@ -163,8 +163,116 @@ class V8DeviceQualificationTest {
         compareInForeground(foreground.signal, foreground.verify)
     }
 
-    private fun inForeground(block: (ForegroundCheck) -> Unit) {
-        requireOptIn()
+    @Test
+    fun profileQuickJsPreprocessing() = inForeground(requireV8 = false) { foreground ->
+        val fixtures = mapOf(
+            "small" to ("339eb2d36ab998b73504568e7ffac45a777a0fd0d34371150e962b39dc44bb40" to "fixture-xyz"),
+            "packed-table" to ("fb7656f3aebce9e7a17a3d89399568297a91b3f9d0131bbe59253d412bae3d3c" to "119-clip-xyz"),
+            "object-records" to ("bcac8e300e0844f151e91a627052c4b93969d693352ff1e5ce285421fb20b99c" to "g17-17-xyz"),
+        )
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val pids = mutableSetOf<Int>()
+        IsolatedEvaluator(context, traceLifecycle = true) {
+            foreground.record(it)
+            Log.i("DownwindCompare", it)
+        }.use { evaluator ->
+            for ((fixture, expected) in fixtures) {
+                val source = assets.open("$fixture.js").use { it.readBytes() }
+                val hash = MessageDigest.getInstance("SHA-256").digest(source).toHexString()
+                check(hash == expected.first)
+                repeat(3) { sample ->
+                    Log.i("DownwindCompare", "ejs_profile fixture=$fixture sample=${sample + 1}")
+                    val output = expect(foreground.evaluate {
+                        evaluator.evaluate(source, cancellation = foreground.signal,
+                            operationDeadline = SystemClock.elapsedRealtime() + 30_000)
+                    }, Status.OK)
+                    check(output.workerPid > 0 && pids.add(output.workerPid) && !output.diedBeforeUnbind)
+                    val envelope = JSONObject(output.bytes.decodeToString(throwOnInvalidSequence = true))
+                    val stamps = envelope.getJSONArray("stamps")
+                    check(stamps.length() == 8)
+                    val times = (0 until stamps.length()).map(stamps::getLong)
+                    check(times.zipWithNext().all { (first, second) -> first <= second })
+                    val result = envelope.getJSONObject("result")
+                    val replies = result.getJSONArray("responses")
+                    check(result.getString("type") == "result" && replies.length() == 2)
+                    check(replies.getJSONObject(0).getJSONObject("data").getString("xyz") == expected.second)
+                    check(replies.getJSONObject(1).getJSONObject("data").getString("abcd") == "dcba")
+                    Log.i("DownwindCompare", "ejs_verified fixture=$fixture pid=${output.workerPid} stamps=${times.joinToString(",")}")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun assessListingWorkloads() = withForegroundEvaluator { evaluator, foreground ->
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val pids = mutableSetOf<Int>()
+        val fixtures = listOf("listing-mixed", "heap-lower", "heap-upper", "helpers-1m", "helpers-large")
+        val selected = InstrumentationRegistry.getArguments().getString("listingFixture")
+        check(selected == null || selected in fixtures) { "Unknown listing fixture" }
+        val recoverySource = context.assets.open("v8-device-fixtures/small.js").use { it.readBytes() }
+        check(V8DeviceProbe.isTrustedFixture(recoverySource))
+
+        fun run(label: String, source: ByteArray, mode: Mode): IsolatedEvaluator.Outcome {
+            Log.i("DownwindCompare", "listing_job fixture=$label mode=$mode")
+            return foreground.evaluate {
+                evaluator.evaluate(source, mode = mode, cancellation = foreground.signal,
+                    operationDeadline = SystemClock.elapsedRealtime() + 30_000)
+            }.also { check(it.workerPid > 0 && pids.add(it.workerPid)) }
+        }
+
+        for (fixture in fixtures.filter { selected == null || it == selected }) {
+            val source = assets.open("$fixture.js").use { it.readBytes() }
+            check(V8DeviceProbe.isTrustedFixture(source))
+            val modes = listOf(Mode.NORMAL, Mode.V8_FIXTURE)
+            repeat(2) { sample ->
+                for (mode in if (sample == 0) modes else modes.asReversed()) {
+                    val result = run("$fixture-${sample + 1}", source, mode)
+                    if (result.status == Status.OK) {
+                        check(!result.diedBeforeUnbind)
+                        verifyListingAnswer(fixture, result.bytes)
+                    } else {
+                        check(mode == Mode.NORMAL && fixture != "heap-lower" && result.bytes.isEmpty() &&
+                            (result.status == Status.EVALUATION_ERROR ||
+                                (result.status == Status.WORKER_DIED && result.diedBeforeUnbind))) {
+                            "Unexpected $fixture $mode result ${result.status}"
+                        }
+                        val recovery = expect(run("recovery-$fixture-${sample + 1}", recoverySource, mode), Status.OK)
+                        verifyListingAnswer("recovery", recovery.bytes)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun verifyListingAnswer(fixture: String, bytes: ByteArray) {
+        val envelope = JSONObject(bytes.decodeToString(throwOnInvalidSequence = true))
+        if (fixture == "heap-lower" || fixture == "heap-upper") {
+            val count = if (fixture == "heap-lower") 240_000L else 1_280_000L
+            check(envelope.length() == 2 && envelope.getLong("objects") == count &&
+                envelope.getLong("sum") == count * (count - 1) / 2)
+            return
+        }
+        val mixed = fixture == "listing-mixed"
+        val result = if (mixed) envelope.getJSONObject("result") else envelope
+        if (mixed) {
+            val stamps = envelope.getJSONArray("stamps")
+            check(stamps.length() == 8)
+            val times = (0 until stamps.length()).map(stamps::getLong)
+            val durations = times.zipWithNext { start, finish -> finish - start }
+            check(durations.all { it >= 0 })
+            Log.i("DownwindCompare", "listing_phases parse=${durations[0]} transform=${durations[1]} " +
+                "generate=${durations[2]} compile=${durations[4]} setup=${durations[5]} challenges=${durations[6]}")
+        }
+        val responses = result.getJSONArray("responses")
+        val n = if (mixed) "119-clip-g17-17-xyz" else "fixture-xyz"
+        check(result.getString("type") == "result" && responses.length() == 2)
+        check(responses.getJSONObject(0).getJSONObject("data").getString("xyz") == n)
+        check(responses.getJSONObject(1).getJSONObject("data").getString("abcd") == "dcba")
+    }
+
+    private fun inForeground(requireV8: Boolean = true, block: (ForegroundCheck) -> Unit) {
+        if (requireV8) requireOptIn()
         val cancellation = CancellationSignal()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val lifecycle = LifecycleEventObserver { _, event ->

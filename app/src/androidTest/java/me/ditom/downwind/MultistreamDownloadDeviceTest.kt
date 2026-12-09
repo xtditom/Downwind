@@ -3,6 +3,7 @@ package me.ditom.downwind
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.os.CancellationSignal
 import android.os.SystemClock
 import android.provider.MediaStore.MediaColumns.IS_PENDING
 import android.provider.MediaStore.MediaColumns.RELATIVE_PATH
@@ -43,6 +44,7 @@ import me.ditom.downwind.transfer.TransferRole
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONObject
 
 @RunWith(AndroidJUnit4::class)
 class MultistreamDownloadDeviceTest {
@@ -55,6 +57,94 @@ class MultistreamDownloadDeviceTest {
     private val combined = source("combined.mp4", 24_288)
     private val merge = DownloadPlan.Merge(video, audio)
     private val roles = listOf(TransferRole.VIDEO_ONLY, TransferRole.AUDIO_ONLY)
+
+    @Test fun offlineListingSelectionTransfersAndPublishesVerifiedMedia() = onDevice { initial, rows ->
+        val listing = JSONObject(replayListing("available"))
+        assertEquals("ok", listing.getString("status"))
+        assertEquals("DwFixture01", listing.getString("video_id"))
+        assertEquals("Local metadata fixture [link omitted]", listing.getString("title"))
+        assertEquals(42, listing.getInt("duration"))
+        assertEquals(4, listing.getInt("format_count"))
+        assertFalse(listing.toString().contains("media.invalid"))
+
+        val formats = listing.getJSONArray("formats")
+        fun selected(id: String, kind: String, file: String): TransferRequest {
+            val row = (0 until formats.length()).map(formats::getJSONObject)
+                .single { it.optString("format_id") == id }
+            require(row.getString("kind") == kind && row.getString("protocol") == "https")
+            require(row.getString("container") in setOf("mp4", "m4a"))
+            require(if (kind == "audio_only") row.isNull("video_codec") else row.getString("video_codec").startsWith("avc1."))
+            require(if (kind == "video_only") row.isNull("audio_codec") else row.getString("audio_codec") == "mp4a.40.2")
+            require(row.getString("size_kind") == "exact")
+            // Only the fixed fixture selection crosses into the offline transfer adapter.
+            return source(file, row.getLong("size_bytes"))
+        }
+        assertThrows(IllegalArgumentException::class.java) { selected("251", "audio_only", "audio.m4a") }
+        assertThrows(NoSuchElementException::class.java) { selected("999", "combined", "combined.mp4") }
+        val combined = selected("18", "combined", "combined.mp4")
+        val video = selected("136", "video_only", "video.mp4")
+        val audio = selected("140", "audio_only", "audio.m4a")
+        val plans = listOf(DownloadPlan.Progressive(combined), DownloadPlan.Merge(video, audio),
+            DownloadPlan.SaveAudio(audio), DownloadPlan.ExtractAudio(combined))
+        val coordinator = PythonProbe.downloadCoordinator(publisher(rows))
+        val processor = MediaPostprocessor(context.cacheDir, NativeMediaTools(nativeDir))
+        val local = PythonProbe.offlinePlanTransfer(context)
+        val audioTracks = fixtureTracks("aac.m4a")
+        val combinedTracks = fixtureTracks("h264.mp4") + audioTracks
+        for (plan in plans) {
+            val observed = execute(coordinator, processor, plan, local)
+            val progress = observed.updates.filter { it.stream != null }.mapNotNull { it.progress }
+            val bytes = plan.sources().sumOf { checkNotNull(it.expectedBytes) }
+            assertEquals(bytes, progress.last().downloadedBytes)
+            assertTrue(progress.zipWithNext().all { (a, b) -> a.downloadedBytes <= b.downloadedBytes })
+            assertEquals(plan is DownloadPlan.Merge || plan is DownloadPlan.ExtractAudio,
+                observed.updates.any { it.stage == DownloadStage.PROCESSING })
+            val saved = if (plan.outputMime == "audio/mp4") assertPublished(observed, audioTracks, "M4A ", initial)
+                else assertPublished(observed, combinedTracks, "isom", initial)
+            if (plan is DownloadPlan.Progressive) assertArrayEquals(fixture("combined.mp4"), saved)
+            if (plan is DownloadPlan.SaveAudio) assertArrayEquals(fixture("aac.m4a"), saved)
+        }
+
+        val savedRows = rows.toSet()
+        val cancelled = execute(coordinator, processor, plans[1], local) { job, update ->
+            if (update.stream == TransferRole.AUDIO_ONLY && update.stage == DownloadStage.TRANSFERRING) job.cancel()
+        }
+        assertEquals(DownloadOutcome.Cancelled(), cancelled.result.outcome)
+        val denied = execute(coordinator, processor,
+            DownloadPlan.Progressive(combined.copy(url = "https://other.invalid/combined.mp4")), local)
+        assertEquals(DownloadOutcome.TransferFailed(TransferFailure.POLICY_DENIED, TransferRole.COMBINED), denied.result.outcome)
+        val mismatch = execute(coordinator, processor, DownloadPlan.Merge(video, combined), local)
+        assertEquals(DownloadOutcome.TransferFailed(TransferFailure.INVALID_MEDIA, TransferRole.AUDIO_ONLY), mismatch.result.outcome)
+        assertEquals(savedRows, rows)
+        assertEquals(initial, staging())
+    }
+
+    @Test fun offlineListingRejectsMalformedRestrictedAndDisallowedMetadata() = onDevice { _, rows ->
+        val unavailable = JSONObject(replayListing("unavailable"))
+        assertEquals(0, unavailable.getInt("format_count"))
+        assertEquals(0, unavailable.getJSONArray("formats").length())
+        val malformed = JSONObject(replayListing("malformed"))
+        assertEquals(0, malformed.getInt("format_count"))
+        assertEquals(0, malformed.getJSONArray("formats").length())
+        assertEquals("Metadata preflight FAIL | player_access_denied", replayListing("restricted"))
+        assertEquals("Metadata preflight FAIL | destination_denied", replayListing("disallowed"))
+        assertTrue(rows.isEmpty())
+    }
+
+    private fun replayListing(fixture: String): String {
+        val cancellation = CancellationSignal()
+        val done = CountDownLatch(1)
+        val result = AtomicReference<String>()
+        PythonProbe.runOfflineListing(context, fixture, cancellation) {
+            result.set(it)
+            done.countDown()
+        }
+        if (!done.await(35, SECONDS)) {
+            cancellation.cancel()
+            throw AssertionError("Offline metadata replay timed out")
+        }
+        return checkNotNull(result.get())
+    }
 
     @Test fun allPlansUseRealOfflineTransfersAndPublishVerifiedMedia() = onDevice { initial, rows ->
         val videoTracks = fixtureTracks("h264.mp4")

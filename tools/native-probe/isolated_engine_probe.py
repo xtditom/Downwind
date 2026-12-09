@@ -119,33 +119,37 @@ def solve(provider):
     return [item.response.output.results for item in responses]
 
 
-def measure_ejs_workloads(ydl, logger, solutions, report, *, provider_type=IsolatedQuickJSJCP):
+def repeated_helper_player(size, provider, requests):
     # Repeated sibling functions model parser and AST traversal pressure in a locally written player.
     block = ('function helper%d(entry){const item={parts:[entry,entry+1],tag:"fixture"};'
              'return item.parts.map((value,index)=>value+index).join(item.tag);}\n')
     marker = "    function FakeParameters()"
+    budget = size - len(provider._construct_stdin(PLAYER, False, requests).encode("utf-8"))
+    helpers = []
+    for index in count():
+        helper = block % index
+        # The provider embeds player source as a JSON string. This fixture is ASCII.
+        size_in_json = len(json.dumps(helper)) - 2
+        if size_in_json > budget:
+            break
+        helpers.append(helper)
+        budget -= size_in_json
+    return PLAYER.replace(marker, "".join(helpers) + " " * budget + marker, 1), len(helpers)
+
+
+def measure_ejs_workloads(ydl, logger, solutions, report, *, provider_type=IsolatedQuickJSJCP):
     for size in (1024 * 1024, 2_866_721):
         ie = FixtureExtractor(ydl)
         provider = provider_type(ie, logger, {})
         requests = challenge_requests()
-        budget = size - len(provider._construct_stdin(PLAYER, False, requests).encode("utf-8"))
-        helpers = []
-        for index in count():
-            helper = block % index
-            # The provider embeds player source as a JSON string. This fixture is ASCII.
-            size_in_json = len(json.dumps(helper)) - 2
-            if size_in_json > budget:
-                break
-            helpers.append(helper)
-            budget -= size_in_json
-        ie.player = PLAYER.replace(marker, "".join(helpers) + " " * budget + marker, 1)
+        ie.player, helpers = repeated_helper_player(size, provider, requests)
         try:
             matched = solve(provider) == solutions
         except (JsChallengeProviderError, RuntimeError):
             matched = False
         check(provider.last_source_size == size, "Unexpected assembled workload size")
         profile = "compact" if provider_type is IsolatedQuickJSJCP else "original"
-        report.append(f"Evaluator workload | ejs-{profile} source={size}B functions={len(helpers)} "
+        report.append(f"Evaluator workload | ejs-{profile} source={size}B functions={helpers} "
                       f"result={provider.last_result_size}B correct={str(matched).lower()}")
 
 

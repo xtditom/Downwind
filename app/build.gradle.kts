@@ -8,9 +8,12 @@ plugins {
 }
 
 val v8DeviceProbe = providers.gradleProperty("downwindV8DeviceProbe").orNull == "true"
+val allocationDiagnostics = providers.gradleProperty("downwindEvaluatorDiagnostics").map(String::toBoolean)
 if (v8DeviceProbe) {
     // Keep AGP's incremental APK writer from retaining experimental ZIP space in the ordinary APK.
     layout.buildDirectory.set(layout.projectDirectory.dir("build/v8-device"))
+} else if (allocationDiagnostics.getOrElse(false)) {
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/ejs-diagnostics"))
 }
 
 android {
@@ -46,6 +49,11 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    if (v8DeviceProbe && allocationDiagnostics.getOrElse(false)) {
+        sourceSets.getByName("androidTest").assets.srcDir(rootProject.file(".native-work/v8-listing-e12/fixtures"))
+    } else if (allocationDiagnostics.getOrElse(false)) {
+        sourceSets.getByName("androidTest").assets.srcDir(rootProject.file(".native-work/ejs-preprocessing-e13/fixtures"))
     }
 }
 
@@ -177,7 +185,6 @@ abstract class PrepareV8DeviceProbe @Inject constructor(
 }
 
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
-    val allocationDiagnostics = providers.gradleProperty("downwindEvaluatorDiagnostics").map(String::toBoolean)
     val prepareProbe = tasks.register<PreparePythonProbe>("prepareDebugPythonProbe") {
         archive.set(rootProject.layout.projectDirectory.file(
             ".native-work/inputs/python-3.14.10-aarch64-linux-android.tar.gz",

@@ -201,12 +201,14 @@ class IsolatedEvaluatorService : Service() {
                         minOf(deadline, started + 125)
                     } else deadline
                     val sampler = if (bytes.size >= 256 * 1024) startEvaluationSampler() else null
+                    stage("runtime_eval_start")
                     val frame = try {
                         if (mode.v8) V8DeviceProbe.evaluate(bytes, mode != EvaluatorProtocol.Mode.V8_FIXTURE)
                         else nativeEvaluate(bytes, evalDeadline)
                     } finally {
                         sampler?.interrupt()
                     }
+                    stage("runtime_eval_done")
                     elapsed = SystemClock.elapsedRealtime() - started
                     status = EvaluatorProtocol.Status.entries[frame[0].toInt()]
                     if (trace) mark("fixture_complete status=$status")

@@ -26,6 +26,11 @@ internal object V8DeviceProbe {
         "25eb848b67bfee15ec61de0a764615b7071bcb56e833d9d6cfda663b375058cd",
         "20fe888ab5b092e00596ab3d82fb098ea72d1405860800a0ac65bfc54a19a686",
         "1126877694966d3764765f5d09d49d3789b6e3b8eec9c51529e053ac8223b30d",
+        "830858442a25876067c2fadaa20d0837380fb1a79dde478b3a30a95896248662",
+        "af8a531d35b56ed048176598e659905ec10113b283f855ec9ab085e3613a3664",
+        "9b54628880361b68e0f2278f2d19bb1d6fb6b1a560ec88ecd23a6735eb650e5a",
+        "679f6bba80a897571f7a099b57e32da094304381bb92703a3c1e670ac578a3e7",
+        "76fdb511cf13ebfa598a53ac1d27148492a3556ad70165412b46abdc69261f6c",
     )
     private fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
     private val controlDigests by lazy {
@@ -35,6 +40,8 @@ internal object V8DeviceProbe {
 
     fun isPackaged(context: Context): Boolean =
         File(context.applicationInfo.nativeLibraryDir, "lib$LIBRARY.so").isFile
+
+    fun isTrustedFixture(source: ByteArray): Boolean = digest(source) in fixtureDigests
 
     fun evaluate(source: ByteArray, startup: Boolean): ByteArray {
         val hash = digest(source)
