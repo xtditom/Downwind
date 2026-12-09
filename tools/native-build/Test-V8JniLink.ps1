@@ -3,6 +3,9 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Link')]
     [Parameter(Mandatory, ParameterSetName = 'Device')][string]$Candidate,
     [Parameter(Mandatory)][string]$Ndk,
+    [Parameter(ParameterSetName = 'Link')]
+    [ValidateSet('GitHub9', 'GitHub10', 'XtVm10')][string]$CandidateBuild = 'GitHub9',
+    [Parameter(ParameterSetName = 'Link')][switch]$AuditDeviceProbe,
     [Parameter(Mandatory, ParameterSetName = 'Device')][string]$DeviceSource,
     [Parameter(Mandatory, ParameterSetName = 'Device')][string]$DeviceJniLibs,
     [Parameter(Mandatory, ParameterSetName = 'Device')][string]$DeviceAssets,
@@ -15,13 +18,29 @@ $ndkPath = (Resolve-Path -LiteralPath $Ndk).Path
 $manifest = Join-Path $candidatePath 'SHA256SUMS'
 $libnode = Join-Path $candidatePath 'lib/arm64-v8a/libnode.so'
 $include = Join-Path $candidatePath 'include'
-$device = $PSCmdlet.ParameterSetName -eq 'Device'
-$expectedLibrary = '17d62cfd8a1bb16178a63b3a88db161973fe9837d6e251ebefdca1d31d09dad5'
-$expectedManifest = '45d267a942470e5e1eda66571280c045d975a292a8c025b869d56503057ed395'
-if ((Get-FileHash -LiteralPath $manifest).Hash -ne $expectedManifest -or
-    (Get-FileHash -LiteralPath $libnode).Hash -ne $expectedLibrary -or
-    (Get-Item -LiteralPath $libnode).Length -ne 104593640) {
-    throw 'Expected the qualified GitHub Actions build #9 candidate.'
+$stageDevice = $PSCmdlet.ParameterSetName -eq 'Device'
+$device = $stageDevice -or $AuditDeviceProbe
+$pins = @{
+    GitHub9 = @{
+        Library = '17d62cfd8a1bb16178a63b3a88db161973fe9837d6e251ebefdca1d31d09dad5'
+        Manifest = '45d267a942470e5e1eda66571280c045d975a292a8c025b869d56503057ed395'
+        Bytes = 104593640
+    }
+    GitHub10 = @{
+        Library = '926324570d395c7caa23e272c550a295c08cdf51145227262288c8aee2846488'
+        Manifest = '8cd9f7fef6557f2ed4b7d3cef1a9eb39ade4345267b18d6c2ddb2db052f30394'
+        Bytes = 104642792
+    }
+    XtVm10 = @{
+        Library = '6ce9505b3a553612e1df1cd9be022519e80a3240e9313630d33e9595a519199a'
+        Manifest = '505170ae24ae0123cd5ef66be61ce334a2f10c376a11b0f7185f06490cbb8849'
+        Bytes = 104642792
+    }
+}[$CandidateBuild]
+if ((Get-FileHash -LiteralPath $manifest).Hash -ne $pins.Manifest -or
+    (Get-FileHash -LiteralPath $libnode).Hash -ne $pins.Library -or
+    (Get-Item -LiteralPath $libnode).Length -ne $pins.Bytes) {
+    throw "Candidate does not match the pinned $CandidateBuild library and manifest."
 }
 $headerCount = 0
 foreach ($entry in Get-Content -LiteralPath $manifest) {
@@ -66,7 +85,11 @@ if ($device) {
 }
 $output = Join-Path $scratch $name
 $object = Join-Path $scratch 'v8_jni_link_probe.o'
-$source = if ($device) { $DeviceSource } else { Join-Path $PSScriptRoot 'v8_jni_link_probe.cpp' }
+$source = if ($stageDevice) { $DeviceSource } elseif ($AuditDeviceProbe) {
+    Join-Path $PSScriptRoot 'v8_device_probe.cpp'
+} else {
+    Join-Path $PSScriptRoot 'v8_jni_link_probe.cpp'
+}
 Invoke-NdkTool clang @('--version') | Set-Content "$scratch/clang-version.txt"
 Invoke-NdkTool clang ($target + @(
     '-std=gnu++20', '-fno-exceptions', '-fno-rtti', '-fno-strict-aliasing', '-DNDEBUG',
@@ -145,7 +168,7 @@ if (!$imports.Count -or '_ZN2v82V810InitializeEi' -cnotin $imports) {
 $resolved | Sort-Object | Set-Content "$scratch/resolved-imports.txt"
 "Linked and audited $($imports.Count) imports in $output"
 "SHA-256: $((Get-FileHash -LiteralPath $output).Hash.ToLowerInvariant())"
-if ($device) {
+if ($stageDevice) {
     $arm64 = Join-Path $DeviceJniLibs 'arm64-v8a'
     $notices = Join-Path $DeviceAssets 'v8-device-licenses'
     $null = New-Item -ItemType Directory -Path $arm64, $notices -Force

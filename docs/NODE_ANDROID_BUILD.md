@@ -1,6 +1,6 @@
 # Node.js Android build foundation
 
-Phase 1.2E.9 prepared Node.js **24.24.0 LTS** from clean `main` at `c3f5eeb2526e913432980bb85fd44cc409615a5e`, which matched remote `main`. The new recipe is ready for owner review. The 24.23.0 build #9 and XT-VM artifacts retain their trusted-fixture qualification. QuickJS-NG remains the ordinary app runtime. [Artifact qualification](NODE_ANDROID_QUALIFICATION.md) · [Trusted offline results](V8_DEVICE_QUALIFICATION.md#phase-12e8-trusted-offline-comparison)
+Phase 1.2E.9 prepared Node.js **24.24.0 LTS** from clean `main` at `c3f5eeb2526e913432980bb85fd44cc409615a5e`. The recipe landed at `fc78327da69fcf4ac282eee3a281cc2f49470939`. Phase 1.2E.10 verified the two resulting build #10 artifacts and requalified both JNI probes through host cross-link checks. Build #9's **24.23.0** trusted offline device results are historical. QuickJS-NG remains the ordinary app runtime. [Build #10 artifact qualification](NODE_ANDROID_QUALIFICATION.md#phase-12e10-build-10-qualification) · [Build #9 trusted offline results](V8_DEVICE_QUALIFICATION.md#phase-12e8-trusted-offline-comparison)
 
 ## Provenance and security
 
@@ -44,6 +44,10 @@ bash tools/native-build/build-node-android.sh .native-work/node-android-24.24.0
 ```
 
 The output pair under `artifacts/` is `node-android-24.24.0-arm64-api29.tar.gz` and its `.sha256` sidecar. GitHub uploads both as `node-android-24.24.0-arm64-api29-offline-candidate`. Keep build #9 and the XT-VM archive and evidence at their original paths. After the new build, verify the artifact digest and repeat the ELF, API 29, export and JNI link audits against that exact binary before requesting further offline qualification.
+
+### Build history for Node.js 24.24.0
+
+GitHub Actions #10 used the checked-in two-worker recipe and completed Make in **1 h 40 m 45 s**. The owner reported **1 h 41 m 30 s** for the workflow. XT-VM #10 used four workers and completed Make in **2 h 10 m 14 s**, at **395%** CPU and **2,984,644 KiB** command-level maximum RSS. Both record exit 0, pinned source and compiler, host atomic preflight, and passing ELF and ABI checks. Local verification repeated the artifact checks and confirmed the expected six notices, including the new nbytes license. The binaries have the same size and audited ABI with different digests and Build IDs. The XT-VM archive and DSO matched the owner-provided SHA-256 values. The private GitHub run metadata and remote ZIP digest remain to be corroborated. [Build #10 evidence and commands](NODE_ANDROID_QUALIFICATION.md#phase-12e10-build-10-qualification)
 
 ### Build history for Node.js 24.23.0
 

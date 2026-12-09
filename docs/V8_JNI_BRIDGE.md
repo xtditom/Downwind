@@ -1,5 +1,76 @@
 # Debug-only V8 JNI link qualification
 
+## Phase 1.2E.10 build #10 compile and link
+
+The existing standalone and device-probe sources cross-compiled with Windows NDK r28c Clang 19.0.1 and strictly linked against each qualified **24.24.0** build #10 DSO. The two outputs for a given probe match each other and the earlier build #9 probe binary by SHA-256. The DSO itself differs by builder and release. The new explicit `-CandidateBuild` argument selects a pinned manifest, library digest and size for standalone audits. `-AuditDeviceProbe` selects the existing device C++ source and produces only a local link-audit output. The existing Gradle device staging entry point still takes the build #9 pins. [Artifact identities](NODE_ANDROID_QUALIFICATION.md#phase-12e10-build-10-qualification)
+
+| Probe | Bytes | SHA-256 | Resolved imports |
+| --- | --- | --- | --- |
+| Standalone JNI | 13,392 | `8106af4a9ede7a58076f8404746243e8a3d2919999cba3d92096f500d9e49813` | 26 V8, 7 Bionic |
+| Device JNI | 21,336 | `74d5a537c5b41dc001c3fdd856fcd43d616d26eb06532f5d2f9578305f2f299f` | 41 V8, 14 Bionic, 2 Android logging |
+
+The driver confirmed one JNI export per probe, ELF64/AArch64, 16 KB LOAD alignment, RELRO, immediate binding and non-executable stack. The direct dependencies are `libnode.so`, `libc.so`, `libdl.so` and `libm.so`, with `liblog.so` added by the device probe. Both link with `-nostdlib++`, `-z defs` and `--no-allow-shlib-undefined`. Each object passes `0x08` to `V8::Initialize(int)`. The candidate's exported factory and both linked probes use the same `std::__ndk1` ABI. XT-VM was rejected when presented under the GitHub #10 pin. Omitting libnode from each strict link produced an undefined `v8::V8::Initialize(int)` error.
+
+In both DSOs, the platform factory calls into the embedded allocator that reaches Bionic `malloc`. The virtual deleting destructor calls the platform destructor, which terminates worker and foreground task runners, then uses the in-DSO deallocator that reaches Bionic `free`. The probes pass an empty tracing owner and hold the returned unique owner through V8 shutdown. The stack-owned ArrayBuffer allocators supply paired Bionic allocation and free virtual methods, and the bridge disposes the isolate before allocator teardown. The APK boundary carries JNI byte arrays and result/status data. No C++ allocation operators or second C++ runtime are imported by either probe. The build logs show the V8 snapshot generator and ICU data. Android startup, allocator accounting and destructor order under runtime conditions remain open.
+
+```powershell
+$ndk = "$env:LOCALAPPDATA/Android/Sdk/ndk/28.2.13676358"
+$work = '.native-work/phase-1.2e10'
+$driver = './tools/native-build/Test-V8JniLink.ps1'
+& $driver -Candidate "$work/gh" -Ndk $ndk -CandidateBuild GitHub10
+& $driver -Candidate "$work/gh" -Ndk $ndk -CandidateBuild GitHub10 -AuditDeviceProbe
+& $driver -Candidate "$work/xt" -Ndk $ndk -CandidateBuild XtVm10
+& $driver -Candidate "$work/xt" -Ndk $ndk -CandidateBuild XtVm10 -AuditDeviceProbe
+# Expected pin rejection.
+& $driver -Candidate "$work/xt" -Ndk $ndk -CandidateBuild GitHub10
+```
+
+For the missing-library controls, use each positive run's `v8_jni_link_probe.o` as `$object`. The output path is ignored.
+
+```powershell
+$bin = "$ndk/toolchains/llvm/prebuilt/windows-x86_64/bin"
+& "$bin/clang.exe" '--driver-mode=g++' '--target=aarch64-linux-android29' `
+    '-nostdlib++' '-shared' '-Wl,-z,defs,--no-allow-shlib-undefined' `
+    $object '-llog' '-o' "$work/no-libnode.so"
+& "$bin/llvm-objdump.exe" -dr $object
+```
+
+### Phase 1.2E.10 ordinary APK regressions
+
+```powershell
+$env:GRADLE_USER_HOME = "$env:USERPROFILE/.gradle"
+.\gradlew.bat --no-daemon --offline :app:assembleDebug :app:assembleDebugAndroidTest `
+    :app:testDebugUnitTest :app:assembleRelease :app:lintDebug
+```
+
+Gradle completed successfully, including debug lint, release lint and eight JVM tests. The debug lint report contains 13 findings across ABI coverage, dependency versions, a custom lint check, an activity label and unused resources. Direct ZIP entry inspection confirmed all three ordinary APKs exclude `libnode.so`, the V8 JNI libraries, fixture assets and experimental notices. The instrumentation APK was assembled for the host packaging check.
+
+```powershell
+$apkNames = 'app-debug.apk', 'app-debug-androidTest.apk', 'app-release-unsigned.apk'
+foreach ($apk in Get-ChildItem app/build/outputs/apk -Recurse -Filter '*.apk') {
+    if ($apk.Name -notin $apkNames) { continue }
+    $zip = [IO.Compression.ZipFile]::OpenRead($apk.FullName)
+    try {
+        if ($zip.Entries.FullName -match '(^|/)(libnode\.so|libdownwind_v8_.*\.so|v8-device-(fixtures|licenses)(/|$))') {
+            throw "Experimental V8 payload in $($apk.Name)"
+        }
+    } finally {
+        $zip.Dispose()
+    }
+    Get-FileHash -LiteralPath $apk.FullName
+}
+```
+
+| Ordinary APK | Native ABI | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| Debug application | `arm64-v8a` | 58,846,031 | `d08e99f1fe0693a7411ea0da9b94366867f878d04fa1af844e85bc1f05d32f85` |
+| Debug instrumentation | No native DSOs | 2,651,237 | `f610b7604e460e9b066c01906a8deceb53802641306a4eaadd2283e670d1216` |
+| Unsigned release | `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64` | 1,576,589 | `fc6a391b4742e71bdc89a3b19f7cfe4ab86293c58e92ce99b00479efa00fa777` |
+
+Installed sizes, startup, runtime memory and 16 KB device behavior were unmeasured in this host-only milestone. [Next device approval gate](NODE_ANDROID_QUALIFICATION.md#security-review-and-next-gate)
+
+## Historical build #9 compile and link
+
 Phase 1.2E.6 started from clean `main` at `bccea62878101949e656a7b3c9610af3281474ec`. The candidate is GitHub build #9 from Downwind `8e26893540241bc1fcfc15b4a8fab5daaa8afd7d`, Node.js 24.23.0 / V8 13.6.233.17, ARM64 API 29. Its 104,593,640-byte `libnode.so` matches SHA-256 `17d62cfd8a1bb16178a63b3a88db161973fe9837d6e251ebefdca1d31d09dad5`. [Artifact qualification](NODE_ANDROID_QUALIFICATION.md) · [Build #9](https://github.com/xtditom/Downwind/actions/runs/48282925323)
 
 ## Compile and link

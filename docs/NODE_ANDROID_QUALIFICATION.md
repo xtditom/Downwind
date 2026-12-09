@@ -1,5 +1,114 @@
 # Node.js Android candidate qualification
 
+## Phase 1.2E.10 build #10 qualification
+
+On December 10, 2026, clean `main` and the local `origin/main` reference both pointed to `fc78327da69fcf4ac282eee3a281cc2f49470939`. The two build #10 candidates are Node.js **24.24.0**, V8 **13.6.233.17**, Android **ARM64/API 29**, and NDK **r28c (28.2.13676358)**. All build #9 results below apply to **24.23.0**.
+
+| Evidence | GitHub Actions #10 | XT-VM #10 |
+| --- | --- | --- |
+| Outer ZIP | 37,552,006 B, SHA-256 `18baa391f3c140ba1b70f992cfe81fa74c473e71be3a46715a50a73b256d4e63` | Direct tarball |
+| Inner tar.gz size | 37,551,524 B | 37,490,637 B |
+| Inner tar.gz SHA-256 | `6275659553650b04e93b23ff21345427b47d3e04b3c6304067baee30cd33eb44` | `143ba4bbb5f2503691818f4280ff1c828f14b6f24566a24eb4f0bcf4d69f14a2` |
+| Inner `SHA256SUMS` digest | `8cd9f7fef6557f2ed4b7d3cef1a9eb39ade4345267b18d6c2ddb2db052f30394` | `505170ae24ae0123cd5ef66be61ce334a2f10c376a11b0f7185f06490cbb8849` |
+| Stripped `libnode.so` size | 104,642,792 B | 104,642,792 B |
+| `libnode.so` SHA-256 | `926324570d395c7caa23e272c550a295c08cdf51145227262288c8aee2846488` | `6ce9505b3a553612e1df1cd9be022519e80a3240e9313630d33e9595a519199a` |
+| ELF Build ID | `a6d64114c2ef9e825c9d701e18656456cdcf286f` | `866fab0066ebe842fe2534016b36f0b20144caf4` |
+| Recorded Make time, CPU, maximum RSS, exit | 1 h 40 m 45 s, 199%, 2,984,476 KiB, 0 | 2 h 10 m 14 s, 395%, 2,984,644 KiB, 0 |
+
+The GitHub ZIP contained exactly the tarball and its sidecar. Both tarballs matched their sidecars and passed safe extraction and all 164 manifest hashes across 165 regular files. The XT-VM archive and library also matched the owner-supplied digests. The separate XT-VM console log records the matching archive digest and the passing seven-case preflight. Its stream differs from the packaged Make log. The GitHub workflow duration of 1 h 41 m 30 s comes from the owner. The local ZIP digest and embedded commit were verified, and the GitHub CLI had no authenticated session to corroborate the private run and server-published artifact digest.
+
+The fresh GnuPG keyring verified both bundled source manifests, the upstream release tag and the release commit with fingerprint `5BE8A3F6C8A5C01D106C0AD820B1A390B168D356`. The retained official 57,137,784-byte source archive matched signed SHA-256 `8ee4652b61182ed3770d20d2d2e3ac9cdab571328ebd3f0289359ae2392fbbdd`. All 121 packaged V8 headers matched its source and build #9. Both packages contained six matching notices. `Node-LICENSE` and the added MIT `nbytes-LICENSE` matched the signed source archive, three NDK notices matched the retained pinned Linux NDK notice files, and the Downwind notice matched the checkpoint. Package notice placement and distribution obligations remain release work. Source signatures authenticate upstream inputs. Artifact association also relies on the build records and the available outer digest evidence. [Build provenance](NODE_ANDROID_BUILD.md#provenance-and-security)
+
+Both packages record successful source and NDK integrity checks, patch, host atomic link, build and ABI evidence. The GitHub packaged scripts and patches matched Git, and the only XT-VM recipe difference was `jobs=4` in place of `jobs=2`. Both recorded Clang 19.0.1 revision `97a699bf4812a18fb657c2779f5296a4ab2694d2`, Python 3.12.3, GNU Make 4.3 and GNU ld 2.42. GitHub used Ubuntu 24 runner image `20261129.29.1` and kernel `7.0.0-1018-aws`. XT-VM recorded kernel `7.0.0-1020-azure`. The four build #9 and #10 `config.gypi` files share SHA-256 `5603085b486c79d99d59933668cb9fc3a4d0fdfdc03beb44dca54d9913f67968`. The Linux NDK archive verification was taken from the recorded checks and existing pinned evidence. The local rerun used the installed Windows NDK r28c and API 29 stubs. These timings measure the Make command in two different environments.
+
+### ELF and reproducibility
+
+- Both independently passed `check-elf.sh` and `check-node-android-abi.sh`. Both are little-endian ELF64 AArch64 shared objects with the API 29/r28c Android note, `libnode.so` SONAME and direct dependencies on `libc.so`, `libdl.so`, `liblog.so` and `libm.so`. Each has four congruent `0x4000` LOAD segments, RELRO, immediate binding and a non-executable stack. The audit rejects an interpreter, RPATH/RUNPATH, text relocations and writable executable LOAD segments.
+- The same **456** imports and bindings appear in all four build #9 and #10 libraries. The inventory SHA-256 is `229110958775cbeb4785d972b0ae4ea136d59a2b10dceebe6be9ea3e9f10030a`. API 29 resolves every required import. The only absences are the four unversioned WEAK `ZSTD_trace_*` hooks, the V8 TLS initializer `_ZTHN2v88internal12trap_handler21g_thread_in_wasm_codeE` and unversioned WEAK `memfd_create`. The prior null-check, zero-initialized TLS and compiler-rt address-check evidence applies to the unchanged exception list. All eight required V8 exports and all seven ABI fixture cases passed.
+- Both #10 libraries have the same **27,784** exported names and symbol types. Relative to #9, 30 were added and 15 removed, including llhttp, Zstd, simdjson and Node HTTP/2 and permissions changes. Each stripped library grew **49,152 B**. GitHub's inner archive grew **20,375 B** and XT-VM's grew **17,640 B**. The local GitHub outer ZIP grew **20,415 B**.
+
+All four ELFs have the same 30 named sections and 11 program headers. LOAD permissions and alignment match. The two #10 binaries differ in LOAD offsets and sizes, addresses and section content. Example file offsets and sizes are in hexadecimal.
+
+| Section | GitHub #9 offset / size | GitHub #10 offset / size | XT-VM #10 offset / size |
+| --- | --- | --- | --- |
+| `.dynsym` | `368 / a5630` | `368 / a5798` | `368 / a5798` |
+| `.rela.dyn` | `2979a8 / 1e8fa0` | `297f48 / 1e90f0` | `297f48 / 1e90f0` |
+| `.rodata` | `4c2e40 / 2ccf188` | `4c3640 / 2cd2d38` | `4c3640 / 2cd3b08` |
+| `.text` | `37a1000 / 2aea5dc` | `37a6000 / 2af262c` | `37a7000 / 2af265c` |
+| `.init_array` | `63727f0 / 150` | `637f980 / 150` | `63809b0 / 150` |
+
+Both #10 binaries embed 154 absolute source paths in `.rodata`. Their normalized path inventories match after removing prefixes of 59 and 82 bytes respectively, including the separator. The differing paths explain part of the `.rodata` difference. The binaries also differ in `.text` size, relocation content and Build IDs. The two independent builds converge on the audited ABI and are byte-distinct. The observations do not isolate the full causes or establish a worker-count effect. Embedded paths and deterministic output remain release considerations.
+
+### Security review and next gate
+
+The signed 24.24.0 release contains 16 Node fixes for the 24.x line. The four high-severity fixes concern Node HTTP/2 file responses, TLS renegotiation authorization, IPv6 certificate identity and blocking PEM parsing. Other fixes affect Node HTTP/2 and socket lifecycle, proxy handling, session and trust handling, transferred blocklists and the `node:v8` heap-snapshot permission check. CVE-2026-143946 is listed for 26.x. Both release tags resolve to the same `deps/v8` tree `1c603187fc0ebe3b2170cef598a9d47dd6bea6d4`. [Upstream advisory](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases) · [Release and signed tag](https://github.com/nodejs/node/releases/tag/v24.24.0)
+
+The bridge enters V8 platform, ICU, isolate and context APIs directly. Its JavaScript interface exposes a bounded result callback, with no Node bootstrap, `node:v8`, HTTP/TLS, filesystem or network bindings. No path from that interface to the named Node APIs was identified. The build disables Node OpenSSL and Corepack. The build logs and exports still show bundled native components including nghttp2, llhttp, Zstd, zlib, simdjson and nbytes. Undici is an upstream dependency update with no exposed Node module in this interface. A shared library load can run native initialization. The link and source review do not establish reachability of changed dependency code during loading, V8 snapshot or ICU startup, or fixture evaluation. The device probe sets `--jitless --no-expose-wasm`, and the V8 heap sandbox is disabled at build time. Guard order, isolation, runtime flags, memory and lifecycle behavior still require testing with these exact bytes. The separate production Python/OpenSSL stack is outside this Node update. [JNI qualification](V8_JNI_BRIDGE.md#phase-12e10-build-10-compile-and-link) · [Build security research](NODE_ANDROID_BUILD.md#provenance-and-security)
+
+**Recommend XT-VM build #10 for the next separately approved trusted offline Android device milestone.** Its archive and DSO have independent owner-provided digests, and both builders passed the same static and JNI checks. Keep GitHub #10 as corroborating output and verify the private run and published ZIP digest before using it as the reference. The next gate covers one isolated, opt-in debug candidate with the existing guarded fixed-fixture matrix. API 29 runtime, an actual 16 KB runtime, experimental APK ZIP alignment and installed size, untrusted workloads, production replacement and distribution require further evidence and approval.
+
+### Repeat the host checks
+
+From the repository root, use the backups supplied for build #10 and the previously retained build #9 and phase 1.2E.9 inputs. Working outputs are under ignored `.native-work/phase-1.2e10/` and `.native-work/v8-jni-bridge/`.
+
+```powershell
+$backup = 'D:/1_Workspace/Downwind-Backups/build-10'
+$work = '.native-work/phase-1.2e10'
+$name = 'node-android-24.24.0-arm64-api29'
+$ndk = "$env:LOCALAPPDATA/Android/Sdk/ndk/28.2.13676358"
+$zip = "$backup/GitHub/$name-offline-candidate.zip"
+Get-FileHash -LiteralPath $zip
+tar -tf $zip
+Expand-Archive -LiteralPath $zip -DestinationPath "$work/zip"
+$extract = './.native-work/node-qualification-48282925323/Extract-Candidate.ps1'
+& $extract -Archive "$work/zip/$name.tar.gz" -Destination "$work/gh" `
+    -Expected '6275659553650b04e93b23ff21345427b47d3e04b3c6304067baee30cd33eb44'
+& $extract -Archive "$backup/XT-VM/$name.tar.gz" -Destination "$work/xt" `
+    -Expected '143ba4bbb5f2503691818f4280ff1c828f14b6f24566a24eb4f0bcf4d69f14a2'
+Get-FileHash "$work/gh/lib/arm64-v8a/libnode.so","$work/xt/lib/arm64-v8a/libnode.so"
+Get-Content "$work/zip/$name.tar.gz.sha256","$backup/XT-VM/$name.tar.gz.sha256"
+$env:DOWNWIND_NDK = $ndk
+& 'C:/Program Files/Git/bin/bash.exe'
+```
+
+In Git Bash, use fresh output paths for an independent rerun. Inspect log and disassembly output locally because native builds can embed private paths.
+
+```bash
+set -euo pipefail
+work=.native-work/phase-1.2e10
+prior=.native-work/phase-1.2e9
+bin="$(cygpath -u "$DOWNWIND_NDK")/toolchains/llvm/prebuilt/windows-x86_64/bin"
+stubs="$bin/../sysroot/usr/lib/aarch64-linux-android/29"
+export GNUPGHOME="$PWD/$work/gnupg"
+mkdir -p "$GNUPGHOME"
+sha256sum "$prior/signer.asc" "$prior/node-v24.24.0.tar.xz"
+gpg --batch --import "$prior/signer.asc"
+for target in gh xt; do
+    gpg --batch --status-fd 1 --output "$work/$target-authenticated.txt" \
+        --decrypt "$work/$target/evidence/SHASUMS256.txt.asc"
+    grep ' node-v24.24.0.tar.xz$' "$work/$target-authenticated.txt"
+    lib="$work/$target/lib/arm64-v8a"
+    bash tools/native-build/check-elf.sh "$bin/llvm-readelf" "$lib" "$work/$target-audit/elf" node-android
+    bash tools/native-build/check-node-android-abi.sh "$bin" "$stubs" "$lib/libnode.so" "$work/$target-audit"
+    "$bin/llvm-readelf" -WS "$lib/libnode.so" > "$work/$target-10-sections.txt"
+    "$bin/llvm-readelf" -Whlnd "$lib/libnode.so" > "$work/$target-10-headers.txt"
+done
+bash tools/native-build/test-node-android-abi.sh "$bin" "$stubs"
+```
+
+After importing the signer, run these commands in PowerShell to verify the signed release objects against that same keyring. The Git for Windows GnuPG executable expects a POSIX path in `GNUPGHOME`.
+
+```powershell
+$env:GNUPGHOME = '/d/1_Projects/Downwind/.native-work/phase-1.2e10/gnupg'
+$gpg = 'C:/Program Files/Git/usr/bin/gpg.exe'
+$tree = '.native-work/phase-1.2e9/upstream-git'
+git -c "gpg.program=$gpg" -C $tree verify-tag --raw v24.24.0
+git -c "gpg.program=$gpg" -C $tree verify-commit --raw 5ce7963b998f5e944b6f18def1dbe23e7e2e164d
+git -C $tree rev-parse v24.23.0:deps/v8 v24.24.0:deps/v8
+```
+
+## Historical build #9 qualification
+
 Phase 1.2E.5 evaluated build inputs and ELF files at Downwind `8e26893540241bc1fcfc15b4a8fab5daaa8afd7d` on December 9, 2026. The existing QuickJS-NG evaluator and Phase 1.2F.2 media pipeline remain the app baseline.
 
 ## Artifact identity and checks
