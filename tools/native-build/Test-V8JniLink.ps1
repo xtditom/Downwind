@@ -1,0 +1,125 @@
+param(
+    [Parameter(Mandatory)][string]$Candidate,
+    [Parameter(Mandatory)][string]$Ndk
+)
+
+$ErrorActionPreference = 'Stop'
+$candidatePath = (Resolve-Path -LiteralPath $Candidate).Path
+$ndkPath = (Resolve-Path -LiteralPath $Ndk).Path
+$manifest = Join-Path $candidatePath 'SHA256SUMS'
+$libnode = Join-Path $candidatePath 'lib/arm64-v8a/libnode.so'
+$include = Join-Path $candidatePath 'include'
+$expectedLibrary = '17d62cfd8a1bb16178a63b3a88db161973fe9837d6e251ebefdca1d31d09dad5'
+$expectedManifest = '45d267a942470e5e1eda66571280c045d975a292a8c025b869d56503057ed395'
+if ((Get-FileHash -LiteralPath $manifest).Hash -ne $expectedManifest -or
+    (Get-FileHash -LiteralPath $libnode).Hash -ne $expectedLibrary -or
+    (Get-Item -LiteralPath $libnode).Length -ne 104593640) {
+    throw 'Expected the qualified GitHub Actions build #9 candidate.'
+}
+$headerCount = 0
+foreach ($entry in Get-Content -LiteralPath $manifest) {
+    if ($entry -cmatch '^([a-f0-9]{64})  \./(include/.+|evidence/config\.gypi|evidence/source\.properties)$') {
+        $expected = $Matches[1]
+        $name = $Matches[2]
+        if ((Get-FileHash -LiteralPath (Join-Path $candidatePath $name)).Hash -ne $expected) {
+            throw "Candidate input digest differs: $name"
+        }
+        if ($name.StartsWith('include/')) { $headerCount++ }
+    }
+}
+if ($headerCount -ne 121 -or @(Get-ChildItem -LiteralPath $include -Recurse -File -Force).Count -ne $headerCount) {
+    throw 'Unexpected candidate header tree.'
+}
+if ('Pkg.Revision = 28.2.13676358' -cnotin (Get-Content -LiteralPath (Join-Path $ndkPath 'source.properties'))) {
+    throw 'Expected Android NDK r28c (28.2.13676358).'
+}
+
+function Invoke-NdkTool {
+    param([string]$Name, [string[]]$Arguments)
+    & (Join-Path $bin "$Name.exe") @Arguments
+    if ($LASTEXITCODE) { throw "$Name exited with code $LASTEXITCODE." }
+}
+
+$workspace = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$scratch = Join-Path $workspace ".native-work/v8-jni-bridge/$([Guid]::NewGuid().ToString('N'))"
+$null = New-Item -ItemType Directory -Path $scratch
+$tools = Join-Path $ndkPath 'toolchains/llvm/prebuilt/windows-x86_64'
+$bin = Join-Path $tools 'bin'
+$stubs = Join-Path $tools 'sysroot/usr/lib/aarch64-linux-android/29'
+$target = @('--driver-mode=g++', '--target=aarch64-linux-android29')
+$name = 'libdownwind_v8_link_probe.so'
+$output = Join-Path $scratch $name
+$object = Join-Path $scratch 'v8_jni_link_probe.o'
+$source = Join-Path $PSScriptRoot 'v8_jni_link_probe.cpp'
+Invoke-NdkTool clang @('--version') | Set-Content "$scratch/clang-version.txt"
+Invoke-NdkTool clang ($target + @(
+    '-std=gnu++20', '-fno-exceptions', '-fno-rtti', '-fno-strict-aliasing', '-DNDEBUG',
+    '-DV8_TARGET_ARCH_ARM64', '-DV8_HAVE_TARGET_OS', '-DV8_TARGET_OS_ANDROID',
+    '-DV8_PROMISE_INTERNAL_FIELD_COUNT=1',
+    '-O2', '-fPIC', '-fvisibility=hidden', '-fvisibility-inlines-hidden',
+    '-fstack-protector-strong', '-D_FORTIFY_SOURCE=2', '-Wall', '-Wextra', '-Werror',
+    '-isystem', $include, '-c', $source, '-o', $object
+))
+Invoke-NdkTool clang ($target + @(
+    '-nostdlib++', '-shared', '-Wl,-z,defs,--no-allow-shlib-undefined',
+    '-Wl,-z,max-page-size=16384,-z,relro,-z,now,-z,noexecstack,--build-id=sha1',
+    "-Wl,-soname,$name", $object, $libnode, '-o', $output
+))
+
+$elf = @(Invoke-NdkTool llvm-readelf @('-W', '-h', '-l', '-d', '--notes', '--dyn-syms', $output))
+$elf | Set-Content "$scratch/elf.txt"
+$needed = @($elf | ForEach-Object { if ($_ -match '\(NEEDED\).*\[([^]]+)\]') { $Matches[1] } } | Sort-Object)
+$segments = @($elf -match '^\s+LOAD\s')
+if (!($elf -match 'Class:\s+ELF64') -or !($elf -match 'Machine:\s+AArch64') -or
+    !($elf -match 'Type:\s+DYN') -or !($elf -match "\(SONAME\).*\[$([regex]::Escape($name))\]") -or
+    (($needed -join '|') -cne 'libc.so|libdl.so|libm.so|libnode.so') -or
+    !$segments.Count -or !($elf -match '^\s+GNU_STACK.*\sRW\s+0x[a-f0-9]+\s*$') -or
+    !($elf -match '^\s+GNU_RELRO\s') -or !($elf -match '\(FLAGS_1\).*\bNOW\b') -or
+    ($elf -match '\((?:RPATH|RUNPATH|TEXTREL)\)|\bPIE\b|\bTEXTREL\b|^\s+INTERP\s')) {
+    throw 'Bridge ELF type, hardening, or dependency closure differs from the expected result.'
+}
+foreach ($segment in $segments) {
+    if ($segment -notmatch '^\s+LOAD\s+0x([a-f0-9]+)\s+0x([a-f0-9]+)\s+\S+\s+\S+\s+\S+\s+([RWE ]+)\s+0x([a-f0-9]+)\s*$') {
+        throw "Unexpected LOAD row: $segment"
+    }
+    $offset = [Convert]::ToInt64($Matches[1], 16)
+    $address = [Convert]::ToInt64($Matches[2], 16)
+    if ([Convert]::ToInt64($Matches[4], 16) -lt 16384 -or ($address - $offset) % 16384 -ne 0 -or
+        $Matches[3] -match 'W.*E|E.*W') { throw "Unsafe LOAD row: $segment" }
+}
+
+$symbolRow = '^\s*\d+:\s+[a-f0-9]+\s+\d+\s+\S+\s+(?:GLOBAL|WEAK)\s+(?:DEFAULT|PROTECTED)\s+(\S+)\s+(\S+)'
+$imports = @($elf | ForEach-Object {
+    if ($_ -match $symbolRow -and $Matches[1] -eq 'UND') { $Matches[2] }
+})
+$exports = @($elf | ForEach-Object {
+    if ($_ -match $symbolRow -and $Matches[1] -ne 'UND') { $Matches[2] }
+})
+if (($exports -join '|') -cne 'Java_me_ditom_downwind_probe_V8LinkProbe_nativeCheck') {
+    throw 'Bridge JNI export surface differs.'
+}
+$resolved = foreach ($provider in $needed) {
+    $path = if ($provider -ceq 'libnode.so') { $libnode } else { Join-Path $stubs $provider }
+    $provided = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($row in Invoke-NdkTool llvm-readelf @('-W', '--dyn-syms', $path)) {
+        if ($row -match $symbolRow -and $Matches[1] -ne 'UND') {
+            $symbol = $Matches[2]
+            if ($symbol.Contains('@@')) { $null = $provided.Add(($symbol -split '@@')[0]) }
+            $null = $provided.Add($symbol.Replace('@@', '@'))
+        }
+    }
+    foreach ($import in $imports) { if ($provided.Contains($import)) { "$import $provider" } }
+}
+foreach ($import in $imports) {
+    $expectedProvider = if ($import -cmatch '^_ZNK?2v8') { 'libnode.so' } else { 'libc.so' }
+    $providers = @($resolved | Where-Object { $_.StartsWith("$import ", [StringComparison]::Ordinal) })
+    if ($providers.Count -ne 1 -or $providers[0] -cne "$import $expectedProvider") {
+        throw "Unexpected resolution for $import."
+    }
+}
+if (!$imports.Count -or '_ZN2v82V810InitializeEi' -cnotin $imports) {
+    throw 'Missing V8 initialization import.'
+}
+$resolved | Sort-Object | Set-Content "$scratch/resolved-imports.txt"
+"Linked and audited $($imports.Count) imports in $output"
+"SHA-256: $((Get-FileHash -LiteralPath $output).Hash.ToLowerInvariant())"
