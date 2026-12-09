@@ -164,6 +164,8 @@ EOF
     printf 'Host atomic link preflight passed.\n'
 }
 run_logged "$evidence/host-link-preflight.log" check_host_atomic_link
+run_logged "$evidence/abi-preflight.log" bash "$script_dir/test-node-android-abi.sh" \
+    "$bin" "$llvm/sysroot/usr/lib/aarch64-linux-android/$android_api"
 
 {
     printf 'Downwind commit: %s\n' "$(git -C "$repo_dir" rev-parse HEAD)"
@@ -180,7 +182,7 @@ run_logged "$evidence/host-link-preflight.log" check_host_atomic_link
 } > "$evidence/provenance.txt"
 cp -- "$run/SHASUMS256.txt.asc" "$run/signer.asc" "$ndk/source.properties" "$evidence/"
 cp -- "$script_dir"/node-android-{compat.patch,downwind.patch,pins.sh} "$evidence/"
-cp -- "$script_dir"/{build-node-android.sh,check-node-android-abi.sh,check-elf.sh} "$evidence/"
+cp -- "$script_dir"/{build-node-android.sh,check-node-android-abi.sh,test-node-android-abi.sh,check-elf.sh} "$evidence/"
 cp -- "$node_src/LICENSE" "$stage/licenses/Node-LICENSE"
 cp -- "$ndk/sources/android/cpufeatures/NOTICE" "$stage/licenses/NDK-cpufeatures-NOTICE"
 cp -- "$ndk/NOTICE" "$ndk/NOTICE.toolchain" "$stage/licenses/"

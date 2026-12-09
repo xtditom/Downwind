@@ -224,6 +224,7 @@ jobs:
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/signature.txt
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/patch.log
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/host-link-preflight.log
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/abi-preflight.log
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/configure.log
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/build.log
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/build-time.txt
@@ -232,6 +233,15 @@ jobs:
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/elf/libnode.so.txt
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/elf/needed.txt
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/abi-check.log
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/import-bindings.txt
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/imports.txt
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/api29-exports.txt
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/missing-imports.txt
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/approved-optional-weak.txt
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/weak-imports.txt
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/strong-imports.txt
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/optional-weak-imports.txt
             ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/unresolved-symbols.txt
+            ${{ runner.temp }}/downwind-node-android/run.*/artifact/evidence/exports.txt
           if-no-files-found: ignore
           retention-days: 3
