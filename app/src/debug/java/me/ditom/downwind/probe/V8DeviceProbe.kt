@@ -1,0 +1,58 @@
+package me.ditom.downwind.probe
+
+import android.content.Context
+import android.util.Log
+import java.io.File
+import java.security.MessageDigest
+import me.ditom.downwind.probe.EvaluatorProtocol.Status
+
+internal object V8DeviceProbe {
+    private const val LIBRARY = "downwind_v8_device_probe"
+    const val STARTUP_SOURCE = "new ArrayBuffer(3).byteLength + 39"
+    private const val STARTUP_SHA256 = "d3eb6f95c4e195a980f616a39a72f9aab28d99250814402c6f435101bec7cf2c"
+    const val CPU = "for (;;) {}"
+    const val OUTPUT_LIMIT = "console.log('x'.repeat(262145));"
+    const val BAD_JSON = "console.log('{\"x\":1,\"x\":2}');"
+    const val DOUBLE_RESULT = "console.log('{}'); console.log('{}');"
+    const val EXTERNAL_LIMIT = """const below = new ArrayBuffer(8388608);
+        let refused = false; try { new ArrayBuffer(1); } catch (e) { refused = e instanceof RangeError; }
+        console.log(JSON.stringify({size:below.byteLength, refused}));"""
+    const val STACK = """let limited = false;
+        try { (function descend(n) { return n + descend(n+1); })(1); } catch (e) { limited = e instanceof RangeError; }
+        console.log(JSON.stringify({limited}));"""
+
+    private val fixtureDigests = setOf(
+        "b0a7d5ddcef4135a1e81bf2b3dd2499a28311b34458a8c2f21c84effcedab6e7",
+        "25eb848b67bfee15ec61de0a764615b7071bcb56e833d9d6cfda663b375058cd",
+        "20fe888ab5b092e00596ab3d82fb098ea72d1405860800a0ac65bfc54a19a686",
+        "1126877694966d3764765f5d09d49d3789b6e3b8eec9c51529e053ac8223b30d",
+    )
+    private fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
+    private val controlDigests by lazy {
+        listOf(CPU, OUTPUT_LIMIT, BAD_JSON, DOUBLE_RESULT, EXTERNAL_LIMIT, STACK)
+            .mapTo(mutableSetOf()) { digest(it.encodeToByteArray()) }
+    }
+
+    fun isPackaged(context: Context): Boolean =
+        File(context.applicationInfo.nativeLibraryDir, "lib$LIBRARY.so").isFile
+
+    fun evaluate(source: ByteArray, startup: Boolean): ByteArray {
+        val hash = digest(source)
+        if (if (startup) hash != STARTUP_SHA256 else hash !in fixtureDigests && hash !in controlDigests) {
+            return byteArrayOf(Status.BAD_INPUT.ordinal.toByte())
+        }
+
+        Log.i("DownwindV8", "guarded_library_load_start")
+        try {
+            System.loadLibrary(LIBRARY)
+        } catch (error: UnsatisfiedLinkError) {
+            // This isolated diagnostic uses only the qualified installer-managed APK libraries.
+            Log.e("DownwindV8", "library_load_failed", error)
+            return byteArrayOf(Status.LOAD_ERROR.ordinal.toByte())
+        }
+        Log.i("DownwindV8", "guarded_library_load_done")
+        return nativeEvaluate(source, startup).also { Log.i("DownwindV8", "native_status=${it[0]}") }
+    }
+
+    @JvmStatic private external fun nativeEvaluate(source: ByteArray, startup: Boolean): ByteArray
+}

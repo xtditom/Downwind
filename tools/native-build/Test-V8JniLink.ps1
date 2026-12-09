@@ -1,6 +1,12 @@
+[CmdletBinding(DefaultParameterSetName = 'Link')]
 param(
-    [Parameter(Mandatory)][string]$Candidate,
-    [Parameter(Mandatory)][string]$Ndk
+    [Parameter(Mandatory, ParameterSetName = 'Link')]
+    [Parameter(Mandatory, ParameterSetName = 'Device')][string]$Candidate,
+    [Parameter(Mandatory)][string]$Ndk,
+    [Parameter(Mandatory, ParameterSetName = 'Device')][string]$DeviceSource,
+    [Parameter(Mandatory, ParameterSetName = 'Device')][string]$DeviceJniLibs,
+    [Parameter(Mandatory, ParameterSetName = 'Device')][string]$DeviceAssets,
+    [Parameter(Mandatory, ParameterSetName = 'Device')][string]$DeviceFixtures
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,6 +15,7 @@ $ndkPath = (Resolve-Path -LiteralPath $Ndk).Path
 $manifest = Join-Path $candidatePath 'SHA256SUMS'
 $libnode = Join-Path $candidatePath 'lib/arm64-v8a/libnode.so'
 $include = Join-Path $candidatePath 'include'
+$device = $PSCmdlet.ParameterSetName -eq 'Device'
 $expectedLibrary = '17d62cfd8a1bb16178a63b3a88db161973fe9837d6e251ebefdca1d31d09dad5'
 $expectedManifest = '45d267a942470e5e1eda66571280c045d975a292a8c025b869d56503057ed395'
 if ((Get-FileHash -LiteralPath $manifest).Hash -ne $expectedManifest -or
@@ -18,7 +25,7 @@ if ((Get-FileHash -LiteralPath $manifest).Hash -ne $expectedManifest -or
 }
 $headerCount = 0
 foreach ($entry in Get-Content -LiteralPath $manifest) {
-    if ($entry -cmatch '^([a-f0-9]{64})  \./(include/.+|evidence/config\.gypi|evidence/source\.properties)$') {
+    if ($entry -cmatch '^([a-f0-9]{64})  \./(include/.+|evidence/config\.gypi|evidence/source\.properties|licenses/.+)$') {
         $expected = $Matches[1]
         $name = $Matches[2]
         if ((Get-FileHash -LiteralPath (Join-Path $candidatePath $name)).Hash -ne $expected) {
@@ -48,9 +55,18 @@ $bin = Join-Path $tools 'bin'
 $stubs = Join-Path $tools 'sysroot/usr/lib/aarch64-linux-android/29'
 $target = @('--driver-mode=g++', '--target=aarch64-linux-android29')
 $name = 'libdownwind_v8_link_probe.so'
+$logLibrary = @()
+$allocatorFlags = @()
+if ($device) {
+    $name = 'libdownwind_v8_device_probe.so'
+    $logLibrary = @('-llog')
+    # Use baseline ARM64 instructions for allocator atomics instead of the
+    # outlined compiler-rt helper that brings a weak memfd_create import.
+    $allocatorFlags = @('-mno-outline-atomics')
+}
 $output = Join-Path $scratch $name
 $object = Join-Path $scratch 'v8_jni_link_probe.o'
-$source = Join-Path $PSScriptRoot 'v8_jni_link_probe.cpp'
+$source = if ($device) { $DeviceSource } else { Join-Path $PSScriptRoot 'v8_jni_link_probe.cpp' }
 Invoke-NdkTool clang @('--version') | Set-Content "$scratch/clang-version.txt"
 Invoke-NdkTool clang ($target + @(
     '-std=gnu++20', '-fno-exceptions', '-fno-rtti', '-fno-strict-aliasing', '-DNDEBUG',
@@ -59,20 +75,21 @@ Invoke-NdkTool clang ($target + @(
     '-O2', '-fPIC', '-fvisibility=hidden', '-fvisibility-inlines-hidden',
     '-fstack-protector-strong', '-D_FORTIFY_SOURCE=2', '-Wall', '-Wextra', '-Werror',
     '-isystem', $include, '-c', $source, '-o', $object
-))
+) + $allocatorFlags)
 Invoke-NdkTool clang ($target + @(
     '-nostdlib++', '-shared', '-Wl,-z,defs,--no-allow-shlib-undefined',
     '-Wl,-z,max-page-size=16384,-z,relro,-z,now,-z,noexecstack,--build-id=sha1',
     "-Wl,-soname,$name", $object, $libnode, '-o', $output
-))
+) + $logLibrary)
 
 $elf = @(Invoke-NdkTool llvm-readelf @('-W', '-h', '-l', '-d', '--notes', '--dyn-syms', $output))
 $elf | Set-Content "$scratch/elf.txt"
 $needed = @($elf | ForEach-Object { if ($_ -match '\(NEEDED\).*\[([^]]+)\]') { $Matches[1] } } | Sort-Object)
 $segments = @($elf -match '^\s+LOAD\s')
+$expectedNeeded = if ($device) { 'libc.so|libdl.so|liblog.so|libm.so|libnode.so' } else { 'libc.so|libdl.so|libm.so|libnode.so' }
 if (!($elf -match 'Class:\s+ELF64') -or !($elf -match 'Machine:\s+AArch64') -or
     !($elf -match 'Type:\s+DYN') -or !($elf -match "\(SONAME\).*\[$([regex]::Escape($name))\]") -or
-    (($needed -join '|') -cne 'libc.so|libdl.so|libm.so|libnode.so') -or
+    (($needed -join '|') -cne $expectedNeeded) -or
     !$segments.Count -or !($elf -match '^\s+GNU_STACK.*\sRW\s+0x[a-f0-9]+\s*$') -or
     !($elf -match '^\s+GNU_RELRO\s') -or !($elf -match '\(FLAGS_1\).*\bNOW\b') -or
     ($elf -match '\((?:RPATH|RUNPATH|TEXTREL)\)|\bPIE\b|\bTEXTREL\b|^\s+INTERP\s')) {
@@ -95,7 +112,10 @@ $imports = @($elf | ForEach-Object {
 $exports = @($elf | ForEach-Object {
     if ($_ -match $symbolRow -and $Matches[1] -ne 'UND') { $Matches[2] }
 })
-if (($exports -join '|') -cne 'Java_me_ditom_downwind_probe_V8LinkProbe_nativeCheck') {
+$expectedExport = if ($device) { 'Java_me_ditom_downwind_probe_V8DeviceProbe_nativeEvaluate' } else {
+    'Java_me_ditom_downwind_probe_V8LinkProbe_nativeCheck'
+}
+if (($exports -join '|') -cne $expectedExport) {
     throw 'Bridge JNI export surface differs.'
 }
 $resolved = foreach ($provider in $needed) {
@@ -111,7 +131,9 @@ $resolved = foreach ($provider in $needed) {
     foreach ($import in $imports) { if ($provided.Contains($import)) { "$import $provider" } }
 }
 foreach ($import in $imports) {
-    $expectedProvider = if ($import -cmatch '^_ZNK?2v8') { 'libnode.so' } else { 'libc.so' }
+    $expectedProvider = if ($import -cmatch '^_ZNK?2v8') { 'libnode.so' } elseif ($import.StartsWith('__android_log_')) {
+        'liblog.so'
+    } else { 'libc.so' }
     $providers = @($resolved | Where-Object { $_.StartsWith("$import ", [StringComparison]::Ordinal) })
     if ($providers.Count -ne 1 -or $providers[0] -cne "$import $expectedProvider") {
         throw "Unexpected resolution for $import."
@@ -123,3 +145,27 @@ if (!$imports.Count -or '_ZN2v82V810InitializeEi' -cnotin $imports) {
 $resolved | Sort-Object | Set-Content "$scratch/resolved-imports.txt"
 "Linked and audited $($imports.Count) imports in $output"
 "SHA-256: $((Get-FileHash -LiteralPath $output).Hash.ToLowerInvariant())"
+if ($device) {
+    $arm64 = Join-Path $DeviceJniLibs 'arm64-v8a'
+    $notices = Join-Path $DeviceAssets 'v8-device-licenses'
+    $null = New-Item -ItemType Directory -Path $arm64, $notices -Force
+    Copy-Item -LiteralPath $libnode, $output -Destination $arm64
+    foreach ($entry in Get-Content -LiteralPath $manifest) {
+        if ($entry -cmatch '^[a-f0-9]{64}  \./licenses/([^/]+)$') {
+            Copy-Item -LiteralPath (Join-Path $candidatePath "licenses/$($Matches[1])") -Destination $notices
+        }
+    }
+    $fixtureAssets = Join-Path $DeviceAssets 'v8-device-fixtures'
+    $null = New-Item -ItemType Directory -Path $fixtureAssets -Force
+    $digests = @{
+        'small.js' = 'b0a7d5ddcef4135a1e81bf2b3dd2499a28311b34458a8c2f21c84effcedab6e7'
+        'packed-table.js' = '25eb848b67bfee15ec61de0a764615b7071bcb56e833d9d6cfda663b375058cd'
+        'object-records.js' = '20fe888ab5b092e00596ab3d82fb098ea72d1405860800a0ac65bfc54a19a686'
+        'structured.js' = '1126877694966d3764765f5d09d49d3789b6e3b8eec9c51529e053ac8223b30d'
+    }
+    foreach ($fixture in $digests.Keys) {
+        $file = Join-Path $DeviceFixtures $fixture
+        if ((Get-FileHash -LiteralPath $file).Hash -ine $digests[$fixture]) { throw "Unexpected fixture input: $fixture" }
+        Copy-Item -LiteralPath $file -Destination $fixtureAssets
+    }
+}

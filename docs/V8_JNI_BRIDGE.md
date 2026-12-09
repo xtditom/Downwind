@@ -33,6 +33,8 @@ The default offline debug and debug instrumentation APK tasks succeeded. A force
 
 ## Recommendation and next approval
 
+Phase 1.2E.7 subsequently passed guarded Android startup and stopped at a missed parent deadline during the wall-time control. [Device qualification](V8_DEVICE_QUALIFICATION.md)
+
 Retain the **separate JNI bridge** for a separately approved, debug-only device qualification. The link and static evidence support this narrow interface with one C++ runtime. If device testing shows a startup or allocator mismatch, or if tasks and backing stores outlive their owners, stop and seek approval for a narrow same-DSO C/JNI facade in a future native build.
 
 Approve one debug-only route inside the existing named isolated worker, with the earlier resource profile and its CPU/wall guards, job-scoped pipes, cancellation and Binder death checks. Start with guarded JNI load, verify embedded snapshot/ICU and JIT-less operation, then compare the fixed trusted fixtures, allocator accounting, and orderly destructor and worker cleanup. Measure RSS/PSS, timings, APK and installed size. Verify the absence of Node globals, file/network access and executable code generation under JIT-less. API 29 and actual 16 KB runtime checks remain separate from ELF qualification. Node.js 24.23.0 remains restricted to trusted offline work. Authenticate, build and requalify 24.24.0 or a later applicable security release before untrusted input or distribution. [Proposed fixtures and profile](NODE_ANDROID_QUALIFICATION.md#proposed-offline-v8-milestone)

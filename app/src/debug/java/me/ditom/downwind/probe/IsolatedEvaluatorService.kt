@@ -38,7 +38,10 @@ internal object EvaluatorProtocol {
     const val RUNTIME_VERSION = "0.18.0"
     val fixtureName = Regex("evaluator-[0-9a-f]{32}")
 
-    enum class Mode { NORMAL, INTERRUPT, HARD_CPU, HARD_WALL, DELAY }
+    enum class Mode(val v8: Boolean = false) {
+        NORMAL, INTERRUPT, HARD_CPU, HARD_WALL, DELAY,
+        V8_STARTUP(true), V8_FIXTURE(true), V8_WALL(true), V8_WRONG_REPLY(true), V8_DELAY(true),
+    }
     // Keep the first six values in sync with the JNI result frame.
     enum class Status {
         OK, EVALUATION_ERROR, OUTPUT_LIMIT, INTERRUPTED, NO_OUTPUT, BAD_INPUT, BAD_JSON,
@@ -104,6 +107,7 @@ class IsolatedEvaluatorService : Service() {
             message.what == EvaluatorProtocol.JOB && message.arg2 == EvaluatorProtocol.VERSION &&
             source != null && result != null && length in 1..EvaluatorProtocol.SOURCE_LIMIT &&
             deadline - SystemClock.elapsedRealtime() in 1..8000 && mode != null &&
+            (!mode.v8 || V8DeviceProbe.isPackaged(this)) &&
             (fixture.isEmpty() || EvaluatorProtocol.fixtureName.matches(fixture))
         if (!valid || used) {
             source?.closeQuietly()
@@ -146,7 +150,11 @@ class IsolatedEvaluatorService : Service() {
                     stage("jni_load_done")
                     stage("limits_start")
                     check(armLimits(if (mode == EvaluatorProtocol.Mode.HARD_WALL) 700 else 6500,
-                        if (mode == EvaluatorProtocol.Mode.HARD_CPU) 1 else 3))
+                        when {
+                            mode == EvaluatorProtocol.Mode.HARD_CPU -> 1
+                            mode.v8 -> 5
+                            else -> 3
+                        }))
                     stage("limits_armed")
                     send(reply, EvaluatorProtocol.ARMED, id, Bundle().apply {
                         putInt("pid", Process.myPid())
@@ -177,19 +185,30 @@ class IsolatedEvaluatorService : Service() {
                         return@outputScope
                     }
                     if (mode == EvaluatorProtocol.Mode.HARD_WALL) blockForWallProbe()
-                    if (mode == EvaluatorProtocol.Mode.DELAY) Thread.sleep(600)
+                    if (mode == EvaluatorProtocol.Mode.DELAY || mode == EvaluatorProtocol.Mode.V8_DELAY) Thread.sleep(600)
                     val started = SystemClock.elapsedRealtime()
                     val evalDeadline = if (mode == EvaluatorProtocol.Mode.INTERRUPT) {
                         minOf(deadline, started + 125)
                     } else deadline
                     val sampler = if (bytes.size >= 256 * 1024) startEvaluationSampler() else null
                     val frame = try {
-                        nativeEvaluate(bytes, evalDeadline)
+                        if (mode.v8) V8DeviceProbe.evaluate(bytes, mode != EvaluatorProtocol.Mode.V8_FIXTURE)
+                        else nativeEvaluate(bytes, evalDeadline)
                     } finally {
                         sampler?.interrupt()
                     }
                     elapsed = SystemClock.elapsedRealtime() - started
                     status = EvaluatorProtocol.Status.entries[frame[0].toInt()]
+                    if (status == EvaluatorProtocol.Status.OK && mode == EvaluatorProtocol.Mode.V8_WALL) {
+                        stage("v8_wall_wait")
+                        Thread.sleep(10_000)
+                        error("Independent wall guard failed to stop the V8 worker")
+                    }
+                    if (mode == EvaluatorProtocol.Mode.V8_WRONG_REPLY) {
+                        send(reply, EvaluatorProtocol.RESULT, -id, Bundle().apply {
+                            putInt("status", EvaluatorProtocol.Status.LOAD_ERROR.ordinal)
+                        })
+                    }
                     if (status == EvaluatorProtocol.Status.OK) {
                         size = frame.size - 1
                         val writeAt = SystemClock.elapsedRealtime()

@@ -7,6 +7,12 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val v8DeviceProbe = providers.gradleProperty("downwindV8DeviceProbe").orNull == "true"
+if (v8DeviceProbe) {
+    // Keep AGP's incremental APK writer from retaining experimental ZIP space in the ordinary APK.
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/v8-device"))
+}
+
 android {
     namespace = "me.ditom.downwind"
     compileSdk {
@@ -126,6 +132,49 @@ abstract class PreparePythonProbe @Inject constructor(
     }
 }
 
+abstract class PrepareV8DeviceProbe @Inject constructor(
+    private val execOperations: ExecOperations,
+) : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val candidate: DirectoryProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val ndk: DirectoryProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val driver: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val source: RegularFileProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val fixtures: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val jniLibs: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun prepare() {
+        execOperations.exec {
+            commandLine(
+                "pwsh.exe", "-NoProfile", "-NonInteractive", "-File", driver.get().asFile,
+                "-Candidate", candidate.get().asFile, "-Ndk", ndk.get().asFile,
+                "-DeviceSource", source.get().asFile,
+                "-DeviceJniLibs", jniLibs.get().asFile, "-DeviceAssets", assets.get().asFile,
+                "-DeviceFixtures", fixtures.get().asFile,
+            )
+        }
+    }
+}
+
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
     val allocationDiagnostics = providers.gradleProperty("downwindEvaluatorDiagnostics").map(String::toBoolean)
     val prepareProbe = tasks.register<PreparePythonProbe>("prepareDebugPythonProbe") {
@@ -169,6 +218,21 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
     )
     variant.sources.jniLibs?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::jniLibs)
     variant.sources.assets?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::assets)
+
+    if (v8DeviceProbe) {
+        val prepareV8 = tasks.register<PrepareV8DeviceProbe>("prepareDebugV8DeviceProbe") {
+            candidate.set(rootProject.layout.projectDirectory.dir(".native-work/node-qualification-48282925323/gh"))
+            ndk.set(androidComponents.sdkComponents.sdkDirectory.map { it.dir("ndk/28.2.13676358") })
+            driver.set(rootProject.layout.projectDirectory.file("tools/native-build/Test-V8JniLink.ps1"))
+            source.set(rootProject.layout.projectDirectory.file("tools/native-build/v8_device_probe.cpp"))
+            fixtures.set(rootProject.layout.projectDirectory.dir(".native-work/v8-device-e7/fixtures"))
+            jniLibs.set(layout.buildDirectory.dir("generated/v8DeviceProbe/jniLibs"))
+            assets.set(layout.buildDirectory.dir("generated/v8DeviceProbe/assets"))
+        }
+        variant.packaging.jniLibs.keepDebugSymbols.addAll("**/libnode.so", "**/libdownwind_v8_device_probe.so")
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(prepareV8, PrepareV8DeviceProbe::jniLibs)
+        variant.sources.assets?.addGeneratedSourceDirectory(prepareV8, PrepareV8DeviceProbe::assets)
+    }
 }
 
 dependencies {
