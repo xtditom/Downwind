@@ -1,6 +1,6 @@
 # Isolated evaluator wall-time lifecycle diagnosis
 
-Phase 1.2E.7.1 started from clean `main` and `origin/main` at `cfc256ba7ce8459d280f75d90be88ec5a84a12c6`. All six foreground wall controls passed. The original delay did not recur, so its cause remains unresolved and the lifecycle qualification gate remains open. The larger fixture comparison stayed gated.
+Phase 1.2E.7.1 started from clean `main` and `origin/main` at `cfc256ba7ce8459d280f75d90be88ec5a84a12c6`. All six foreground wall controls passed. The original delay did not recur in that phase and the larger fixture comparison stayed gated. The paired replay below reproduced the delay and identified caller freezing.
 
 ## Original failure and lifecycle review
 
@@ -51,6 +51,76 @@ adb shell am instrument -w -r -e class me.ditom.downwind.EvaluatorWallTimeDevice
 adb shell am instrument -w -r -e class me.ditom.downwind.EvaluatorWallTimeDeviceTest#foregroundTimeoutAndCancellation me.ditom.downwind.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
+## Phase 1.2E.7.2 paired replay
+
+The paired replay started from clean `main` and `origin/main` at `385193f1c556ae980d790acfdd501dbc864be06b`. All trials used the same authorized Infinix, diagnostic APK, native binaries, fixtures, guards and trace hooks. The V8 runs used the original ordered admission, resource, stale response, delay, CPU and recovery controls before entering the wall wait. The QuickJS comparator used its fixed wall fixture and immediate recovery in both conditions. Every trial started from the launcher. The foreground condition then launched the focused test activity, and the instrumentation-only condition kept the app without a resumed, started or paused activity. A temporary USB keep-awake setting held the device awake in both conditions.
+
+The test used app importance and activity state to verify the conditions. The instrumented foreground caller reported importance `100` and window focus. The instrumentation-only caller reported importance `125` with no visible Downwind activity. Both reported an interactive screen and unlocked keyguard. Timing uses the same marker and clock mapping described above. Parent thread, main-looper heartbeat, Binder pool, reply looper and pipe executor markers provide separate observations. A read-only shell sampler collected only the Downwind process's cgroup membership, freezer state and main-thread scheduling counters during the latter part of the replay.
+
+| Engine | Caller | Deadline met | Guard armed to system death | System death to Binder entry | Return relative to job deadline |
+| --- | --- | ---: | ---: | ---: | ---: |
+| V8 | Focused foreground | 3/3 | 6,542–6,547 ms | −2 to 0 ms | 357–376 ms early |
+| V8 | Instrumentation only | 0/3 | 6,534–6,548 ms | 20,011–20,015 ms | 19,614–19,626 ms late |
+| QuickJS-NG | Focused foreground | 3/3 | 6,514–6,544 ms | −1 to 0 ms | 369–388 ms early |
+| QuickJS-NG | Instrumentation only | 0/3 | 6,514–6,541 ms | 20,008–20,015 ms | 19,584–19,594 ms late |
+
+All twelve controls completed. Every focused run returned `WORKER_DIED`. Every instrumentation-only run returned `TIMEOUT`. Every worker died before the caller unbound. Both runtimes confirmed death, closed both pipes and returned `42` in a fresh worker after every attempt. A competing admission during retirement was rejected as `BUSY`. The guard remained effective when the parent could not observe its deadline on time.
+
+### Event timeline
+
+All offsets are milliseconds from the wall job's creation. The starting elapsed timestamp is included for each attempt. Bind marks service connection. Binder marks callback entry and completion.
+
+| Trial | Engine and caller | Start elapsed | Bind | Admitted | Armed | Fixture done | System death | Binder entry / exit |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 01 | V8 instrumentation | 493261386 | 301 | 320 | 329 | 398 | 6865 | 26876 / 26876 |
+| 02 | V8 foreground | 493302491 | 307 | 326 | 333 | 401 | 6879 | 6879 / 6879 |
+| 03 | QuickJS foreground | 493312507 | 381 | 396 | 402 | 429 | 6946 | 6945 / 6945 |
+| 04 | QuickJS instrumentation | 493322050 | 285 | 295 | 302 | 320 | 6843 | 26851 / 26851 |
+| 05 | V8 foreground | 493362710 | 312 | 331 | 340 | 410 | 6887 | 6885 / 6886 |
+| 06 | V8 instrumentation | 493383025 | 291 | 310 | 319 | 389 | 6853 | 26865 / 26865 |
+| 07 | QuickJS instrumentation | 493411955 | 283 | 292 | 300 | 318 | 6826 | 26839 / 26839 |
+| 08 | QuickJS foreground | 493441372 | 399 | 422 | 431 | 453 | 6945 | 6945 / 6945 |
+| 09 | V8 instrumentation | 493461407 | 311 | 330 | 338 | 408 | 6886 | 26901 / 26901 |
+| 10 | V8 foreground | 493501761 | 282 | 301 | 309 | 378 | 6851 | 6851 / 6851 |
+| 11 | QuickJS foreground | 493511608 | 391 | 406 | 413 | 429 | 6950 | 6949 / 6949 |
+| 12 | QuickJS instrumentation | 493521532 | 307 | 323 | 329 | 345 | 6843 | 26858 / 26858 |
+
+| Trial | Job deadline | Parent decision | Source writer closed | Result reader closed | Death confirmed | Cleanup complete | Returned |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 01 | 7301 | 26876 | 303 | 26876 | 26881 | 26897 | 26916 |
+| 02 | 7308 | 6900 | 308 | 6879 | 6905 | 6928 | 6951 |
+| 03 | 7382 | 6948 | 384 | 6944 | 6958 | 6977 | 7013 |
+| 04 | 7286 | 26852 | 289 | 26851 | 26855 | 26863 | 26876 |
+| 05 | 7312 | 6886 | 313 | 6885 | 6897 | 6914 | 6941 |
+| 06 | 7291 | 26865 | 292 | 26865 | 26871 | 26884 | 26905 |
+| 07 | 7283 | 26840 | 286 | 26839 | 26845 | 26857 | 26877 |
+| 08 | 7400 | 6950 | 403 | 6944 | 6959 | 6977 | 7012 |
+| 09 | 7312 | 26902 | 313 | 26901 | 26907 | 26922 | 26938 |
+| 10 | 7282 | 6860 | 284 | 6850 | 6863 | 6884 | 6906 |
+| 11 | 7392 | 6973 | 394 | 6950 | 6977 | 6987 | 7005 |
+| 12 | 7308 | 26858 | 312 | 26857 | 26862 | 26871 | 26892 |
+
+### Cause and scope
+
+**The device froze the instrumentation-only caller.** In four sampled deadline misses, the caller moved into `/frozen` on the kernel's legacy freezer hierarchy. `/dev/freezer/frozen/freezer.state` read `FROZEN` and main-thread scheduler counters stopped advancing across sustained samples. In trial 07, the sampler read `FROZEN` from epoch `1796828334.854` through `1796828356.094`. Binder entry, pipe EOF handling and the main heartbeat resumed together. The separate v2 per-process freezer reported `0`, and ActivityManager reported `isFrozen=false` in a contemporaneous sample. The mechanism is confirmed at the legacy freezer layer. Which device component moved the process and why it resumed at that interval remain unverified. [Linux cgroup-v1 freezer](https://docs.kernel.org/admin-guide/cgroup-v1/freezer-subsystem.html)
+
+In all six instrumentation-only wall runs, the main-looper gap was 22.385–22.858 s. The stalled timed poll resumed as Binder death and pipe EOF became observable. Elapsed time and uptime remained within 1 ms of their prior offset, which rules out device suspend during the observed gaps. The parent decided `TIMEOUT` when it resumed, and synchronous retirement then completed in 11–21 ms. The four freezer samples directly explain the parent-side part of the reproduced failure. The matching timeline in the earlier E.7 run is consistent with this mechanism, although that run has no kernel state sample. All focused runs had a maximum 504 ms heartbeat interval and finished with ample time for confirmed retirement.
+
+No runtime correction was justified. A frozen caller cannot observe its deadline until it is scheduled again. The existing checks discarded output on expiry and preserved exclusive admission until retirement was confirmed. Changes in this phase are limited to the [paired instrumentation entry point](../app/src/androidTest/java/me/ditom/downwind/EvaluatorWallTimeDeviceTest.kt), reuse of the [original V8 control sequence](../app/src/androidTest/java/me/ditom/downwind/V8DeviceQualificationTest.kt) and documentation.
+
+### Regression and restoration
+
+Offline Gradle built the opt-in debug app, instrumentation APK and ordinary debug APK. All eight JVM tests passed. The final argument-gated instrumentation code compiled after the paired run. The ordinary debug APK measured 58,845,049 B, with 19 native entries and no experimental V8 libraries or fixture assets. The measured diagnostic APK was 99,589,297 B with 21 native entries. Its QuickJS and V8 libraries and fixture inputs matched the previous diagnostic APK. Both APKs passed static 16 KB ZIP alignment.
+
+ADB restored the exact ordinary app and instrumentation APKs and confirmed both SHA-256 digests. The prior USB keep-awake setting was restored to `0`. All 11 offline Android regressions passed on the restored APK. Private app data measured 73,262 KiB before and after, and both existing Downwind exports retained their SHA-256 digests. Live metadata approval remained false. No API 29 or actual 16 KB runtime coverage was added.
+
+The instrumentation selector takes `-e engine v8` or `-e engine quickjs` and `-e caller instrumentation` or `-e caller foreground`. Each invocation runs one wall control in the chosen condition.
+
+```powershell
+./gradlew.bat --no-daemon --offline -PdownwindV8DeviceProbe=true :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest
+adb shell am instrument -w -r -e engine v8 -e caller instrumentation -e class me.ditom.downwind.EvaluatorWallTimeDeviceTest#pairedReplay me.ditom.downwind.test/androidx.test.runner.AndroidJUnitRunner
+```
+
 ## Next approval gate
 
-Approve one paired replay with the same trace hooks and the original E.7 control order. Compare the original instrumentation-only caller with the focused foreground caller on the same device and capture scheduling and death delivery in both. Use demonstrated evidence to choose a correction, or explicitly narrow future qualification to the verified conditions. Keep larger comparisons gated until the owner reviews that result. Node 24.23.0 remains for trusted offline fixtures only. Authenticate, rebuild and requalify the applicable Node security release before untrusted execution or distribution.
+Approve the fixed trusted QuickJS–V8 fixture comparison with the Infinix awake and the calling activity visibly focused. Stop the comparison on loss of focus, a missed deadline, or unconfirmed retirement. Retain background, interrupted and intermittently delayed operation as separate unresolved lifecycle requirements. The paired evidence supports proceeding within the tested foreground conditions. Node 24.23.0 remains restricted to trusted offline fixtures. Authenticate, rebuild and requalify the applicable Node security release before untrusted execution or public distribution.

@@ -13,6 +13,8 @@ import android.view.WindowManager
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import me.ditom.downwind.probe.EvaluatorProtocol
 import me.ditom.downwind.probe.EvaluatorProtocol.Mode
 import me.ditom.downwind.probe.EvaluatorProtocol.Status
@@ -46,20 +48,80 @@ class EvaluatorWallTimeDeviceTest {
             scenario.onActivity { it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
             instrumentation.waitForIdleSync()
             foreground(scenario)
-            val handler = Handler(Looper.getMainLooper())
-            val tick = object : Runnable {
-                override fun run() {
-                    mark("main_heartbeat")
-                    handler.postDelayed(this, 500)
-                }
-            }
-            handler.post(tick)
-            try {
-                block(scenario)
-            } finally {
-                instrumentation.runOnMainSync { handler.removeCallbacks(tick) }
+            withHeartbeat { block(scenario) }
+        }
+    }
+
+    private fun withHeartbeat(block: () -> Unit) {
+        val handler = Handler(Looper.getMainLooper())
+        val tick = object : Runnable {
+            override fun run() {
+                mark("main_heartbeat")
+                handler.postDelayed(this, 500)
             }
         }
+        handler.post(tick)
+        try {
+            block()
+        } finally {
+            instrumentation.runOnMainSync { handler.removeCallbacks(tick) }
+        }
+    }
+
+    private fun instrumentationOnly() = instrumentation.runOnMainSync {
+        val screen = context.getSystemService(PowerManager::class.java).isInteractive
+        val locked = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        val resumed = monitor.getActivitiesInStage(Stage.RESUMED).size
+        val started = monitor.getActivitiesInStage(Stage.STARTED).size
+        val paused = monitor.getActivitiesInStage(Stage.PAUSED).size
+        val process = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
+        mark("instrumentation_only screen=$screen locked=$locked resumed=$resumed started=$started paused=$paused importance=${process.importance}")
+        check(screen && !locked && resumed == 0 && started == 0 && paused == 0)
+    }
+
+    @Test
+    fun pairedReplay() {
+        assumeTrue("Requires the opt-in debug V8 APK", V8DeviceProbe.isPackaged(context))
+        val args = InstrumentationRegistry.getArguments()
+        val engine = args.getString("engine")
+        val caller = args.getString("caller")
+        assumeTrue("Select engine and caller for the paired replay", engine != null && caller != null)
+        check(engine == "v8" || engine == "quickjs")
+        check(caller == "foreground" || caller == "instrumentation")
+
+        fun replay(checkCaller: () -> Unit) {
+            checkCaller()
+            mark("paired_start engine=$engine caller=$caller")
+            lateinit var evaluator: IsolatedEvaluator
+            evaluator = IsolatedEvaluator(context, traceLifecycle = true) { message ->
+                markTrace(message)
+                if (message.contains(" retire_start ")) {
+                    val overlap = evaluator.evaluate(qjs)
+                    mark("retirement_overlap status=${overlap.status}")
+                    check(overlap.status == Status.BUSY)
+                }
+            }
+            evaluator.use {
+                val (wall, recovery) = if (engine == "v8") {
+                    V8DeviceQualificationTest().runGuardedControls(it, recordWallTimeout = true)
+                } else {
+                    val wall = it.evaluate(qjs, mode = Mode.QUICKJS_WALL,
+                        operationDeadline = SystemClock.elapsedRealtime() + 30_000)
+                    check(wall.status == Status.WORKER_DIED || wall.status == Status.TIMEOUT)
+                    wall to it.evaluate(qjs, operationDeadline = SystemClock.elapsedRealtime() + 30_000)
+                }
+                mark("paired_result engine=$engine caller=$caller status=${wall.status} beforeUnbind=${wall.diedBeforeUnbind} " +
+                    "recovery=${recovery.status} freshPid=${wall.workerPid != recovery.workerPid}")
+                check(wall.workerPid > 0 && wall.bytes.isEmpty())
+                check(recovery.workerPid > 0 && recovery.workerPid != wall.workerPid)
+                check(recovery.status == Status.OK && recovery.bytes.decodeToString() == "{\"answer\":42}")
+            }
+            checkCaller()
+        }
+
+        if (caller == "foreground") inForeground { scenario -> replay { foreground(scenario) } }
+        else withHeartbeat { replay(::instrumentationOnly) }
     }
 
     @Test

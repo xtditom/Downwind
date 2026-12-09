@@ -55,6 +55,13 @@ class V8DeviceQualificationTest {
 
     @Test
     fun guardedControls() = withEvaluator { evaluator ->
+        runGuardedControls(evaluator)
+    }
+
+    internal fun runGuardedControls(
+        evaluator: IsolatedEvaluator,
+        recordWallTimeout: Boolean = false,
+    ): Pair<IsolatedEvaluator.Outcome, IsolatedEvaluator.Outcome> {
         val pids = mutableSetOf<Int>()
         val deadline = SystemClock.elapsedRealtime() + 30_000
         fun run(source: String, status: Status, mode: Mode = Mode.V8_FIXTURE): IsolatedEvaluator.Outcome {
@@ -89,8 +96,19 @@ class V8DeviceQualificationTest {
 
         check(run(V8DeviceProbe.CPU, Status.WORKER_DIED).diedBeforeUnbind)
         run(V8DeviceProbe.STARTUP_SOURCE, Status.OK, Mode.V8_STARTUP)
-        check(run(V8DeviceProbe.STARTUP_SOURCE, Status.WORKER_DIED, Mode.V8_WALL).diedBeforeUnbind)
-        run(V8DeviceProbe.STARTUP_SOURCE, Status.OK, Mode.V8_STARTUP)
+        val wall = evaluator.evaluate(startup, mode = Mode.V8_WALL, operationDeadline = deadline)
+        check(wall.workerPid > 0 && pids.add(wall.workerPid))
+        if (!recordWallTimeout || wall.status != Status.TIMEOUT) {
+            check(expect(wall, Status.WORKER_DIED).diedBeforeUnbind)
+        }
+        val recovery = if (wall.status == Status.TIMEOUT) {
+            // The original sequence shares its budget. Measure recovery separately after an expired replay.
+            expect(evaluator.evaluate(startup, mode = Mode.V8_STARTUP,
+                operationDeadline = SystemClock.elapsedRealtime() + 30_000), Status.OK)
+        } else {
+            run(V8DeviceProbe.STARTUP_SOURCE, Status.OK, Mode.V8_STARTUP)
+        }
+        return wall to recovery
     }
 
     @Test
