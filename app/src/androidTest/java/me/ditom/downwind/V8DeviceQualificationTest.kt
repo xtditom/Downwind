@@ -1,10 +1,23 @@
 package me.ditom.downwind
 
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.CancellationSignal
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import android.view.ViewTreeObserver
+import android.view.WindowManager
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 import me.ditom.downwind.probe.EvaluatorProtocol.Mode
 import me.ditom.downwind.probe.EvaluatorProtocol.Status
@@ -112,31 +125,95 @@ class V8DeviceQualificationTest {
     }
 
     @Test
-    fun compareTrustedFixtures() = withEvaluator { evaluator ->
+    fun compareTrustedFixtures() {
+        requireOptIn()
+        val cancellation = CancellationSignal()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val lifecycle = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE) cancellation.cancel()
+            }
+            val focus = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+                if (!focused) cancellation.cancel()
+            }
+            val screen = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) = cancellation.cancel()
+            }
+            scenario.onActivity { it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                activity.lifecycle.addObserver(lifecycle)
+                activity.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener(focus)
+            }
+            ContextCompat.registerReceiver(context, screen, IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_NOT_EXPORTED)
+            cancellation.setOnCancelListener { Log.w("DownwindCompare", "Foreground lost") }
+            fun checkForeground() {
+                check(!cancellation.isCanceled) { "Foreground lost during the comparison" }
+                check(scenario.state == Lifecycle.State.RESUMED) { "Comparison activity paused" }
+                scenario.onActivity { activity ->
+                    val awake = activity.getSystemService(PowerManager::class.java).isInteractive
+                    val locked = activity.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+                    val focused = activity.hasWindowFocus()
+                    Log.i("DownwindCompare", "foreground awake=$awake locked=$locked focused=$focused")
+                    check(awake && !locked && focused) { "Comparison requires an awake, focused caller" }
+                }
+                check(!cancellation.isCanceled) { "Foreground lost during the comparison" }
+            }
+            try {
+                compareInForeground(cancellation, ::checkForeground)
+            } finally {
+                context.unregisterReceiver(screen)
+                scenario.onActivity { activity ->
+                    activity.window.decorView.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
+                    activity.lifecycle.removeObserver(lifecycle)
+                }
+            }
+        }
+    }
+
+    private fun compareInForeground(cancellation: CancellationSignal, checkForeground: () -> Unit) {
         val fixtures = mapOf("small" to "fixture-xyz", "packed-table" to "119-clip-xyz",
             "object-records" to "g17-17-xyz", "structured" to "")
         val pids = mutableSetOf<Int>()
-        for ((name, nAnswer) in fixtures) {
-            val source = context.assets.open("v8-device-fixtures/$name.js").use { it.readBytes() }
-            repeat(3) { iteration ->
-                val modes = if (iteration % 2 == 0) listOf(Mode.NORMAL, Mode.V8_FIXTURE)
-                    else listOf(Mode.V8_FIXTURE, Mode.NORMAL)
-                val results = modes.map { mode ->
-                    Log.i("DownwindV8", "compare fixture=$name sample=${iteration + 1} mode=$mode")
-                    val output = expect(evaluator.evaluate(source, mode = mode,
-                        operationDeadline = SystemClock.elapsedRealtime() + 30_000), Status.OK)
-                    check(output.workerPid > 0 && pids.add(output.workerPid))
-                    output.bytes
-                }
-                check(results[0].contentEquals(results[1])) { "$name result bytes differed" }
-                val json = JSONObject(results[0].decodeToString(throwOnInvalidSequence = true))
-                if (name == "structured") {
-                    check(json.length() == 1 && json.getInt("answer") == 225791)
-                } else {
-                    val responses = json.getJSONArray("responses")
-                    check(json.getString("type") == "result" && responses.length() == 2)
-                    check(responses.getJSONObject(0).getJSONObject("data").getString("xyz") == nAnswer)
-                    check(responses.getJSONObject(1).getJSONObject("data").getString("abcd") == "dcba")
+        var deadline = 0L
+        IsolatedEvaluator(context, traceLifecycle = true) { message ->
+            if (message.contains(" job_deadline deadline=")) {
+                deadline = message.substringAfter(" job_deadline deadline=").substringBefore(' ').toLong()
+            }
+            Log.i("DownwindCompare", message)
+        }.use { evaluator ->
+            for ((name, nAnswer) in fixtures) {
+                val source = context.assets.open("v8-device-fixtures/$name.js").use { it.readBytes() }
+                var firstResult: ByteArray? = null
+                repeat(3) { iteration ->
+                    val modes = if (iteration % 2 == 0) listOf(Mode.NORMAL, Mode.V8_FIXTURE)
+                        else listOf(Mode.V8_FIXTURE, Mode.NORMAL)
+                    for (mode in modes) {
+                        checkForeground()
+                        deadline = 0
+                        Log.i("DownwindCompare", "compare fixture=$name sample=${iteration + 1} mode=$mode")
+                        val output = evaluator.evaluate(source, mode = mode, cancellation = cancellation,
+                            operationDeadline = SystemClock.elapsedRealtime() + 30_000)
+                        val returned = SystemClock.elapsedRealtime()
+                        checkForeground()
+                        expect(output, Status.OK)
+                        check(returned < deadline) { "$name $mode retired after the job deadline" }
+                        check(output.workerPid > 0 && pids.add(output.workerPid) && !output.diedBeforeUnbind)
+                        if (firstResult == null) firstResult = output.bytes
+                        check(output.bytes.contentEquals(firstResult)) { "$name result bytes differed" }
+                        val json = JSONObject(output.bytes.decodeToString(throwOnInvalidSequence = true))
+                        if (name == "structured") {
+                            check(json.length() == 1 && json.getInt("answer") == 225791)
+                        } else {
+                            val responses = json.getJSONArray("responses")
+                            check(json.getString("type") == "result" && responses.length() == 2)
+                            check(responses.getJSONObject(0).getJSONObject("data").getString("xyz") == nAnswer)
+                            check(responses.getJSONObject(1).getJSONObject("data").getString("abcd") == "dcba")
+                        }
+                        val digest = MessageDigest.getInstance("SHA-256").digest(output.bytes).toHexString()
+                        Log.i("DownwindCompare", "verified fixture=$name mode=$mode sha256=$digest " +
+                            "deadlineMarginMs=${deadline - returned}")
+                    }
                 }
             }
         }

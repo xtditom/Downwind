@@ -24,9 +24,9 @@ The Infinix X6837 ran Android 13 / API 33, `arm64-v8a`, with 4,096-byte pages. `
 
 The final successful startup measured 40 ms from native initialization to fixture execution, 59 ms for the full native and loader stage and 468 ms end to end. Evaluation CPU and wall samples for the trivial expression both rounded to 0 ms. Worker PSS was 31,772 KiB when armed and 63,546 KiB before reply, with a 148,572 KiB process RSS high-water mark. PSS values are samples. They and RSS include the Android worker. They describe a single startup sample and do not establish performance variability or a runtime advantage.
 
-### Fixture comparison status
+### Phase 1.2E.7 fixture preparation
 
-The fixture generator reused the approved synthetic small, packed-table and object-record sources with the verified pinned EJS package and compact result assembly. It omitted the prior nondeterministic timestamp envelope so exact result bytes can be compared. It also reproduced the existing size-matched structured control. The opt-in APK contains all four digest-pinned inputs. The comparison requires three alternating runs per engine per fixture, exact matching result bytes and known answers. No comparison runs were completed because the lifecycle gate failed. QuickJS and V8 timing, memory and result parity for these workloads remain unmeasured in this phase. [Fixture preparation](../tools/diagnostics/prepare_v8_fixtures.py) · [Earlier QuickJS evidence](YOUTUBE_COMPATIBILITY_REASSESSMENT.md)
+The fixture generator reused the approved synthetic small, packed-table and object-record sources with the verified pinned EJS package and compact result assembly. It omitted the prior nondeterministic timestamp envelope so exact result bytes can be compared. It also reproduced the existing size-matched structured control. The opt-in APK contains all four digest-pinned inputs. Phase 1.2E.7 stopped at the wall-time gate. Phase 1.2E.8 measured the four fixtures after the [paired lifecycle replay](V8_WALL_TIME_DIAGNOSTIC.md#phase-12e72-paired-replay). [Fixture preparation](../tools/diagnostics/prepare_v8_fixtures.py) · [Earlier QuickJS evidence](YOUTUBE_COMPATIBILITY_REASSESSMENT.md)
 
 ## Packaging, regressions and restoration
 
@@ -52,6 +52,50 @@ adb shell am instrument -w -r -e class me.ditom.downwind.V8DeviceQualificationTe
 adb shell am instrument -w -r -e class me.ditom.downwind.V8DeviceQualificationTest#guardedControls me.ditom.downwind.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-## Next approval gate
+## Phase 1.2E.8 trusted offline comparison
 
-Retain the separate JNI bridge for offline work. Phase 1.2E.7.2 passed all six focused foreground wall controls and reproduced the delayed response in all six instrumentation-only controls on the Infinix. The device's legacy freezer suspended the caller while the independent worker guard still fired. All twelve workers retired and fresh-worker recovery succeeded. Request approval for the fixed trusted fixture comparison with the caller visibly focused and the screen awake. Background, interrupted and intermittently delayed lifecycle behavior remain unqualified. Node 24.23.0 remains limited to trusted offline fixtures. Authenticate, build and re-audit 24.24.0 or a later applicable security release before untrusted player execution or distribution. The mandatory alpha, optional beta and qualified stable gates remain in effect. [Paired lifecycle diagnosis](V8_WALL_TIME_DIAGNOSTIC.md#phase-12e72-paired-replay)
+Starting from clean `main` at `2620717`, all 24 runs passed on the Infinix X6837, Android 13 / API 33, `arm64-v8a`, with 4,096-byte pages. Available memory before the run was 3,604,624 KiB. The app reused the exact Phase 1.2E.7.2 ARM64 debug diagnostic APK with SHA-256 `7d131a177981d686aed058ef11e32f88813abb91d654337ba92dafde3a41b8bc`. The verified QuickJS-NG 0.18.0 evaluator (`ba8db47`), Node 24.23.0 / V8 13.6.233.17 bridge and four fixture assets stayed in that APK. The V8 DSO and bridge hashes, fixture hashes and static 16 KB ZIP alignment were rechecked. Offline Gradle built only the updated instrumentation APK and JVM tests with both native preparation tasks excluded.
+
+Each fixture used three paired runs with alternating engine order and one new isolated worker per run. The test held the screen awake, required an unlocked and focused `MainActivity` before and after every job, and latched cancellation on window focus loss, activity pause or screen-off. All 48 foreground checks passed. Both engines shared the existing transport and validation, 6.5-second worker wall guard, 7-second parent job deadline, 512 KiB stack, 8 MiB source and 256 KiB result caps. Existing engine-specific CPU and heap limits remained in force. QuickJS-NG used 3 CPU seconds and a 64 MiB heap. V8 used 5 CPU seconds, an observed 88 MiB managed-heap limit and an 8 MiB external backing-store limit.
+
+All six results per fixture matched byte for byte and passed the known-answer check. The EJS fixtures returned `dcba` and the fixture-specific `xyz` answer. The structured control returned `225791`.
+
+| Fixed fixture | Source B | Result B | Result SHA-256 |
+| --- | ---: | ---: | --- |
+| Small | 159,452 | 119 | `b456b423dc6f9b3ca64c67ec6ed3ffd5d3829ba7e26da22039b0f8dc3d1570b3` |
+| Packed table | 1,180,581 | 120 | `01cc918eaa61755e8267dcbb9eb83c31b78666bfc670cc809f9a35210d4a97eb` |
+| Object records | 595,704 | 118 | `74239813208b61135281e392fb4020792af2e79cd8bfacc0bc8bf3fc24e0a322` |
+| Structured control | 2,866,721 | 17 | `23b4f1c29549bd70ffa6be776a343e3160b887ae6388dfc06c619d228d4c302d` |
+
+Each cell below gives minimum / median / maximum for three runs. Evaluation time is the wall time around the worker's runtime call, including the V8 loader, initialization and native disposal. End-to-end time runs from the parent's job start through its return after retirement. PSS was sampled when armed and before the reply. The table gives the reply sample. Armed PSS ranged from 31,079 to 31,850 KiB across both engines. RSS is the process high-water mark. Both memory measures include the Android worker and its mappings.
+
+| Fixture | Runtime | Evaluation ms | End-to-end ms | Worker reply PSS KiB | Worker peak RSS KiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Small | QuickJS-NG | 33 / 33 / 98 | 439 / 449 / 753 | 34,858 / 34,904 / 34,956 | 119,412 / 120,424 / 120,612 |
+| Small | V8 | 93 / 95 / 96 | 477 / 509 / 546 | 66,653 / 66,673 / 66,781 | 153,400 / 154,760 / 155,128 |
+| Packed table | QuickJS-NG | 628 / 643 / 650 | 1,058 / 1,070 / 1,079 | 51,229 / 51,254 / 51,293 | 137,784 / 137,812 / 137,828 |
+| Packed table | V8 | 456 / 460 / 486 | 929 / 930 / 932 | 70,043 / 70,107 / 70,210 | 170,032 / 170,160 / 170,232 |
+| Object records | QuickJS-NG | 1,124 / 1,130 / 1,138 | 1,519 / 1,553 / 1,580 | 64,548 / 64,563 / 64,672 | 150,960 / 151,128 / 151,244 |
+| Object records | V8 | 660 / 690 / 708 | 1,112 / 1,141 / 1,159 | 78,126 / 78,162 / 78,194 | 195,176 / 195,324 / 195,420 |
+| Structured control | QuickJS-NG | 294 / 299 / 307 | 750 / 770 / 772 | 68,059 / 69,757 / 69,854 | 156,792 / 158,660 / 158,824 |
+| Structured control | V8 | 629 / 640 / 655 | 1,111 / 1,118 / 1,134 | 97,911 / 98,043 / 98,171 | 204,352 / 204,364 / 204,580 |
+
+All 24 calls returned with 5,721–6,848 ms remaining before the parent job deadline. Each worker closed its pipes, the parent confirmed Binder death and both local pipe closures after unbinding, and ActivityManager recorded all 24 distinct worker exits. Binder death followed unbinding by 33–70 ms. No evaluator worker remained after restoration. V8 reported zero machine-code generation events and balanced its external allocations in all 12 runs.
+
+### Restoration and regressions
+
+The opt-in ARM64 debug APK measured 99,589,297 B and 220,223 KiB for the readable installed package directory. The ordinary ARM64 debug APK measured 58,845,348 B and 78,123 KiB. Private app data measured 73,262 KiB before, during and after the comparison. The directory measurements use ADB `du -sk` and cover the entries readable to the shell. Both original APK hashes matched after restoration. USB keep-awake returned to `0`, and the two existing exports retained their digests. No release APK was built or installed for this phase.
+
+Eight offline JVM tests and 11 Android regressions on the restored APK passed. AndroidJUnitRunner displayed `OK (14 tests)` including three assumption skips for the opt-in external HTTPS transfer and two demos that retain exports. Terminal test statuses confirmed eleven passes and no failures. The fixture comparison made no external media requests. Local filtered evidence is under `.native-work/v8-compare-e8/`.
+
+```powershell
+./gradlew.bat --no-daemon --offline -PdownwindV8DeviceProbe=true :app:assembleDebugAndroidTest :app:testDebugUnitTest -x :app:prepareDebugV8DeviceProbe -x :app:prepareDebugPythonProbe
+# Install the verified opt-in app APK and the rebuilt test APK. Keep the device awake and unlocked.
+adb shell am instrument -w -r -e class me.ditom.downwind.V8DeviceQualificationTest#compareTrustedFixtures me.ditom.downwind.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+## Runtime recommendation and next approval gate
+
+Keep QuickJS-NG in the ordinary APK and retain V8 as an offline candidate. V8 improved median end-to-end time for the packed-table and object-records fixtures by 140 and 412 ms. QuickJS-NG finished the small and structured fixtures 60 and 348 ms sooner at the median. QuickJS-NG used less worker PSS and peak RSS on all four fixtures. The opt-in package added 40,743,949 B to the debug APK and 142,100 KiB to the readable installed directory. The synthetic corpus, three samples per engine and single device establish foreground correctness and turnover for these cases. Live player compatibility, managed heap pressure, background and interrupted lifecycle, API 29 and 16 KB runtime behavior remain unqualified. The earlier live QuickJS-NG resource failure remains open.
+
+The next owner decision is whether to authenticate, build and re-audit Node 24.24.0 or a later applicable security release for further offline qualification. Node 24.23.0 remains restricted to trusted offline fixtures. Untrusted player execution, live YouTube, production integration and distribution require separate approval. The mandatory alpha, optional beta and qualified stable gates remain in effect. [Node security checkpoint](NODE_ANDROID_QUALIFICATION.md) · [Paired lifecycle diagnosis](V8_WALL_TIME_DIAGNOSTIC.md#phase-12e72-paired-replay)
