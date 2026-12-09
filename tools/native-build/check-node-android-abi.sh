@@ -40,7 +40,7 @@ cut -f2 "$evidence/import-bindings.txt" | sort -u > "$evidence/imports.txt"
     }' | sort -u > "$evidence/api29-exports.txt"
 comm -23 "$evidence/imports.txt" "$evidence/api29-exports.txt" > "$evidence/missing-imports.txt"
 
-# Exact, unversioned optional references reviewed for Node 24.23.0 / NDK r28c.
+# Exact, unversioned optional references reviewed for Node 24.23.0 and 24.24.0 / NDK r28c.
 # Zstd trace hooks are weak and null-checked; the V8 TLS initializer is
 # optional for zero-initialized TLS; compiler-rt tests memfd_create's address.
 # Re-review on pin changes. Never exempt a strong or unknown missing import.

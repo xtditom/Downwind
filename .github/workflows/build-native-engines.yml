@@ -203,13 +203,13 @@ jobs:
         shell: bash
         run: timeout --kill-after=30s 290m bash tools/native-build/build-node-android.sh "$RUNNER_TEMP/downwind-node-android"
 
-      - name: Upload qualified build outputs
+      - name: Upload audited Node candidate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: node-android-arm64-api29-offline-candidate
+          name: node-android-24.24.0-arm64-api29-offline-candidate
           path: |
-            ${{ runner.temp }}/downwind-node-android/artifacts/node-android-arm64-api29.tar.gz
-            ${{ runner.temp }}/downwind-node-android/artifacts/node-android-arm64-api29.tar.gz.sha256
+            ${{ runner.temp }}/downwind-node-android/artifacts/node-android-24.24.0-arm64-api29.tar.gz
+            ${{ runner.temp }}/downwind-node-android/artifacts/node-android-24.24.0-arm64-api29.tar.gz.sha256
           if-no-files-found: error
           retention-days: 3
           compression-level: 0

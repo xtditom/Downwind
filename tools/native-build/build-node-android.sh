@@ -11,7 +11,7 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 repo_dir=$(cd -- "$script_dir/../.." && pwd -P)
 # shellcheck source=tools/native-build/node-android-pins.sh
 source "$script_dir/node-android-pins.sh"
-work_root=${1:-"$repo_dir/.native-work/node-android"}
+work_root=${1:-"$repo_dir/.native-work/node-android-$node_version"}
 for tool in awk bash comm curl df find git gpg gzip make python3.12 realpath sha1sum sha256sum sort stat tar tee unzip xargs xz; do
     command -v "$tool" >/dev/null || die "Required host tool missing: $tool"
 done
@@ -42,6 +42,7 @@ fetch() {
 }
 
 source_name="node-v$node_version.tar.xz"
+archive_name="node-android-$node_version-arm64-api$android_api.tar.gz"
 release_url="https://nodejs.org/dist/v$node_version"
 key_url="https://raw.githubusercontent.com/nodejs/release-keys/$node_keys_revision/keys/$node_signer.asc"
 ndk_url="https://dl.google.com/android/repository/$ndk_archive"
@@ -184,6 +185,7 @@ cp -- "$run/SHASUMS256.txt.asc" "$run/signer.asc" "$ndk/source.properties" "$evi
 cp -- "$script_dir"/node-android-{compat.patch,downwind.patch,pins.sh} "$evidence/"
 cp -- "$script_dir"/{build-node-android.sh,check-node-android-abi.sh,test-node-android-abi.sh,check-elf.sh} "$evidence/"
 cp -- "$node_src/LICENSE" "$stage/licenses/Node-LICENSE"
+cp -- "$node_src/deps/nbytes/LICENSE" "$stage/licenses/nbytes-LICENSE"
 cp -- "$ndk/sources/android/cpufeatures/NOTICE" "$stage/licenses/NDK-cpufeatures-NOTICE"
 cp -- "$ndk/NOTICE" "$ndk/NOTICE.toolchain" "$stage/licenses/"
 cp -- "$script_dir/node-android-NOTICE.txt" "$stage/licenses/"
@@ -214,8 +216,7 @@ stat -c 'Stripped libnode.so: %s bytes' "$native/libnode.so" | tee "$evidence/si
     mv -- "$run/SHA256SUMS" SHA256SUMS
     sha256sum --check --strict SHA256SUMS
     tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - . |
-        gzip -n > "$run/node-android-arm64-api29.tar.gz"
+        gzip -n > "$run/$archive_name"
 )
-archive="$work_root/artifacts/node-android-arm64-api29.tar.gz"
-mv -- "$run/node-android-arm64-api29.tar.gz" "$archive"
-(cd -- "$work_root/artifacts"; sha256sum "${archive##*/}" | tee "${archive##*/}.sha256")
+mv -- "$run/$archive_name" "$work_root/artifacts/$archive_name"
+(cd -- "$work_root/artifacts"; sha256sum "$archive_name" | tee "$archive_name.sha256")
