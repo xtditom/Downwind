@@ -36,11 +36,12 @@ internal object EvaluatorProtocol {
     const val RESULT_LIMIT = 256 * 1024
     const val REVISION = "ba8db47f2ed77b73cee26d3beb5a82ddaa4318ed"
     const val RUNTIME_VERSION = "0.18.0"
+    const val QUICKJS_WALL_SOURCE = "console.log('{\"answer\":42}');"
     val fixtureName = Regex("evaluator-[0-9a-f]{32}")
 
     enum class Mode(val v8: Boolean = false) {
         NORMAL, INTERRUPT, HARD_CPU, HARD_WALL, DELAY,
-        V8_STARTUP(true), V8_FIXTURE(true), V8_WALL(true), V8_WRONG_REPLY(true), V8_DELAY(true),
+        V8_STARTUP(true), V8_FIXTURE(true), V8_WALL(true), V8_WRONG_REPLY(true), V8_DELAY(true), QUICKJS_WALL,
     }
     // Keep the first six values in sync with the JNI result frame.
     enum class Status {
@@ -103,6 +104,7 @@ class IsolatedEvaluatorService : Service() {
         val deadline = data.getLong("deadline")
         val mode = EvaluatorProtocol.Mode.entries.getOrNull(data.getInt("mode", -1))
         val fixture = data.getString("fixture").orEmpty()
+        val trace = data.getBoolean("traceLifecycle")
         val valid = message.sendingUid == applicationInfo.uid && reply != null && id > 0 &&
             message.what == EvaluatorProtocol.JOB && message.arg2 == EvaluatorProtocol.VERSION &&
             source != null && result != null && length in 1..EvaluatorProtocol.SOURCE_LIMIT &&
@@ -119,17 +121,21 @@ class IsolatedEvaluatorService : Service() {
             return true
         }
         used = true
+        if (trace) Log.i("DownwindWall", lifecycleEvent("worker", id, "admitted deadline=$deadline"))
         worker.execute {
             runJob(checkNotNull(reply), id, checkNotNull(source), checkNotNull(result),
-                length, deadline, checkNotNull(mode), fixture)
+                length, deadline, checkNotNull(mode), fixture, trace)
         }
         return true
     }
 
     private fun runJob(
         reply: Messenger, id: Int, source: ParcelFileDescriptor, result: ParcelFileDescriptor,
-        length: Int, deadline: Long, mode: EvaluatorProtocol.Mode, fixture: String,
+        length: Int, deadline: Long, mode: EvaluatorProtocol.Mode, fixture: String, trace: Boolean,
     ) {
+        fun mark(stage: String) {
+            if (trace) Log.i("DownwindWall", lifecycleEvent("worker", id, stage))
+        }
         var status = EvaluatorProtocol.Status.LOAD_ERROR
         var size = 0
         var elapsed = 0L
@@ -156,6 +162,7 @@ class IsolatedEvaluatorService : Service() {
                             else -> 3
                         }))
                     stage("limits_armed")
+                    mark("guard_armed")
                     send(reply, EvaluatorProtocol.ARMED, id, Bundle().apply {
                         putInt("pid", Process.myPid())
                         putString("version", version)
@@ -178,6 +185,9 @@ class IsolatedEvaluatorService : Service() {
                     stage("utf8_start")
                     // Validate without materializing a String. JNI also rejects embedded NULs.
                     if (!EvaluatorProtocol.validateSourceUtf8(bytes)) return@outputScope
+                    if (mode == EvaluatorProtocol.Mode.QUICKJS_WALL &&
+                        !bytes.contentEquals(EvaluatorProtocol.QUICKJS_WALL_SOURCE.encodeToByteArray())
+                    ) return@outputScope
                     stage("utf8_done")
                     readMillis = SystemClock.elapsedRealtime() - readAt
                     if (SystemClock.elapsedRealtime() >= deadline) {
@@ -199,8 +209,11 @@ class IsolatedEvaluatorService : Service() {
                     }
                     elapsed = SystemClock.elapsedRealtime() - started
                     status = EvaluatorProtocol.Status.entries[frame[0].toInt()]
-                    if (status == EvaluatorProtocol.Status.OK && mode == EvaluatorProtocol.Mode.V8_WALL) {
-                        stage("v8_wall_wait")
+                    if (trace) mark("fixture_complete status=$status")
+                    if (status == EvaluatorProtocol.Status.OK &&
+                        (mode == EvaluatorProtocol.Mode.V8_WALL || mode == EvaluatorProtocol.Mode.QUICKJS_WALL)
+                    ) {
+                        stage("wall_control_wait")
                         Thread.sleep(10_000)
                         error("Independent wall guard failed to stop the V8 worker")
                     }
@@ -229,6 +242,7 @@ class IsolatedEvaluatorService : Service() {
             source.closeQuietly()
             result.closeQuietly()
             stage("worker_pipes_closed")
+            mark("worker_pipes_closed")
         }
         send(reply, EvaluatorProtocol.RESULT, id, Bundle().apply {
             putInt("status", status.ordinal)

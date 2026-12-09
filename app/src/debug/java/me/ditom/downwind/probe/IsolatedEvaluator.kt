@@ -40,8 +40,11 @@ import me.ditom.downwind.probe.EvaluatorProtocol.Status
 
 internal class IsolatedEvaluator(
     private val context: Context,
+    private val traceLifecycle: Boolean,
     private val report: (String) -> Unit,
 ) : Closeable {
+    constructor(context: Context, report: (String) -> Unit) : this(context, false, report)
+
     private val io = Executors.newFixedThreadPool(2)
     private val callbacks = HandlerThread("evaluator-replies").apply { start() }
 
@@ -80,6 +83,10 @@ internal class IsolatedEvaluator(
     ): Outcome {
         val id = ids.incrementAndGet()
         val boundAt = SystemClock.elapsedRealtime()
+        fun trace(stage: String) {
+            if (traceLifecycle) report(lifecycleEvent("parent", id, stage))
+        }
+        trace("job_created mode=$mode")
         val binder = CompletableFuture<IBinder>()
         val events = ArrayBlockingQueue<Event>(4)
         val accepting = AtomicBoolean(true)
@@ -87,18 +94,30 @@ internal class IsolatedEvaluator(
         val diedAt = AtomicLong(-1)
         val recipient = IBinder.DeathRecipient {
             diedAt.set(SystemClock.elapsedRealtime())
+            val entered = if (traceLifecycle) lifecycleEvent("parent", id, "death_callback_enter") else null
             death.countDown()
+            if (entered != null) {
+                val completed = lifecycleEvent("parent", id, "death_callback_exit")
+                report(entered)
+                report(completed)
+            }
         }
         val connection = object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName, service: IBinder) { binder.complete(service) }
-            override fun onServiceDisconnected(name: ComponentName) = Unit
+            override fun onServiceConnected(name: ComponentName, service: IBinder) {
+                trace("service_connected")
+                binder.complete(service)
+            }
+            override fun onServiceDisconnected(name: ComponentName) { trace("service_disconnected") }
             override fun onNullBinding(name: ComponentName) {
                 binder.completeExceptionally(IllegalStateException("Evaluator returned no Binder"))
             }
         }
         val replies = Messenger(Handler(callbacks.looper) { message ->
             if (accepting.get() && message.arg1 == id && message.arg2 == EvaluatorProtocol.VERSION) {
+                if (traceLifecycle) trace("reply_enqueued kind=${message.what}")
                 events.offer(Event(message.what, message.sendingUid, message.data))
+            } else {
+                trace("reply_discarded")
             }
             true
         })
@@ -141,10 +160,12 @@ internal class IsolatedEvaluator(
             val instance = "eval_" + UUID.randomUUID().toString().replace("-", "")
             bound = context.bindIsolatedService(intent, Context.BIND_AUTO_CREATE, instance, context.mainExecutor, connection)
             check(bound) { "Named evaluator bind rejected" }
+            trace("bind_requested")
             peer = binder.get(minOf(5000, maxOf(1, operationDeadline - SystemClock.elapsedRealtime())), MILLISECONDS)
             boundMillis = SystemClock.elapsedRealtime() - boundAt
             peer.linkToDeath(recipient, 0)
             deadline = minOf(operationDeadline, SystemClock.elapsedRealtime() + budget)
+            trace("job_deadline deadline=$deadline")
             Messenger(peer).send(Message.obtain(null, EvaluatorProtocol.JOB, id, EvaluatorProtocol.VERSION).apply {
                 replyTo = replies
                 data = Bundle().apply {
@@ -154,6 +175,7 @@ internal class IsolatedEvaluator(
                     putLong("deadline", deadline)
                     putInt("mode", mode.ordinal)
                     putString("fixture", fixture)
+                    if (traceLifecycle) putBoolean("traceLifecycle", true)
                 }
             })
             input[0].closeQuietly()
@@ -171,14 +193,20 @@ internal class IsolatedEvaluator(
                         }
                         bytes.toByteArray()
                     }
-                } finally { ioStopped.countDown() }
+                } finally {
+                    trace("result_reader_closed")
+                    ioStopped.countDown()
+                }
             }
             writer = io.submit {
                 try {
                     sourceWriteAt.set(SystemClock.elapsedRealtime())
                     ParcelFileDescriptor.AutoCloseOutputStream(input[1]).use { it.write(source) }
                     sourceWriteDoneAt.set(SystemClock.elapsedRealtime())
-                } finally { ioStopped.countDown() }
+                } finally {
+                    trace("source_writer_closed")
+                    ioStopped.countDown()
+                }
             }
             while (true) {
                 val left = deadline - SystemClock.elapsedRealtime()
@@ -191,7 +219,13 @@ internal class IsolatedEvaluator(
                     }
                     break
                 }
-                val event = events.poll(minOf(left, 25), MILLISECONDS) ?: continue
+                val pollAt = if (traceLifecycle) SystemClock.elapsedRealtime() else 0
+                val event = events.poll(minOf(left, 25), MILLISECONDS)
+                if (traceLifecycle) {
+                    val waited = SystemClock.elapsedRealtime() - pollAt
+                    if (waited > 100) trace("poll_resumed waitMs=$waited")
+                }
+                if (event == null) continue
                 if (SystemClock.elapsedRealtime() >= deadline) {
                     status = Status.TIMEOUT
                     break
@@ -207,6 +241,7 @@ internal class IsolatedEvaluator(
                         startPss = event.data.getInt("pss", -1)
                         boundary = event.data.getBoolean("boundary")
                         armedAt = SystemClock.elapsedRealtime()
+                        if (traceLifecycle) trace("armed_processed workerPid=$workerPid")
                         startup = armedAt - boundAt
                         jni = event.data.getLong("jni", -1)
                         armed?.invoke()
@@ -236,9 +271,11 @@ internal class IsolatedEvaluator(
             status = Status.PROTOCOL_ERROR
         }
 
+        if (traceLifecycle) trace("decision status=$status deadline=$deadline observedDeath=$kernelDeath")
         // Close Binder control before teardown so any late reply from this job is ignored.
         accepting.set(false)
         val teardownAt = SystemClock.elapsedRealtime()
+        trace("retire_start")
         val unbound = try {
             if (bound) context.unbindService(connection)
             true
@@ -246,7 +283,9 @@ internal class IsolatedEvaluator(
             false
         }
         val releasedAt = SystemClock.elapsedRealtime()
+        trace("unbind_returned")
         val confirmedDead = if (peer == null) !bound else death.await(2000, MILLISECONDS) && !peer.isBinderAlive
+        if (traceLifecycle) trace("death_confirmed value=$confirmedDead")
         // The service can retain a duplicate write end in Binder parcel state until it exits.
         // Finish the bounded drain after confirmed death, then validate the full result.
         if (status == Status.OK && confirmedDead) {
@@ -271,6 +310,7 @@ internal class IsolatedEvaluator(
         if (writer == null) ioStopped.countDown()
         val drained = ioStopped.await(1000, MILLISECONDS)
         val pipesClosed = drained && noLivePipes(pipeTargets)
+        if (traceLifecycle) trace("cleanup_complete pipesClosed=$pipesClosed")
         if (!unbound || !confirmedDead || !pipesClosed) {
             unsafeToRebind.set(true)
             status = Status.TEARDOWN_ERROR
@@ -290,6 +330,7 @@ internal class IsolatedEvaluator(
             "death=$confirmedDead beforeUnbind=$kernelDeath " +
             "armedToExit=${if (kernelDeath && armedAt >= 0) teardownAt - armedAt else -1}ms " +
             "teardown=${SystemClock.elapsedRealtime() - teardownAt}ms pipesClosed=$pipesClosed")
+        if (traceLifecycle) trace("return status=$status")
         return Outcome(status, if (status == Status.OK) resultBytes else byteArrayOf(), workerPid, boundary, kernelDeath)
     }
 
