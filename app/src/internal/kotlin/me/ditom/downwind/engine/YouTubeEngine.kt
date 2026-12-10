@@ -7,6 +7,7 @@ import android.os.StatFs
 import android.os.SystemClock
 import android.util.Log
 import java.io.File
+import java.io.IOException
 import me.ditom.downwind.download.DownloadPlan
 import me.ditom.downwind.download.DownloadOutcome
 import me.ditom.downwind.download.DownloadResult
@@ -48,6 +49,17 @@ internal data class YouTubePlan(val plan: DownloadPlan, val itags: Map<TransferR
 
 internal enum class ListingFailure { UNSUPPORTED_URL, NETWORK, TIMEOUT, UNREVIEWED_PLAYER, ACCESS, RUNTIME, EXTRACTION }
 
+internal sealed interface UpdateCheck {
+    data class Available(val version: String) : UpdateCheck
+    data object UpToDate : UpdateCheck
+    data object Failed : UpdateCheck
+}
+
+internal sealed interface UpdateInstall {
+    data class Installed(val engine: InstalledEngine) : UpdateInstall
+    data class Failed(val message: String) : UpdateInstall
+}
+
 internal sealed interface ListingResult {
     data class Found(val listing: YouTubeListing) : ListingResult
     data class Failed(val reason: ListingFailure) : ListingResult
@@ -59,6 +71,72 @@ internal class YouTubeEngine private constructor(private val context: Context) {
     private val coordinator = python.referenceDownloadCoordinator(MediaPublisher(context.contentResolver), FINALIZATION_MS)
     private val mediaTools = NativeMediaTools(File(context.applicationInfo.nativeLibraryDir))
 
+    // Used only on the Python dispatcher, which also serializes engine changes with jobs.
+    private val engines by lazy {
+        val key = context.assets.open("yt-dlp-release-key.asc").use { it.readBytes().decodeToString() }
+        val bundled = context.assets.open("python-wheels.zip").use { EngineStore.zipVersion(it) }
+        EngineStore(
+            File(context.noBackupFilesDir, "engines"),
+            checkNotNull(bundled),
+            checkNotNull(ReleaseSignature.fromArmoredKey(key, ReleaseSignature.YT_DLP_FINGERPRINT)),
+        )
+    }
+
+    fun engineStatus(onResult: (InstalledEngine) -> Unit) = python.worker.execute { onResult(engines.active()) }
+
+    fun rollbackEngine(onResult: (InstalledEngine) -> Unit) = python.worker.execute {
+        val engine = engines.rollback()
+        Log.i(TAG, "engine rollback active=${engine.version} bundled=${engine.bundled}")
+        onResult(engine)
+    }
+
+    /** Detection only, so that a scheduled check can reuse it without installing anything. */
+    fun checkForUpdate(onResult: (UpdateCheck) -> Unit) = python.worker.execute {
+        val result = try {
+            val latest = EngineReleases.latestVersion()
+            if (EngineVersion.isNewer(latest, engines.active().version)) UpdateCheck.Available(latest)
+            else UpdateCheck.UpToDate
+        } catch (_: IOException) {
+            UpdateCheck.Failed
+        }
+        Log.i(TAG, "engine update check=$result")
+        onResult(result)
+    }
+
+    /** Download, authenticate, check offline in the isolated runtime, then switch the pointer. */
+    fun installUpdate(version: String, cancellation: CancellationSignal, onResult: (UpdateInstall) -> Unit) =
+        python.worker.execute {
+            val result = install(version, cancellation)
+            Log.i(TAG, "engine update version=$version result=$result")
+            onResult(result)
+        }
+
+    private fun install(version: String, cancellation: CancellationSignal): UpdateInstall {
+        var staging: File? = null
+        try {
+            val directory = engines.newStaging().also { staging = it }
+            EngineReleases.download(version, directory, System.nanoTime() + DOWNLOAD_NANOS) { cancellation.isCanceled }
+            engines.inspect(directory, version)?.let {
+                return UpdateInstall.Failed("The update was rejected (${it.name.lowercase()}). Nothing changed.")
+            }
+            val report = python.readMetadata(context, "internal_engine_check.py", version, cancellation,
+                reviewedV8 = true, report = { Log.i(TAG, it) }, engine = File(directory, EngineStore.ENGINE))
+            if (cancellation.isCanceled) return UpdateInstall.Failed("Update cancelled.")
+            if (report != "Engine check PASS") {
+                Log.w(TAG, report.substringBefore('\n'))
+                return UpdateInstall.Failed("This engine is not compatible with this app build. Nothing changed.")
+            }
+            val engine = engines.activate(directory, version)
+                ?: return UpdateInstall.Failed("The update could not be activated. Nothing changed.")
+            return UpdateInstall.Installed(engine)
+        } catch (_: IOException) {
+            return UpdateInstall.Failed(
+                if (cancellation.isCanceled) "Update cancelled." else "Could not download the update. Nothing changed.")
+        } finally {
+            staging?.deleteRecursively()
+        }
+    }
+
     fun fetch(url: String, cancellation: CancellationSignal, onResult: (ListingResult) -> Unit) {
         if (url != PythonProbe.REFERENCE_URL) {
             onResult(ListingResult.Failed(ListingFailure.UNSUPPORTED_URL))
@@ -66,9 +144,14 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         }
         python.worker.execute {
             val started = SystemClock.elapsedRealtime()
+            val engine = engines.active()
+            Log.i(TAG, "listing engine=${engine.version} bundled=${engine.bundled}")
             val report = python.readMetadata(context, "internal_youtube.py", url, cancellation, reviewedV8 = true, report = {
                 if (it.startsWith("Live V8 admission ") || it.startsWith("Evaluator job ")) Log.i(TAG, it)
-            })
+            }, engine = engine.file)
+            if (!engine.bundled && report.lineSequence().any { it == "Engine load failed" }) {
+                Log.w(TAG, "engine load failed, now active=${engines.rollback().version}")
+            }
             val status = report.substringBefore('\n')
             report.lineSequence().drop(1).filter { it.startsWith("Player evidence ") }.forEach { Log.i(TAG, it) }
             val result = when {
@@ -78,7 +161,12 @@ internal class YouTubeEngine private constructor(private val context: Context) {
                 } catch (_: Exception) {
                     ListingResult.Failed(ListingFailure.EXTRACTION)
                 }
-                else -> ListingResult.Failed(listingFailure(status.substringAfter(" | ")))
+                else -> {
+                    val code = status.substringAfter(" | ")
+                    // Stop codes and exception type names only. Never free text.
+                    Log.i(TAG, "listing failure code=${code.takeIf(failureCode::matches) ?: "unrecognized"}")
+                    ListingResult.Failed(listingFailure(code))
+                }
             }
             val label = if (result is ListingResult.Failed) result.reason.name else result.javaClass.simpleName
             Log.i(TAG, "listing result=$label elapsed_ms=${SystemClock.elapsedRealtime() - started}")
@@ -200,11 +288,13 @@ internal class YouTubeEngine private constructor(private val context: Context) {
 
     companion object {
         private const val TAG = "DownwindInternal"
+        private val failureCode = Regex("[A-Za-z0-9_]{1,64}")
         private const val MIB = 1024L * 1024
         private const val MAX_STREAM = 96 * MIB
         private const val MAX_INPUT = 112 * MIB
         private const val MAX_OUTPUT = 128 * MIB
         private const val FINALIZATION_MS = 120_000L
+        private const val DOWNLOAD_NANOS = 120_000_000_000L
         private val VIDEO_HEIGHTS = mapOf("160" to 144, "133" to 240, "134" to 360, "135" to 480, "136" to 720, "137" to 1080)
         private val AUDIO_CODECS = mapOf("140" to "mp4a.40.2", "139" to "mp4a.40.5")
         private var instance: YouTubeEngine? = null

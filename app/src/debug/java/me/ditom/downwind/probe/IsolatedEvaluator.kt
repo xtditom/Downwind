@@ -66,6 +66,7 @@ internal class IsolatedEvaluator(
         budget: Long = if (mode.bounded) V8DeviceProbe.BOUNDED_PARENT_MS else 7000,
         cancellation: CancellationSignal? = null,
         operationDeadline: Long = Long.MAX_VALUE,
+        program: SolverProgram? = null,
         armed: (() -> Unit)? = null,
     ): Outcome {
         if (!inFlight.compareAndSet(false, true)) return Outcome(Status.BUSY)
@@ -76,7 +77,7 @@ internal class IsolatedEvaluator(
                 if (budget !in 1..V8DeviceProbe.BOUNDED_PARENT_MS) return Outcome(Status.BAD_INPUT)
                 if (!hasBoundedMemoryHeadroom()) return Outcome(Status.LOAD_ERROR)
             }
-            return transact(source, mode, fixture, declaredLength, budget, cancellation, operationDeadline, armed)
+            return transact(source, mode, fixture, declaredLength, budget, cancellation, operationDeadline, armed, program)
         } finally {
             inFlight.set(false)
         }
@@ -102,6 +103,7 @@ internal class IsolatedEvaluator(
     private fun transact(
         source: ByteArray, mode: Mode, fixture: String, declaredLength: Int, budget: Long,
         cancellation: CancellationSignal?, operationDeadline: Long, armed: (() -> Unit)?,
+        program: SolverProgram?,
     ): Outcome {
         val id = ids.incrementAndGet()
         val boundAt = SystemClock.elapsedRealtime()
@@ -197,6 +199,12 @@ internal class IsolatedEvaluator(
                     putLong("deadline", deadline)
                     putInt("mode", mode.ordinal)
                     putString("fixture", fixture)
+                    program?.let {
+                        putInt("prefixLength", it.prefixLength)
+                        putString("prefixSha256", it.prefixSha256)
+                        putInt("preambleLength", it.preambleLength)
+                        putString("preambleSha256", it.preambleSha256)
+                    }
                     if (traceLifecycle) putBoolean("traceLifecycle", true)
                 }
             })

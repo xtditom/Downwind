@@ -109,6 +109,10 @@ class IsolatedEvaluatorService : Service() {
         val mode = EvaluatorProtocol.Mode.entries.getOrNull(data.getInt("mode", -1))
         val fixture = data.getString("fixture").orEmpty()
         val trace = data.getBoolean("traceLifecycle")
+        val program = SolverProgram.restore(
+            data.getInt("prefixLength"), data.getString("prefixSha256").orEmpty(),
+            data.getInt("preambleLength"), data.getString("preambleSha256").orEmpty(),
+        )
         val deadlineLimit = if (mode?.bounded == true) V8DeviceProbe.BOUNDED_PARENT_MS else 8_000L
         val valid = message.sendingUid == applicationInfo.uid && reply != null && id > 0 &&
             message.what == EvaluatorProtocol.JOB && message.arg2 == EvaluatorProtocol.VERSION &&
@@ -129,7 +133,7 @@ class IsolatedEvaluatorService : Service() {
         if (trace) Log.i("DownwindWall", lifecycleEvent("worker", id, "admitted deadline=$deadline"))
         worker.execute {
             runJob(checkNotNull(reply), id, checkNotNull(source), checkNotNull(result),
-                length, deadline, checkNotNull(mode), fixture, trace)
+                length, deadline, checkNotNull(mode), fixture, trace, program)
         }
         return true
     }
@@ -137,6 +141,7 @@ class IsolatedEvaluatorService : Service() {
     private fun runJob(
         reply: Messenger, id: Int, source: ParcelFileDescriptor, result: ParcelFileDescriptor,
         length: Int, deadline: Long, mode: EvaluatorProtocol.Mode, fixture: String, trace: Boolean,
+        program: SolverProgram?,
     ) {
         fun mark(stage: String) {
             if (trace) Log.i("DownwindWall", lifecycleEvent("worker", id, stage))
@@ -220,7 +225,7 @@ class IsolatedEvaluatorService : Service() {
                     } else null
                     stage("runtime_eval_start")
                     val frame = try {
-                        if (mode.v8) V8DeviceProbe.evaluate(this@IsolatedEvaluatorService, bytes, mode)
+                        if (mode.v8) V8DeviceProbe.evaluate(this@IsolatedEvaluatorService, bytes, mode, program)
                         else nativeEvaluate(bytes, evalDeadline)
                     } finally {
                         sampler?.interrupt()

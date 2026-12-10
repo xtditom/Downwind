@@ -1,4 +1,4 @@
-"""Pinned YouTube extraction, verified transport and format projection."""
+"""Bounded YouTube extraction, verified transport and format projection."""
 from hashlib import sha256
 from http.client import HTTPSConnection
 from io import BytesIO
@@ -11,6 +11,7 @@ import ssl
 import sys
 from threading import Event, Lock, Thread, enumerate as threads
 from time import monotonic
+from types import SimpleNamespace
 from urllib.parse import parse_qsl, urlsplit
 
 import certifi
@@ -31,11 +32,17 @@ from downwind_ejs import CompactQuickJSJCP
 HOST = "www.youtube.com"
 ORIGIN = f"https://{HOST}"
 REFERENCE_URL = f"{ORIGIN}/watch?v=FaX-uawBMJw"
+# Upstream adds player variants over time. Keep the origin, revision and file shape fixed.
 PLAYER_PATH = re.compile(
-    r"/s/player/[0-9a-f]{8}/(?:player_ias\.vflset/en_US/base\.js|tv-player-ias\.vflset/tv-player-ias\.js)")
+    r"/s/player/[0-9a-f]{8}/[A-Za-z0-9_-]{1,80}\.vflset/(?:[a-z]{2,3}_[A-Z]{2}/)?[A-Za-z0-9_-]{1,80}\.js")
 RESPONSE_LIMIT = 7 * 1024 * 1024
 READY_SOURCE = b'console.log(JSON.stringify({ready:true}));'
-REQUEST_LIMIT = 6
+REQUEST_LIMIT = 8
+# Anonymous client configuration pages that an engine may read. Upstream chooses when.
+CONFIG_PATHS = ("/tv",)
+REFERENCE_PLAYER_LIMIT = 2
+# Registers the engine's solver program with the host. Sent before any network request.
+PROGRAM_HEADER = b"//downwind-program\n"
 FORMAT_ROW_LIMIT = 40
 FORMAT_VALUE_LIMIT = 32
 VIDEO_CODEC = (r"(?:none|avc[13](?:\.[0-9A-Fa-f]{6})?|h26[456]|hevc"
@@ -57,7 +64,7 @@ OPTIONS = {
     "cachedir": False, "remote_components": [], "js_runtimes": {}, "proxy": "",
     "retries": 0, "extractor_retries": 0, "fragment_retries": 0, "geo_bypass": False,
     "extractor_args": {"youtube": {"player_client": ["web"], "webpage_client": ["web"], "skip": ["hls", "dash"],
-                                   "player_skip": ["configs"], "player_js_variant": ["main"]}},
+                                   "player_js_variant": ["main"]}},
 }
 
 
@@ -100,7 +107,8 @@ def request_class(request):
     except ValueError:
         endpoint = ""
     kind = {"/watch": "watch", "/youtubei/v1/player": "player_api",
-            "/youtubei/v1/next": "next_api", "/iframe_api": "iframe_api"}.get(endpoint)
+            "/youtubei/v1/next": "next_api", "/iframe_api": "iframe_api",
+            **dict.fromkeys(CONFIG_PATHS, "client_config")}.get(endpoint)
     if kind is None:
         kind = "player_source" if endpoint.startswith("/s/player/") else "other"
     method = request.method if request.method in ("GET", "POST", "HEAD") else "OTHER"
@@ -121,8 +129,8 @@ def validate_request(request, video_id, *, default_headers=()):
             check(len(keys) == len(dict(keys)) and dict(keys).get("v") == video_id
                   and all(allowed.get(k) == v for k, v in keys), "watch_query_denied")
         else:
-            check("?" not in request.url and (parts.path == "/iframe_api" or PLAYER_PATH.fullmatch(parts.path)),
-                  "endpoint_denied")
+            check("?" not in request.url and (parts.path == "/iframe_api" or parts.path in CONFIG_PATHS
+                                              or PLAYER_PATH.fullmatch(parts.path)), "endpoint_denied")
     elif method == "POST" and parts.path in ("/youtubei/v1/player", "/youtubei/v1/next"):
         check(query == "prettyPrint=false" and isinstance(data, bytes) and len(data) <= 32768,
               "api_request_denied")
@@ -326,9 +334,25 @@ class MetadataDownloader(YoutubeDL):
 
 
 class MetadataQuickJSJCP(CompactQuickJSJCP):
-    def __init__(self, *args, evaluate, **kwargs):
+    def __init__(self, *args, evaluate, served_players=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.evaluate = evaluate
+        self.served_players = served_players
+
+    def _construct_stdin(self, player, preprocessed, requests, /):
+        if self.served_players is not None:
+            # Only a player that this job received from YouTube may reach the evaluator.
+            check(not preprocessed and sha256(player.encode("utf-8")).hexdigest() in self.served_players,
+                  "player_provenance_denied")
+        return super()._construct_stdin(player, preprocessed, requests)
+
+    def program_prefix(self):
+        """Everything the engine emits ahead of the data argument."""
+        request = SimpleNamespace(type=JsChallengeType.N, input=SimpleNamespace(challenges=["a"]))
+        source = CompactQuickJSJCP._construct_stdin(self, "", False, [request])
+        end = source.rfind('{"type": "player"')
+        check(end > 0, "evaluator_unavailable")
+        return source[:end].encode("utf-8")
 
     @property
     def runtime_info(self):
@@ -369,10 +393,12 @@ class MetadataDirector(JsChallengeRequestDirector):
 
 
 class MetadataExtractor(YoutubeIE):
-    def __init__(self, downloader, evaluate, diagnostics=None):
+    def __init__(self, downloader, evaluate, diagnostics=None, *, register=None, served_players=None):
         self.diagnostics = diagnostics
         super().__init__(downloader)
         self.evaluate = evaluate
+        self.register = register
+        self.served_players = served_players
         self.selected_players = ()
 
     @classmethod
@@ -397,10 +423,14 @@ class MetadataExtractor(YoutubeIE):
         check(not self._downloader._js_runtimes and not self._downloader.params["remote_components"]
               and not plugin_dirs.value and not list(self._downloader.cookiejar), "session_policy")
         default_director = self._jsc_director
-        provider = MetadataQuickJSJCP(self, default_director.logger, {}, evaluate=self.evaluate)
-        check(provider.is_available() and all(script.source is ScriptSource.PYPACKAGE and script.version == "0.8.0"
+        provider = MetadataQuickJSJCP(self, default_director.logger, {}, evaluate=self.evaluate,
+                                      served_players=self.served_players)
+        # The provider checks each script against the version and hash that its yt-dlp release declares.
+        check(provider.is_available() and all(script.source is ScriptSource.PYPACKAGE
                                               for script in (provider._lib_script, provider._core_script)),
               "evaluator_unavailable")
+        if self.register is not None:
+            self.register(provider.program_prefix())
         director = MetadataDirector(default_director.logger)
         director.diagnostics = self.diagnostics
         director.register_provider(provider)
@@ -591,7 +621,8 @@ def reference_pair(formats, *, qualified_only=False):
 
 
 def read_metadata(url, transport, evaluate, diagnostics=None, *,
-                  standard_players=False, select_pair=False, qualified_only=False):
+                  standard_players=False, select_pair=False, qualified_only=False,
+                  register=None, served_players=None):
     video_id = submitted_video(url)
     check(json.loads(result_text(evaluate(READY_SOURCE))) == {"ready": True}, "evaluator_unavailable")
 
@@ -602,7 +633,9 @@ def read_metadata(url, transport, evaluate, diagnostics=None, *,
 
     with MetadataDownloader(video_id, transport, standard_players=standard_players, diagnostics=diagnostics) as ydl:
         # Call the one exact extractor. Skip YoutubeDL's download and result-expansion pipeline.
-        info = MetadataExtractor(ydl, evaluate_player, diagnostics).extract(url)
+        extractor = MetadataExtractor(ydl, evaluate_player, diagnostics,
+                                      register=register, served_players=served_players)
+        info = extractor.extract(url)
         still_running()
         check(info.get("id") == video_id and info.get("_type", "video") == "video"
               and isinstance(info.get("title"), str), "unexpected_metadata_result")
@@ -622,42 +655,49 @@ def read_metadata(url, transport, evaluate, diagnostics=None, *,
         }, ydl.request_kinds
 
 
-def reference_transport(transport, diagnostics, observation=None):
-    from yt_dlp.extractor.youtube._base import INNERTUBE_CLIENTS
-
-    clients = {INNERTUBE_CLIENTS[key]["INNERTUBE_CONTEXT"]["client"]["clientName"]
-               for key in ("tv_samsung", "visionos")}
-    used_clients = set()
+def reference_transport(transport, diagnostics, observation=None, served_players=None):
+    """Approved video only. The engine chooses the anonymous clients and the player variant."""
+    used_clients, used_players, used_configs = set(), set(), set()
     attempts = []
 
     def fetch(request, path, headers):
         kind = request_class(request)
-        check(len(attempts) < 4, "reference_request_limit")
+        check(len(attempts) < REQUEST_LIMIT, "reference_request_limit")
         if kind == "GET watch":
             check(not attempts, "reference_watch_denied")
             path = "/watch?v=" + submitted_video(REFERENCE_URL)
         elif kind == "POST player_api":
             body = json.loads(request.data)
             client = body.get("context", {}).get("client", {}).get("clientName")
-            check(attempts and client in clients and client not in used_clients
+            check(attempts and isinstance(client, str) and re.fullmatch(r"[A-Z0-9_]{1,64}", client)
+                  and client not in used_clients
                   and not any(key in body for key in ("contentCheckOk", "racyCheckOk")), "reference_client_denied")
             used_clients.add(client)
+        elif kind == "GET client_config":
+            check(attempts and path in CONFIG_PATHS and path not in used_configs, "reference_destination_denied")
+            used_configs.add(path)
         elif kind == "GET player_source":
-            player_path = re.fullmatch(r"/s/player/([0-9a-f]{8})/tv-player-ias\.vflset/tv-player-ias\.js", path)
+            supported = PLAYER_PATH.fullmatch(path)
             if observation is not None:
-                observation["player_path"] = "tv" if player_path else "unsupported"
-            check(attempts and kind not in attempts and player_path, "reference_player_denied")
+                observation["player_path"] = path.split("/")[4] if supported else "unsupported"
+            check(attempts and supported and path not in used_players
+                  and len(used_players) < REFERENCE_PLAYER_LIMIT, "reference_player_denied")
+            used_players.add(path)
             if observation is not None:
-                observation["player_revision"] = player_path.group(1)
+                observation["player_revision"] = path.split("/")[3]
             if diagnostics is not None:
-                diagnostics.requests[-1]["player_revision"] = player_path.group(1)
+                diagnostics.requests[-1]["player_revision"] = path.split("/")[3]
         else:
             raise Stop("reference_destination_denied")
         attempts.append(kind)
         response = transport(request, path, headers)
-        if kind == "GET player_source" and observation is not None:
-            observation["player_bytes"] = len(response[1])
-            observation["player_sha256"] = sha256(response[1]).hexdigest()
+        if kind == "GET player_source":
+            digest = sha256(response[1]).hexdigest()
+            if served_players is not None:
+                served_players.add(digest)
+            if observation is not None:
+                observation["player_bytes"] = len(response[1])
+                observation["player_sha256"] = digest
         return response
 
     return fetch
@@ -680,10 +720,16 @@ def read_live_metadata(url, *, reference, select_pair=False, qualified_only=Fals
     sys.settrace(poll)
     try:
         direct = DirectHttps(diagnostics)
-        transport = reference_transport(direct, diagnostics, observation) if reference else direct
+        served_players = set() if reference else None
+        transport = reference_transport(direct, diagnostics, observation, served_players) if reference else direct
+
+        def register(prefix):
+            result_text(evaluate_isolated(PROGRAM_HEADER + prefix))
+
         fields, request_kinds = read_metadata(url, transport, evaluate_isolated, diagnostics,
                                                standard_players=True, select_pair=select_pair,
-                                               qualified_only=qualified_only)
+                                               qualified_only=qualified_only, register=register,
+                                               served_players=served_players)
     finally:
         sys.settrace(previous)
         if diagnostics is not None:

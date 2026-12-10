@@ -4,7 +4,7 @@ Project rules, approval gates and efficiency expectations live in AGENTS.md and 
 
 @AGENTS.md
 
-This file adds codebase orientation only. Start milestone work from [docs/STATUS.md](docs/STATUS.md) (its top two paragraphs are the current checkpoint; everything below "Historical" is past evidence).
+This file adds codebase orientation only. Start milestone work from [docs/STATUS.md](docs/STATUS.md) (it holds only the current checkpoint; earlier ones are in [docs/STATUS_HISTORY.md](docs/STATUS_HISTORY.md)).
 
 ## What the app is right now
 
@@ -22,8 +22,8 @@ Source sets are swapped by Gradle properties in [app/build.gradle.kts](app/build
 | `.../storage/` | `MediaStaging` (private job dirs), `MediaPublisher` (pending MediaStore.Downloads entry, then verify and commit), `PublicationName`. |
 | `.../ui/theme/` | Compose Material 3 theme. |
 | `app/src/standard/kotlin/` | `DownwindContent` for ordinary debug and all release builds (placeholder UI). |
-| `app/src/internal/kotlin/` + `internal/assets/` | Internal launcher: `DownwindDownloadViewModel`, `DownwindContent`, `engine/YouTubeEngine` (listing and download via the Python engine), `internal_youtube.py`. |
-| `app/src/debug/` | Engine and probes: `engine/PythonEngine` (embedded CPython + yt-dlp), `probe/*` (isolated evaluator service, isolation probe, V8 device probe, `PythonProbeActivity` launcher), Python assets. Debug manifest adds INTERNET, two `isolatedProcess` services and the probe launcher. |
+| `app/src/internal/kotlin/` + `internal/assets/` | Internal launcher: `DownwindDownloadViewModel`, `DownwindContent`, `engine/YouTubeEngine` (listing, download and engine updates), `internal_youtube.py`, the update compatibility check and the pinned yt-dlp release key. |
+| `app/src/debug/` | Engine and probes: `engine/PythonEngine` (embedded CPython + yt-dlp), engine release download, signature check and storage ([docs/ENGINE_UPDATES.md](docs/ENGINE_UPDATES.md)), `probe/*` (isolated evaluator service, isolation probe, V8 device probe, `PythonProbeActivity` launcher), Python assets. Debug manifest adds INTERNET, two `isolatedProcess` services and the probe launcher. |
 | `app/src/v8Reference/assets/` | Reviewed reference-player catalog, packaged only in V8 builds. |
 | `app/src/test/` | JVM unit tests. `app/src/androidTest/` holds device tests (transfer, coordinator, postprocessing, publication, multistream, V8 qualification). |
 | `tools/native-probe/` | `Prepare-Probe.ps1` (called by Gradle to stage native libs and assets), Python engine scripts, JNI and C bridges, fixture generators. |

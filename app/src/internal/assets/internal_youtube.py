@@ -10,3 +10,5 @@ except Exception as error:
     probe_report = f"Metadata preflight FAIL | {type(error).__name__}"
 if observation:
     probe_report += "\nPlayer evidence " + json.dumps(observation)
+if engine_load_failed:
+    probe_report += "\nEngine load failed"

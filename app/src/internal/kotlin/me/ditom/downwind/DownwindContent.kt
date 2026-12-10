@@ -16,6 +16,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -118,6 +119,19 @@ internal fun DownwindContent(activity: ComponentActivity, modifier: Modifier) {
                 }
             }) { Text("Open file") }
         }
+
+        HorizontalDivider()
+        model.installedEngine?.let {
+            Text("Engine: yt-dlp ${it.version}${if (it.bundled) " (bundled)" else " (updated)"}")
+        }
+        OutlinedButton(enabled = !model.busy, onClick = model::checkForUpdate) { Text("Check for engine update") }
+        model.availableUpdate?.let { version ->
+            Button(enabled = !model.busy, onClick = model::installUpdate) { Text("Install yt-dlp $version") }
+        }
+        if (model.installedEngine?.bundled == false) {
+            OutlinedButton(enabled = !model.busy, onClick = model::rollbackEngine) { Text("Use earlier engine") }
+        }
+        model.engineMessage?.let { Text(it) }
     }
 }
 

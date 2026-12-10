@@ -1,0 +1,76 @@
+# Player compatibility and engine updates
+
+Phase 1.2E.21, internal V8 build only. The ordinary launcher and release are unchanged.
+
+## Player admission
+
+A player revision no longer needs a reviewed catalog record. The evaluator admits a job when either of these holds:
+
+1. **Reviewed record.** The executable digest matches the APK catalog, as before.
+2. **Solver program.** The source is the active engine's own solver program followed by one data argument.
+   - The engine's program (everything ahead of the data) is registered by SHA-256 before the job makes any network request. Later content cannot change it.
+   - The argument must be strict `json.dumps` output with exactly `type: "player"`, the player string, bounded `n` and `sig` challenges and `output_preprocessed: false`. Nothing may follow the call.
+   - Python also requires the player string to hash to a body this job received from `www.youtube.com` over verified TLS.
+
+The host and the isolated worker both apply the structural check ([SolverProgram](../app/src/debug/java/me/ditom/downwind/probe/SolverProgram.kt)). For rule 2 the worker uses the program hash that the host passes to it, so that check is independent of the host's decision but not of the host's registration.
+
+**What this changes.** Unreviewed player code from YouTube now runs. Admission limits the shape and origin of what runs; the existing isolated process is what contains it: separate UID, no network or app files, JIT-less V8 without WebAssembly or host APIs, and the same heap, stack, CPU, wall, memory, output and one-job limits. A V8 or kernel flaw reachable from this code remains a residual risk, and the XT-VM V8 build receives no security fixes until it is rebuilt.
+
+## Request policy changes
+
+Needed so that a newer engine can behave like standard yt-dlp. All stay on `www.youtube.com`, for the approved video only, without credentials.
+
+| Before | Now |
+| --- | --- |
+| Two exact player paths | Any `/s/player/<revision>/<variant>.vflset/…js`, at most two per job |
+| Clients limited to `tv_samsung` and `visionos` | The clients the engine selects by default, once each |
+| Client configs skipped | The fixed, query-less `/tv` config page is allowed once |
+| Six requests (four for the reference) | Eight |
+
+`player_skip: configs` was removed because yt-dlp 2026.12.06 raises `UnboundLocalError` with it set. Standard yt-dlp does not set it.
+
+## Engine updates
+
+**Source.** Official stable [yt-dlp releases](https://github.com/yt-dlp/yt-dlp/releases). The single `yt-dlp` file is a Python zip holding yt-dlp and the matching EJS scripts.
+
+**What upstream guarantees.** `SHA2-256SUMS` lists the file's digest and `SHA2-256SUMS.sig` is a detached OpenPGP signature (RSA-4096, SHA-512) by the yt-dlp release key, fingerprint `AC0C BBE6 848D 6A87 3464 AF4E 57CF 6593 3B5A 7581` ([public key](https://github.com/yt-dlp/yt-dlp/blob/master/public.key)). This shows that the holder of that key signed the list. It does not show that the code is safe, and the signature does not name a release version or expiry.
+
+**Checks before activation**, in order:
+
+1. Signature verifies against the pinned key, which ships as an APK asset and must match the pinned fingerprint.
+2. The file's SHA-256 matches its single entry in the signed list.
+3. The version inside the signed file equals the requested tag, and is newer than the bundled and active engines. This blocks a replayed older release.
+4. Offline compatibility check in the app: the release imports, the extractor hooks the app depends on exist, the transfer code imports, yt-dlp accepts its own EJS scripts, and those scripts load in the isolated V8 worker.
+
+**Activation and recovery.** Releases live in `noBackupFilesDir/engines/<version>/` with their signed list. A pointer file is replaced atomically. Signature and digest are checked again on every use. A damaged release, or one that no longer imports, falls back to the previous download and then to the bundled engine. **Use earlier engine** does the same by hand. A bundled engine that is newer than a download supersedes it.
+
+**Entry point.** The internal launcher has **Check for engine update**, **Install** and **Use earlier engine**. Detection is a separate call (`checkForUpdate`) that a later scheduled check can use; nothing checks automatically.
+
+## Verification (December 10, 2026)
+
+Infinix X6837, Android 13 / API 33, ARM64, 4 KiB pages, internal debug build, approved reference video.
+
+| Check | Result |
+| --- | --- |
+| Bundled 2026.11.23 listing and 144p download | Reviewed record matched; file byte-identical to the 1.2E.20 export |
+| Update to 2026.12.06 (EJS 0.9.0) | Detected, authenticated, checked in V8 and activated |
+| Live listing on 2026.12.06 | Two runs admitted as `dynamic` (2,903,076 and 2,911,643 B sources), ten options |
+| 1080p and 720p downloads on 2026.12.06 | 32,782,331 and 18,829,201 B, byte-identical to the decode-verified 1.2E.20 exports |
+| Damaged active release | Fell back to bundled; reinstall succeeded |
+| Use earlier engine | Returned to bundled |
+| Worker admission device test and `MultistreamDownloadDeviceTest` | 7 tests passed |
+
+JVM tests (19) cover the upstream signature, tampering, a wrong key, replayed and mislabelled releases, a missing EJS, activation, rollback and the admission grammar. On the host, the compatibility check passed for both releases and the offline preflight fixtures passed for the bundled one, with Node in place of the isolated runtime. Lint passed.
+
+Wi-Fi stayed on. The original APKs were restored by hash and the downloaded engine removed. The three new reference exports (names ending ` (1)`) were retained.
+
+Sizes: internal ARM64 debug APK 99,823,985 B, 220,503 KiB installed code; ordinary ARM64 debug APK 58,944,100 B; unsigned release APK 1,576,585 B.
+
+## Limitations
+
+- **A new release can still need an app change.** The app depends on private extractor hooks, the EJS provider, its request allowlist and the embedded Python version (2026.12.06 already requires Python 3.11). 2026.12.06 needed the request policy changes above. The check rejects what it can detect offline; it cannot prove that a release will solve a live challenge.
+- **Updated engine code is trusted code.** It runs in the main app process with the app's permissions. The Python request policy is not a boundary against it. Authenticity of the release is the protection.
+- The pinned key came from the upstream repository over TLS. Rotating it needs an app update. Nothing detects a withheld update.
+- Only yt-dlp and EJS update. CPython, certifi, OpenSSL, FFmpeg and V8 need a new APK.
+- Not exercised on the device: import-failure fallback, update cancellation or loss of network during an update, and the QuickJS debug probe. Live `sig` challenges, other videos, API 29 and 16 KB devices remain open.
+- Google Play restricts downloading executable code. Review this before any Play distribution.

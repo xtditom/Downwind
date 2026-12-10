@@ -14,8 +14,11 @@ import me.ditom.downwind.download.DownloadOutcome
 import me.ditom.downwind.download.DownloadResult
 import me.ditom.downwind.download.DownloadStart
 import me.ditom.downwind.download.DownloadUpdate
+import me.ditom.downwind.engine.InstalledEngine
 import me.ditom.downwind.engine.ListingFailure
 import me.ditom.downwind.engine.ListingResult
+import me.ditom.downwind.engine.UpdateCheck
+import me.ditom.downwind.engine.UpdateInstall
 import me.ditom.downwind.engine.YouTubeEngine
 import me.ditom.downwind.engine.YouTubeFormat
 import me.ditom.downwind.engine.YouTubeListing
@@ -52,6 +55,78 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
         private set
     var cancelling by mutableStateOf(false)
         private set
+    var installedEngine by mutableStateOf<InstalledEngine?>(null)
+        private set
+    var availableUpdate by mutableStateOf<String?>(null)
+        private set
+    var engineMessage by mutableStateOf<String?>(null)
+        private set
+
+    init {
+        engine.engineStatus { onMain { installedEngine = it } }
+    }
+
+    fun checkForUpdate() {
+        if (busy) return
+        startEngineWork("Checking for an engine update…")
+        engine.checkForUpdate { outcome ->
+            onMain {
+                finishOperation()
+                availableUpdate = (outcome as? UpdateCheck.Available)?.version
+                engineMessage = when (outcome) {
+                    is UpdateCheck.Available -> "yt-dlp ${outcome.version} is available."
+                    UpdateCheck.UpToDate -> "The engine is up to date."
+                    UpdateCheck.Failed -> "Could not check for updates. Check your connection and try again."
+                }
+            }
+        }
+    }
+
+    fun installUpdate() {
+        val version = availableUpdate ?: return
+        if (busy) return
+        startEngineWork("Downloading and checking yt-dlp $version…")
+        // A listing belongs to the engine that produced it.
+        clearListing()
+        saved = null
+        val cancellation = CancellationSignal()
+        fetchCancellation = cancellation
+        engine.installUpdate(version, cancellation) { outcome ->
+            onMain {
+                fetchCancellation = null
+                finishOperation()
+                message = null
+                engineMessage = when (outcome) {
+                    is UpdateInstall.Installed -> {
+                        installedEngine = outcome.engine
+                        availableUpdate = null
+                        "Updated to yt-dlp ${outcome.engine.version}."
+                    }
+                    is UpdateInstall.Failed -> outcome.message
+                }
+            }
+        }
+    }
+
+    fun rollbackEngine() {
+        if (busy) return
+        startEngineWork("Restoring the earlier engine…")
+        clearListing()
+        engine.rollbackEngine { restored ->
+            onMain {
+                finishOperation()
+                installedEngine = restored
+                availableUpdate = null
+                engineMessage = "Using yt-dlp ${restored.version}."
+            }
+        }
+    }
+
+    private fun startEngineWork(status: String) {
+        busy = true
+        message = null
+        engineMessage = status
+    }
 
     fun setVideoUrl(value: String) {
         if (busy) return
@@ -64,6 +139,7 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
         if (busy) return
         clearListing()
         busy = true
+        engineMessage = null
         message = "Fetching video information…"
         val cancellation = CancellationSignal()
         fetchCancellation = cancellation
@@ -77,7 +153,11 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
                 }
                 message = when (outcome) {
                     ListingResult.Cancelled -> "Fetch cancelled."
-                    is ListingResult.Failed -> outcome.reason.message()
+                    is ListingResult.Failed -> {
+                        // A failed load may have rolled the engine back.
+                        engine.engineStatus { onMain { installedEngine = it } }
+                        outcome.reason.message()
+                    }
                     is ListingResult.Found -> {
                         listing = outcome.listing
                         metadata = outcome.listing.metadata
@@ -125,7 +205,8 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
     }
 
     fun cancel() {
-        if (!busy || cancelling) return
+        // Update checks and engine restores are short and have nothing to cancel.
+        if (!busy || cancelling || (fetchCancellation == null && job == null)) return
         cancelling = true
         message = "Cancelling…"
         update = null
@@ -195,10 +276,11 @@ private fun ListingFailure.message() = when (this) {
     ListingFailure.UNSUPPORTED_URL -> "Enter the approved YouTube watch URL for this build."
     ListingFailure.NETWORK -> "Could not reach YouTube securely. Check your connection and try again."
     ListingFailure.TIMEOUT -> "Fetching video information timed out."
-    ListingFailure.UNREVIEWED_PLAYER -> "This YouTube player revision or challenge is outside the reviewed profile."
+    ListingFailure.UNREVIEWED_PLAYER ->
+        "YouTube's player did not fit what this engine can run safely. Check for an engine update."
     ListingFailure.ACCESS -> "YouTube did not allow access to this video."
     ListingFailure.RUNTIME -> "The isolated engine could not start or complete its work. Check available memory and retry."
-    ListingFailure.EXTRACTION -> "Downwind could not read this video's information."
+    ListingFailure.EXTRACTION -> "Downwind could not read this video's information. An engine update may help."
 }
 
 private fun TransferFailure.message() = when (this) {

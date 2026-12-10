@@ -50,12 +50,19 @@ internal object V8DeviceProbe {
 
     fun isTrustedFixture(source: ByteArray): Boolean = digest(source) in fixtureDigests
 
-    fun evaluate(context: Context, source: ByteArray, mode: EvaluatorProtocol.Mode): ByteArray {
+    fun evaluate(
+        context: Context, source: ByteArray, mode: EvaluatorProtocol.Mode, program: SolverProgram? = null,
+    ): ByteArray {
         val trusted = if (mode == EvaluatorProtocol.Mode.V8_LIVE_REFERENCE) {
             val digest = ReviewedReferencePlayers.executableDigest(source)
             val profile = ReviewedReferencePlayers.load(context.assets)?.profile(digest)
-            if (profile != null) Log.i("DownwindV8", "reviewed_profile=$profile")
-            profile != null
+            if (profile != null) {
+                Log.i("DownwindV8", "reviewed_profile=$profile")
+                true
+            } else {
+                // Checked again here, independently of the caller's decision.
+                (program?.admits(source) == true).also { if (it) Log.i("DownwindV8", "solver_program_admitted") }
+            }
         } else {
             val hash = digest(source)
             when {

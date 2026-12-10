@@ -401,7 +401,8 @@ def verify_player_paths():
               "fixture_player_path")
     for request in (Request(tv_url + "?sample=1"), Request(tv_url + ".map"), Request(tv_url, method="HEAD"),
                     Request(tv_url, data=b"{}"), Request(tv_url.replace("0123abcd", "0123abcde")),
-                    Request(tv_url.replace("tv-player-ias.vflset", "tv-player-es6.vflset")),
+                    Request(tv_url.replace("tv-player-ias.vflset", "tv-player-ias")),
+                    Request(origin + "/tv?sample=1"), Request(origin + "/tv", data=b"{}"),
                     Request(tv_url.replace("tv-player-ias.js", "%74v-player-ias.js"))):
         expect("endpoint_denied", lambda: validate_request(request, FIXTURE_VIDEO))
     for url in (tv_url.replace(HOST, "m.youtube.com"), tv_url.replace(HOST, f"{HOST}:443"),
@@ -568,7 +569,7 @@ def offline():
         for thread in threads():
             if thread.name == NETWORK_THREAD:
                 thread.join(1)
-    report.append("Request policy PASS | endpoint, redirect, credentials, private DNS, DNS timeout and cancellation, six-request cap")
+    report.append("Request policy PASS | endpoint, redirect, credentials, private DNS, DNS timeout and cancellation, bounded request cap")
     report.append("Metadata preflight PASS")
     return "\n".join(report)
 
