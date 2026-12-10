@@ -143,7 +143,12 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
         message = "Fetching video information…"
         val cancellation = CancellationSignal()
         fetchCancellation = cancellation
-        engine.fetch(url.trim(), cancellation) { outcome ->
+        engine.fetch(url, cancellation, onEngineFallback = { restored ->
+            onMain {
+                installedEngine = restored
+                engineMessage = "The updated engine could not load. Using yt-dlp ${restored.version}."
+            }
+        }) { outcome ->
             onMain {
                 fetchCancellation = null
                 finishOperation()
@@ -153,11 +158,7 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
                 }
                 message = when (outcome) {
                     ListingResult.Cancelled -> "Fetch cancelled."
-                    is ListingResult.Failed -> {
-                        // A failed load may have rolled the engine back.
-                        engine.engineStatus { onMain { installedEngine = it } }
-                        outcome.reason.message()
-                    }
+                    is ListingResult.Failed -> outcome.reason.message()
                     is ListingResult.Found -> {
                         listing = outcome.listing
                         metadata = outcome.listing.metadata
@@ -273,12 +274,12 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
 }
 
 private fun ListingFailure.message() = when (this) {
-    ListingFailure.UNSUPPORTED_URL -> "Enter the approved YouTube watch URL for this build."
+    ListingFailure.UNSUPPORTED_URL -> "Enter a link to a single YouTube video."
     ListingFailure.NETWORK -> "Could not reach YouTube securely. Check your connection and try again."
     ListingFailure.TIMEOUT -> "Fetching video information timed out."
     ListingFailure.UNREVIEWED_PLAYER ->
         "YouTube's player did not fit what this engine can run safely. Check for an engine update."
-    ListingFailure.ACCESS -> "YouTube did not allow access to this video."
+    ListingFailure.ACCESS -> "This video is not available here. Private, age-restricted and live videos are not supported."
     ListingFailure.RUNTIME -> "The isolated engine could not start or complete its work. Check available memory and retry."
     ListingFailure.EXTRACTION -> "Downwind could not read this video's information. An engine update may help."
 }

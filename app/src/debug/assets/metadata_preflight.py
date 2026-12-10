@@ -383,11 +383,14 @@ def verify_reference_options():
     check([(source["itag"], source["height"], source["audio_codec"]) for source in options] ==
           [("160", 144, None), ("136", 720, None), ("140", None, "mp4a.40.2"), ("139", None, "mp4a.40.5")],
           "qualified_large_reference_options")
-    for changes in ({"filesize": 96 * 1024 * 1024 + 1}, {"filesize": None}, {"has_drm": True}, {"height": 1440},
+    for changes in ({"filesize": 96 * 1024 * 1024 + 1}, {"filesize": None}, {"has_drm": True},
                     {"fragments": [{}]}, {"url": "https://r1.googlevideo.com/videoplayback?itag=140"},
                     {"url": "https://media.invalid/videoplayback?itag=160"}):
         result = reference_pair([{**video, **changes}, audio], qualified_only=True)
         check([source["itag"] for source in result] == ["140"], "unqualified_reference_video")
+    # A widescreen picture keeps its quality tier even though its pixel height differs.
+    check([source["height"] for source in reference_pair([{**hd, "height": 546}, audio], qualified_only=True)]
+          == [720, None], "widescreen_reference_video")
     check(not reference_pair([video, video], qualified_only=True), "ambiguous_reference_video")
     check("googlevideo.com" not in json.dumps(format_summary([video, audio])), "reference_projection_redaction")
 

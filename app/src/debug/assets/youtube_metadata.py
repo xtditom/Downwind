@@ -38,6 +38,9 @@ PLAYER_PATH = re.compile(
 RESPONSE_LIMIT = 7 * 1024 * 1024
 READY_SOURCE = b'console.log(JSON.stringify({ready:true}));'
 REQUEST_LIMIT = 8
+# Android retries a lost DNS query after about five seconds. Leave room for that retry and the
+# response; the host's job deadline still bounds the listing as a whole.
+REQUEST_SECONDS = 10
 # Anonymous client configuration pages that an engine may read. Upstream chooses when.
 CONFIG_PATHS = ("/tv",)
 REFERENCE_PLAYER_LIMIT = 2
@@ -188,7 +191,7 @@ class DirectHttps:
         check(not any(thread.name == NETWORK_THREAD for thread in threads()), "network_busy")
         done, abandoned, lock = Event(), Event(), Lock()
         active, outcome = [], []
-        deadline = monotonic() + 5
+        deadline = monotonic() + REQUEST_SECONDS
         evidence = self.diagnostics.requests[-1] if self.diagnostics is not None else None
 
         def remaining():
@@ -597,7 +600,6 @@ def reference_pair(formats, *, qualified_only=False):
     for itag, ext, video, audio, height in profiles:
         matches = [row for row in formats if row.get("format_id") == itag and not row.get("has_drm")
                    and not row.get("fragments") and row.get("protocol") in (None, "https")
-                   and (not qualified_only or height is None or row.get("height") == height)
                    and row.get("ext") == ext and label(row.get("vcodec"), video) and label(row.get("acodec"), audio)]
         if qualified_only and len(matches) != 1:
             continue
@@ -615,6 +617,7 @@ def reference_pair(formats, *, qualified_only=False):
             raise Stop("reference_media_destination_denied") from None
         entry = {"itag": itag, "bytes": size, "url": row["url"]}
         if qualified_only:
+            # The itag fixes the quality tier. Widescreen and vertical pictures have other pixel heights.
             entry.update(height=height, audio_codec=RANGE_AUDIO_CODECS.get(itag))
         pair.append(entry)
     return pair
@@ -655,8 +658,8 @@ def read_metadata(url, transport, evaluate, diagnostics=None, *,
         }, ydl.request_kinds
 
 
-def reference_transport(transport, diagnostics, observation=None, served_players=None):
-    """Approved video only. The engine chooses the anonymous clients and the player variant."""
+def reference_transport(transport, diagnostics, observation=None, served_players=None, url=REFERENCE_URL):
+    """One video per job. The engine chooses the anonymous clients and the player variant."""
     used_clients, used_players, used_configs = set(), set(), set()
     attempts = []
 
@@ -665,7 +668,7 @@ def reference_transport(transport, diagnostics, observation=None, served_players
         check(len(attempts) < REQUEST_LIMIT, "reference_request_limit")
         if kind == "GET watch":
             check(not attempts, "reference_watch_denied")
-            path = "/watch?v=" + submitted_video(REFERENCE_URL)
+            path = "/watch?v=" + submitted_video(url)
         elif kind == "POST player_api":
             body = json.loads(request.data)
             client = body.get("context", {}).get("client", {}).get("clientName")
@@ -721,7 +724,7 @@ def read_live_metadata(url, *, reference, select_pair=False, qualified_only=Fals
     try:
         direct = DirectHttps(diagnostics)
         served_players = set() if reference else None
-        transport = reference_transport(direct, diagnostics, observation, served_players) if reference else direct
+        transport = reference_transport(direct, diagnostics, observation, served_players, url) if reference else direct
 
         def register(prefix):
             result_text(evaluate_isolated(PROGRAM_HEADER + prefix))

@@ -29,7 +29,13 @@ internal object EngineReleases {
         }
     }
 
-    fun download(version: String, directory: File, nanoDeadline: Long, cancelled: () -> Boolean) {
+    fun download(
+        version: String,
+        directory: File,
+        nanoDeadline: Long,
+        cancelled: () -> Boolean,
+        connect: (URL) -> HttpURLConnection = ::open,
+    ) {
         require(EngineVersion.isValid(version))
         val files = listOf(
             EngineStore.SUMS to EngineStore.MAX_SUMS,
@@ -37,11 +43,14 @@ internal object EngineReleases {
             EngineStore.ENGINE to EngineStore.MAX_ENGINE,
         )
         for ((name, limit) in files) {
-            fetch(URL("$REPOSITORY/download/$version/$name"), File(directory, name), limit, nanoDeadline, cancelled)
+            fetch(URL("$REPOSITORY/download/$version/$name"), File(directory, name), limit, nanoDeadline, cancelled, connect)
         }
     }
 
-    private fun fetch(start: URL, target: File, limit: Int, nanoDeadline: Long, cancelled: () -> Boolean) {
+    private fun fetch(
+        start: URL, target: File, limit: Int, nanoDeadline: Long, cancelled: () -> Boolean,
+        connect: (URL) -> HttpURLConnection,
+    ) {
         fun check() {
             if (cancelled()) throw IOException("Cancelled")
             if (System.nanoTime() - nanoDeadline >= 0) throw IOException("Update download timed out")
@@ -49,7 +58,7 @@ internal object EngineReleases {
         var url = start
         repeat(4) {
             check()
-            val connection = open(url)
+            val connection = connect(url)
             try {
                 val status = connection.responseCode
                 if (status in 300..399) {

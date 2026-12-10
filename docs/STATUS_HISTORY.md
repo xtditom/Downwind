@@ -1,5 +1,11 @@
 # Development status history
 
+## Historical Phase 1.2E.21 checkpoint
+
+**Current milestone** — Phase 1.2E.21 removes routine player review from the internal build and adds authenticated engine updates. An unknown player now runs in the unchanged isolated V8 worker when it fits the active engine's registered solver program and came from YouTube in that job; the reviewed catalog still matches first. The app installed the signed yt-dlp 2026.12.06 release over bundled 2026.11.23 on the Infinix X6837, then listed the approved reference through dynamic admission and saved 1080p and 720p MP4s identical to the earlier verified exports. [Mechanism, evidence and limitations](ENGINE_UPDATES.md)
+
+**Next step** — Owner review of the uncommitted changes. A future yt-dlp release can still need an app change when it alters requests or the extractor internals the app relies on. General URLs, live signature challenges, interrupted-job persistence, Android 10 runtime and actual 16 KB runtime remain open.
+
 ## Historical Phase 1.2E.20 checkpoint
 
 **Current milestone** — Phase 1.2E.20 identified two coexisting player revisions. Both are pinned in an APK-authenticated catalog that the app and isolated worker verify independently. The new `b6fad11a-tv` record matched two XT-VM known answers on Android. The internal launcher saved and opened the approved reference at 1080p, 720p and 144p on the Infinix X6837 (API 33, ARM64). The logged 1080p video completed three validated ranges and saved a 32,782,331-byte MP4 in 18.241 s from the download tap. All three files passed full video and audio decoding. [Live and replay evidence](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e20-reviewed-player-catalog-and-hd-qualification)

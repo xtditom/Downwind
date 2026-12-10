@@ -6,18 +6,18 @@ Downwind is a privacy-focused native Android media downloader in early developme
 
 ## Development status
 
-**Current checkpoint: Phase 1.2E.19, bounded range transfers and recovery.** [Full checkpoint](docs/STATUS.md)
+**Current checkpoint: Phase 1.2E.22, general videos and recovery in the internal build.** [Full checkpoint](docs/STATUS.md)
 
 What has been verified, on an Infinix Hot 40 Pro (X6837) running Android 13 on `arm64-v8a` with 4 KB memory pages:
 
-- An opt-in internal debug build listed and downloaded one approved reference video, merged the video and audio on the device and saved a playable 144p MP4 to Downloads (Phase 1.2E.18).
-- In a test with local fixtures, a download that was deliberately disconnected resumed from the last accepted byte, then merged and saved correctly (Phase 1.2E.19).
+- An opt-in internal debug build listed and downloaded five public videos, merged video and audio on the device and saved MP4 and M4A files to Downloads, up to 1080p within its size limits.
+- It installed a signed yt-dlp update, and kept a working engine when an update was cancelled, lost its network, or an engine package failed to import.
 
 Current limitations:
 
-- The internal build accepts only the approved reference URL.
-- The latest live retry stopped at the player or challenge admission check, before any formats or media were fetched. A new reference-player capture and review are needed.
-- Live 720p and 1080p downloads, live download speed, resuming after the app is interrupted, signature challenges, Android 10 and 16 KB memory pages are unverified.
+- A media server redirect still fails the download; fetching again can work.
+- Large qualities, 60 fps streams and non-H.264 formats are not offered. Private, age-restricted and live videos are refused.
+- Background downloads, resuming after interruption, signature challenges, Android 10 and 16 KB memory pages are unverified.
 
 ## Plans
 

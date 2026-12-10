@@ -1,8 +1,11 @@
 package me.ditom.downwind
 
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.math.BigInteger
+import java.net.HttpURLConnection
 import java.nio.ByteBuffer
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
@@ -11,9 +14,13 @@ import java.security.Signature
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import me.ditom.downwind.engine.EngineRejection
+import me.ditom.downwind.engine.EngineReleases
 import me.ditom.downwind.engine.EngineStore
 import me.ditom.downwind.engine.EngineVersion
+import me.ditom.downwind.engine.InstallOutcome
 import me.ditom.downwind.engine.ReleaseSignature
+import me.ditom.downwind.engine.YouTubeUrl
+import me.ditom.downwind.engine.install
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -95,6 +102,96 @@ class EngineUpdateTest {
         assertEquals("2026.12.06", store.active().version)
         store.newStaging()
         assertFalse(abandoned.exists())
+    }
+
+    @Test
+    fun cancellationOrNetworkLossDuringAnUpdateLeavesTheActiveEngine() {
+        store.activate(release("2026.12.06"), "2026.12.06")
+        val source = release("2026.12.07")
+
+        // Interrupted or cancelled while the engine file, the last and largest one, is arriving.
+        for (cancel in listOf(false, true)) {
+            var cancelled = false
+            val outcome = store.install("2026.12.07", { cancelled }, { directory ->
+                download(source, directory, { cancelled }) {
+                    if (cancel) cancelled = true else throw IOException("Connection reset")
+                }
+            }) { error("an incomplete release must not be checked") }
+            assertEquals(if (cancel) InstallOutcome.Cancelled else InstallOutcome.DownloadFailed, outcome)
+            assertUnchanged()
+        }
+
+        // A connection that ends early without an error.
+        val truncated = store.install("2026.12.07", { false }, { directory ->
+            download(source, directory, { false }, truncate = true) {}
+        }) { error("a truncated release must not be checked") }
+        assertEquals(InstallOutcome.Rejected(EngineRejection.DIGEST), truncated)
+        assertUnchanged()
+
+        var cancelled = false
+        val duringCheck = store.install("2026.12.07", { cancelled }, { download(source, it, { cancelled }) {} }) {
+            cancelled = true
+            false
+        }
+        assertEquals(InstallOutcome.Cancelled, duringCheck)
+        assertUnchanged()
+
+        val incompatible = store.install("2026.12.07", { false }, { download(source, it, { false }) {} }) { false }
+        assertEquals(InstallOutcome.Incompatible, incompatible)
+        assertUnchanged()
+
+        val installed = store.install("2026.12.07", { false }, { download(source, it, { false }) {} }) { true }
+        assertEquals(InstallOutcome.Installed(store.active()), installed)
+        assertEquals("2026.12.07", store.active().version)
+    }
+
+    private fun assertUnchanged() {
+        assertEquals("2026.12.06", store.active().version)
+        val leftovers = File(folder.root, "engines").list().orEmpty().filter { it.startsWith("staging-") }
+        assertEquals(emptyList<String>(), leftovers)
+    }
+
+    /** The real download code over fake connections. [midEngine] runs after the first engine bytes. */
+    private fun download(
+        source: File,
+        target: File,
+        cancelled: () -> Boolean,
+        truncate: Boolean = false,
+        midEngine: () -> Unit,
+    ) = EngineReleases.download("2026.12.07", target, System.nanoTime() + 10_000_000_000L, cancelled) { url ->
+        val name = url.path.substringAfterLast('/')
+        val bytes = File(source, name).readBytes()
+        val engine = name == EngineStore.ENGINE
+        val body = if (engine && truncate) bytes.copyOf(bytes.size / 2) else bytes
+        object : HttpURLConnection(url) {
+            override fun connect() = Unit
+            override fun disconnect() = Unit
+            override fun usingProxy() = false
+            override fun getResponseCode() = HTTP_OK
+            override fun getInputStream() = object : ByteArrayInputStream(body) {
+                var reads = 0
+                override fun read(buffer: ByteArray): Int {
+                    if (engine && reads++ == 1) midEngine()
+                    return super.read(buffer, 0, minOf(buffer.size, 64))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun singleVideoLinksReduceToTheirId() {
+        val id = "FaX-uawBMJw"
+        listOf(
+            "https://www.youtube.com/watch?v=$id", " https://youtube.com/watch?v=$id&list=PL1&t=3 ",
+            "https://m.youtube.com/watch?app=desktop&v=$id", "https://youtu.be/$id?si=abc",
+            "https://www.youtube.com/shorts/$id", "youtu.be/$id", "http://www.youtube.com/watch?v=$id",
+        ).forEach { assertEquals(it, id, YouTubeUrl.videoId(it)) }
+        listOf(
+            "", id, "https://www.youtube.com/playlist?list=PL1", "https://www.youtube.com/watch?v=short",
+            "https://www.youtube.com/watch?v=$id&v=$id", "https://evil.example/watch?v=$id",
+            "https://youtube.com.evil.example/watch?v=$id", "https://user@www.youtube.com/watch?v=$id",
+            "https://www.youtube.com:444/watch?v=$id", "ftp://youtu.be/$id", "https://youtu.be/$id/x", "not a link",
+        ).forEach { assertNull(it, YouTubeUrl.videoId(it)) }
     }
 
     private fun release(version: String, ejs: Boolean = true): File {

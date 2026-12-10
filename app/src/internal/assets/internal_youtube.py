@@ -1,8 +1,9 @@
 # Runs in the shared extraction script's scope. Only packaged in the opt-in build.
 observation = {}
 try:
-    check(probe_executable == REFERENCE_URL, "owner_approval_required")
-    probe_report = read_live_metadata(REFERENCE_URL, reference=True, select_pair=True, qualified_only=True,
+    # The host passes the canonical watch URL. This rejects any other form again.
+    submitted_video(probe_executable)
+    probe_report = read_live_metadata(probe_executable, reference=True, select_pair=True, qualified_only=True,
                                       observation=observation)
 except Stop as error:
     probe_report = f"Metadata preflight FAIL | {error}"

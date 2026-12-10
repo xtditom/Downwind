@@ -1,6 +1,6 @@
 # Player compatibility and engine updates
 
-Phase 1.2E.21, internal V8 build only. The ordinary launcher and release are unchanged.
+Phases 1.2E.21 and 1.2E.22, internal V8 build only. The ordinary launcher shows no downloader.
 
 ## Player admission
 
@@ -18,7 +18,7 @@ The host and the isolated worker both apply the structural check ([SolverProgram
 
 ## Request policy changes
 
-Needed so that a newer engine can behave like standard yt-dlp. All stay on `www.youtube.com`, for the approved video only, without credentials.
+Needed so that a newer engine can behave like standard yt-dlp. All stay on `www.youtube.com`, for the one video of the job, without credentials.
 
 | Before | Now |
 | --- | --- |
@@ -26,6 +26,7 @@ Needed so that a newer engine can behave like standard yt-dlp. All stay on `www.
 | Clients limited to `tv_samsung` and `visionos` | The clients the engine selects by default, once each |
 | Client configs skipped | The fixed, query-less `/tv` config page is allowed once |
 | Six requests (four for the reference) | Eight |
+| 5 s per request, 30 s per listing (1.2E.22) | 10 s and 45 s |
 
 `player_skip: configs` was removed because yt-dlp 2026.12.06 raises `UnboundLocalError` with it set. Standard yt-dlp does not set it.
 
@@ -43,6 +44,8 @@ Needed so that a newer engine can behave like standard yt-dlp. All stay on `www.
 4. Offline compatibility check in the app: the release imports, the extractor hooks the app depends on exist, the transfer code imports, yt-dlp accepts its own EJS scripts, and those scripts load in the isolated V8 worker.
 
 **Activation and recovery.** Releases live in `noBackupFilesDir/engines/<version>/` with their signed list. A pointer file is replaced atomically. Signature and digest are checked again on every use. A damaged release, or one that no longer imports, falls back to the previous download and then to the bundled engine. **Use earlier engine** does the same by hand. A bundled engine that is newer than a download supersedes it.
+
+A listing that falls back says so and shows the engine now in use. Update cancellation, a failed download and a failed check all remove the staged files and leave the active engine in place.
 
 **Entry point.** The internal launcher has **Check for engine update**, **Install** and **Use earlier engine**. Detection is a separate call (`checkForUpdate`) that a later scheduled check can use; nothing checks automatically.
 
@@ -66,11 +69,25 @@ Wi-Fi stayed on. The original APKs were restored by hash and the downloaded engi
 
 Sizes: internal ARM64 debug APK 99,823,985 B, 220,503 KiB installed code; ordinary ARM64 debug APK 58,944,100 B; unsigned release APK 1,576,585 B.
 
+## Recovery verification (Phase 1.2E.22)
+
+Same device. [EngineRecoveryDeviceTest](../app/src/androidTest/java/me/ditom/downwind/EngineRecoveryDeviceTest.kt) holds the device cases; the network case runs only with `-e engineNetwork <release tag>` (add `-e restoreData true` when mobile data was on).
+
+| Case | Result |
+| --- | --- |
+| Engine package that raises on import (offline) | Reported as `engine_load_failed`; the listing path emitted its fallback marker; the same interpreter then passed the full check on a working engine |
+| Cancel while the engine file was downloading | Failed in 102 ms |
+| Wi-Fi and mobile data turned off mid-download | Failed in 435 ms |
+| In the app: **Cancel**, install with no network, then install | "Update cancelled.", "Could not download the update. Nothing changed.", then 2026.12.06 activated with no staged files left |
+| JVM: cancel or reset mid-file, early end, cancel during the check, incompatible release | Active engine unchanged, staging removed |
+
+Not exercised end to end: the pointer rollback after a failed import in the running app, which would need a validly signed release that cannot import. Cancelling a connection that stalls without dropping was not timed; the read timeout is 15 s.
+
 ## Limitations
 
 - **A new release can still need an app change.** The app depends on private extractor hooks, the EJS provider, its request allowlist and the embedded Python version (2026.12.06 already requires Python 3.11). 2026.12.06 needed the request policy changes above. The check rejects what it can detect offline; it cannot prove that a release will solve a live challenge.
 - **Updated engine code is trusted code.** It runs in the main app process with the app's permissions. The Python request policy is not a boundary against it. Authenticity of the release is the protection.
 - The pinned key came from the upstream repository over TLS. Rotating it needs an app update. Nothing detects a withheld update.
 - Only yt-dlp and EJS update. CPython, certifi, OpenSSL, FFmpeg and V8 need a new APK.
-- Not exercised on the device: import-failure fallback, update cancellation or loss of network during an update, and the QuickJS debug probe. Live `sig` challenges, other videos, API 29 and 16 KB devices remain open.
+- Not exercised on the device: the QuickJS debug probe. Live `sig` challenges, API 29 and 16 KB devices remain open. Other videos are covered in [Live compatibility](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e22-general-videos-and-recovery).
 - Google Play restricts downloading executable code. Review this before any Play distribution.

@@ -5,6 +5,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import me.ditom.downwind.transfer.MediaInspection
 import me.ditom.downwind.transfer.ProgressiveTransfer
+import me.ditom.downwind.transfer.TransferException
 import me.ditom.downwind.transfer.TransferFailure
 import me.ditom.downwind.transfer.TransferJob
 import me.ditom.downwind.transfer.TransferProgress
@@ -19,6 +20,20 @@ import org.junit.rules.TemporaryFolder
 class ProgressiveTransferTest {
     @get:Rule val cache = TemporaryFolder()
     private val valid = TransferRequest("https://transfer.invalid/video.mp4", 10, 10_000)
+
+    @Test
+    fun streamLimitIsRaisedOnlyForTheCallerThatAsksForIt() {
+        val bytes = 40L * 1024 * 1024
+        val request = TransferRequest("https://media.invalid/video.mp4", bytes, 30_000, bytes)
+        val ordinary = ProgressiveTransfer(cache.root) { _, _, _ -> error("Unexpected engine call") }
+        assertEquals(TransferResult.Failure(TransferFailure.INVALID_INPUT), ordinary.stage(request))
+        var reached = false
+        ProgressiveTransfer(cache.root, 30_000, 96L * 1024 * 1024) { _, _, _ ->
+            reached = true
+            throw TransferException(TransferFailure.INTERRUPTED)
+        }.stage(request)
+        assertTrue(reached)
+    }
 
     @Test fun rejectsInvalidRequestsBeforeStagingOrCallingEngine() {
         val transfer = ProgressiveTransfer(cache.root) { _, _, _ -> error("Unexpected engine call") }

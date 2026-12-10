@@ -32,6 +32,9 @@ import me.ditom.downwind.probe.ReviewedReferencePlayers
 import me.ditom.downwind.probe.SolverProgram
 import me.ditom.downwind.probe.V8DeviceProbe
 
+/** Largest stream the range downloader accepts. Matches RANGE_STREAM_LIMIT in downwind_https.py. */
+internal const val RANGE_STREAM_BYTES = 96L * 1024 * 1024
+
 internal fun interface EvaluationTransport {
     fun evaluate(source: ByteArray): ByteArray
 }
@@ -105,7 +108,7 @@ internal class PythonEngine(
             ReviewedReferencePlayers.load(context.assets)
                 ?: return "Metadata preflight FAIL | reviewed_profiles_unavailable"
         } else null
-        val deadline = SystemClock.elapsedRealtime() + 30_000
+        val deadline = SystemClock.elapsedRealtime() + METADATA_MILLIS
         return try {
             val home = prepareInterpreter(context, mutableListOf())
             val script = File.createTempFile("youtube-metadata-", ".py", home)
@@ -159,6 +162,8 @@ internal class PythonEngine(
     private companion object {
         const val ASSETS = "python-probe"
         const val TAG = "DownwindEngine"
+        // A first listing after installation took 27 seconds on the test device.
+        const val METADATA_MILLIS = 45_000L
         val metadataReadySource = "console.log(JSON.stringify({ready:true}));".encodeToByteArray()
         val programHeader = "//downwind-program\n".encodeToByteArray()
         val enginePath = Regex("[A-Za-z0-9_./=~-]+")
@@ -191,12 +196,12 @@ internal class PythonEngine(
         onValidation: () -> Unit = {},
         claim: () -> Unit = {},
     ): TransferResult {
-        val maxTimeout = if (scenario == "REFERENCE_VIDEO" || scenario == "REFERENCE_AUDIO" ||
-            scenario.startsWith("INTERNAL_RANGE_")
-        ) {
+        val ranged = scenario.startsWith("INTERNAL_RANGE_")
+        val maxTimeout = if (ranged || scenario == "REFERENCE_VIDEO" || scenario == "REFERENCE_AUDIO") {
             TransferRequest.MAX_TIMEOUT_MILLIS
         } else 30_000L
-        val engine = ProgressiveTransfer(context.cacheDir, maxTimeout) { input, file, checkpoint ->
+        val maxStream = if (ranged) RANGE_STREAM_BYTES else TransferRequest.DEFAULT_MAX_BYTES
+        val engine = ProgressiveTransfer(context.cacheDir, maxTimeout, maxStream) { input, file, checkpoint ->
             try {
                 checkpoint(null)
                 claim()

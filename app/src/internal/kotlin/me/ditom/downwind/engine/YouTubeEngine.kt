@@ -39,6 +39,7 @@ internal data class YouTubeMetadata(
 )
 
 internal class YouTubeListing(
+    val videoId: String,
     val metadata: YouTubeMetadata,
     private val plans: Map<YouTubeFormat, YouTubePlan>,
 ) {
@@ -112,33 +113,41 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         }
 
     private fun install(version: String, cancellation: CancellationSignal): UpdateInstall {
-        var staging: File? = null
-        try {
-            val directory = engines.newStaging().also { staging = it }
-            EngineReleases.download(version, directory, System.nanoTime() + DOWNLOAD_NANOS) { cancellation.isCanceled }
-            engines.inspect(directory, version)?.let {
-                return UpdateInstall.Failed("The update was rejected (${it.name.lowercase()}). Nothing changed.")
-            }
-            val report = python.readMetadata(context, "internal_engine_check.py", version, cancellation,
-                reviewedV8 = true, report = { Log.i(TAG, it) }, engine = File(directory, EngineStore.ENGINE))
-            if (cancellation.isCanceled) return UpdateInstall.Failed("Update cancelled.")
-            if (report != "Engine check PASS") {
-                Log.w(TAG, report.substringBefore('\n'))
-                return UpdateInstall.Failed("This engine is not compatible with this app build. Nothing changed.")
-            }
-            val engine = engines.activate(directory, version)
-                ?: return UpdateInstall.Failed("The update could not be activated. Nothing changed.")
-            return UpdateInstall.Installed(engine)
-        } catch (_: IOException) {
-            return UpdateInstall.Failed(
-                if (cancellation.isCanceled) "Update cancelled." else "Could not download the update. Nothing changed.")
-        } finally {
-            staging?.deleteRecursively()
+        val outcome = engines.install(
+            version,
+            cancelled = { cancellation.isCanceled },
+            download = {
+                EngineReleases.download(version, it, System.nanoTime() + DOWNLOAD_NANOS, { cancellation.isCanceled })
+            },
+            compatible = { file ->
+                val report = python.readMetadata(context, "internal_engine_check.py", version, cancellation,
+                    reviewedV8 = true, report = { Log.i(TAG, it) }, engine = file)
+                if (report != "Engine check PASS") Log.w(TAG, report.substringBefore('\n'))
+                report == "Engine check PASS"
+            },
+        )
+        return when (outcome) {
+            is InstallOutcome.Installed -> UpdateInstall.Installed(outcome.engine)
+            is InstallOutcome.Rejected -> UpdateInstall.Failed(
+                "The update was rejected (${outcome.reason.name.lowercase()}). Nothing changed.")
+            InstallOutcome.Cancelled -> UpdateInstall.Failed("Update cancelled.")
+            InstallOutcome.DownloadFailed -> UpdateInstall.Failed("Could not download the update. Nothing changed.")
+            InstallOutcome.Incompatible ->
+                UpdateInstall.Failed("This engine is not compatible with this app build. Nothing changed.")
+            InstallOutcome.ActivationFailed ->
+                UpdateInstall.Failed("The update could not be activated. Nothing changed.")
         }
     }
 
-    fun fetch(url: String, cancellation: CancellationSignal, onResult: (ListingResult) -> Unit) {
-        if (url != PythonProbe.REFERENCE_URL) {
+    /** [onEngineFallback] reports that a downloaded engine failed to load and was taken out of use. */
+    fun fetch(
+        url: String,
+        cancellation: CancellationSignal,
+        onEngineFallback: (InstalledEngine) -> Unit,
+        onResult: (ListingResult) -> Unit,
+    ) {
+        val videoId = YouTubeUrl.videoId(url)
+        if (videoId == null) {
             onResult(ListingResult.Failed(ListingFailure.UNSUPPORTED_URL))
             return
         }
@@ -146,18 +155,20 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             val started = SystemClock.elapsedRealtime()
             val engine = engines.active()
             Log.i(TAG, "listing engine=${engine.version} bundled=${engine.bundled}")
-            val report = python.readMetadata(context, "internal_youtube.py", url, cancellation, reviewedV8 = true, report = {
+            val report = python.readMetadata(context, "internal_youtube.py", YouTubeUrl.canonical(videoId), cancellation, reviewedV8 = true, report = {
                 if (it.startsWith("Live V8 admission ") || it.startsWith("Evaluator job ")) Log.i(TAG, it)
             }, engine = engine.file)
             if (!engine.bundled && report.lineSequence().any { it == "Engine load failed" }) {
-                Log.w(TAG, "engine load failed, now active=${engines.rollback().version}")
+                val restored = engines.rollback()
+                Log.w(TAG, "engine load failed, now active=${restored.version}")
+                onEngineFallback(restored)
             }
             val status = report.substringBefore('\n')
             report.lineSequence().drop(1).filter { it.startsWith("Player evidence ") }.forEach { Log.i(TAG, it) }
             val result = when {
                 cancellation.isCanceled || status.endsWith("| cancelled") -> ListingResult.Cancelled
                 status.startsWith("{") -> try {
-                    ListingResult.Found(parseListing(JSONObject(status)))
+                    ListingResult.Found(parseListing(videoId, JSONObject(status)))
                 } catch (_: Exception) {
                     ListingResult.Failed(ListingFailure.EXTRACTION)
                 }
@@ -185,7 +196,8 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         val sources = plan.sources()
         val inputBytes = sources.sumOf { it.maxBytes }
         val outputLimit = minOf(MAX_OUTPUT, inputBytes + maxOf(4 * MIB, inputBytes / 10))
-        val processor = MediaPostprocessor(context.cacheDir, mediaTools, outputLimit, stageTimeoutMillis = 60_000)
+        val processor = MediaPostprocessor(context.cacheDir, mediaTools, outputLimit, stageTimeoutMillis = 60_000,
+            inputByteLimit = MAX_STREAM)
         val rangeTransfer = python.referencePlanTransfer(context, sources, selection.itags)
         val transfer = DownloadTransfer { request, job, update ->
             if (request == sources.first() && !hasSpace(inputBytes, outputLimit)) {
@@ -196,7 +208,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         }
         val started = SystemClock.elapsedRealtime()
         return coordinator.start(
-            displayName = "Downwind-FaX-uawBMJw-${format.filenameSuffix}",
+            displayName = "Downwind-${listing.videoId}-${format.filenameSuffix}",
             plan = plan,
             transfer = transfer,
             processor = processor,
@@ -208,7 +220,9 @@ internal class YouTubeEngine private constructor(private val context: Context) {
                     is DownloadOutcome.SavedWithoutMetadata -> outcome.publication.bytes
                     else -> 0L
                 }
+                val failed = result.outcome as? DownloadOutcome.TransferFailed
                 Log.i(TAG, "download format=${format.filenameSuffix} result=${result.outcome.javaClass.simpleName} " +
+                    (failed?.let { "reason=${it.reason} stream=${it.stream} " } ?: "") +
                     "elapsed_ms=${SystemClock.elapsedRealtime() - started} published_bytes=$bytes")
                 onResult(result)
             },
@@ -226,8 +240,8 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         false
     }
 
-    private fun parseListing(report: JSONObject): YouTubeListing {
-        check(report.getString("status") == "ok" && report.getString("video_id") == "FaX-uawBMJw")
+    private fun parseListing(videoId: String, report: JSONObject): YouTubeListing {
+        check(report.getString("status") == "ok" && report.getString("video_id") == videoId)
         val sources = report.getJSONArray("private_pair")
         check(sources.length() <= 8)
         val video = sortedMapOf<Int, Source>()
@@ -271,7 +285,9 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             formatCount = report.getInt("format_count"),
             formats = plans.keys.toList(),
         )
-        return YouTubeListing(metadata, plans)
+        Log.i(TAG, "listing formats extracted=${metadata.formatCount} offered=" +
+            plans.keys.joinToString(",") { it.filenameSuffix })
+        return YouTubeListing(videoId, metadata, plans)
     }
 
     private data class Source(val itag: String, val request: TransferRequest)
@@ -280,7 +296,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         "dns_failed", "network_error", "tls_error", "network_busy", "upstream_http_error" -> ListingFailure.NETWORK
         "deadline", "request_timeout", "evaluator_timeout" -> ListingFailure.TIMEOUT
         "evaluator_input_denied", "reference_player_denied" -> ListingFailure.UNREVIEWED_PLAYER
-        "player_access_denied" -> ListingFailure.ACCESS
+        "player_access_denied", "public_video_required" -> ListingFailure.ACCESS
         "runtime_unavailable", "reviewed_profiles_unavailable", "evaluator_init", "evaluator_unavailable",
         "evaluator_failed" -> ListingFailure.RUNTIME
         else -> ListingFailure.EXTRACTION
@@ -290,7 +306,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         private const val TAG = "DownwindInternal"
         private val failureCode = Regex("[A-Za-z0-9_]{1,64}")
         private const val MIB = 1024L * 1024
-        private const val MAX_STREAM = 96 * MIB
+        private const val MAX_STREAM = RANGE_STREAM_BYTES
         private const val MAX_INPUT = 112 * MIB
         private const val MAX_OUTPUT = 128 * MIB
         private const val FINALIZATION_MS = 120_000L

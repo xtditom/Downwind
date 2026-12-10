@@ -43,6 +43,7 @@ internal class MediaPostprocessor(
     private val tools: NativeMediaTools,
     private val outputByteLimit: Long = MAX_OUTPUT_BYTES,
     private val stageTimeoutMillis: Int = 30_000,
+    private val inputByteLimit: Long = MAX_INPUT_BYTES,
 ) {
     private val active = AtomicBoolean()
 
@@ -72,7 +73,7 @@ internal class MediaPostprocessor(
             fun input(file: File): File {
                 if (!Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) fail(MediaPostprocessFailure.MISSING_INPUT)
                 val resolved = file.toPath().toRealPath()
-                if (!resolved.startsWith(cache.toPath()) || Files.size(resolved) !in 1..MAX_INPUT_BYTES) {
+                if (!resolved.startsWith(cache.toPath()) || Files.size(resolved) !in 1..inputByteLimit) {
                     fail(MediaPostprocessFailure.INCOMPATIBLE_INPUT)
                 }
                 return resolved.toFile()

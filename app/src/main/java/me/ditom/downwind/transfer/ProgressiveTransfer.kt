@@ -30,6 +30,7 @@ internal data class TransferRequest(
 
     companion object {
         const val MAX_TIMEOUT_MILLIS = 900_000L
+        const val DEFAULT_MAX_BYTES = 32L * 1024 * 1024
     }
 }
 internal data class TransferProgress(val downloadedBytes: Long, val totalBytes: Long?)
@@ -70,6 +71,7 @@ internal class TransferException(val failure: TransferFailure) : Exception()
 internal class ProgressiveTransfer(
     private val privateCache: File,
     private val maxTimeoutMillis: Long = 30_000,
+    private val maxBytes: Long = TransferRequest.DEFAULT_MAX_BYTES,
     private val transferAndInspect: (
         TransferRequest, File, (TransferProgress?) -> Unit,
     ) -> MediaInspection,
@@ -128,7 +130,7 @@ internal class ProgressiveTransfer(
     }
 
     private fun valid(request: TransferRequest): Boolean {
-        if (request.maxBytes !in 1..32L * 1024 * 1024 ||
+        if (request.maxBytes !in 1..maxBytes ||
             request.timeoutMillis !in 1..minOf(maxTimeoutMillis, TransferRequest.MAX_TIMEOUT_MILLIS)) return false
         if (request.timeoutMillis > 30_000 && request.expectedBytes == null) return false
         if (request.expectedBytes?.let { it !in 1..request.maxBytes } == true) return false

@@ -8,7 +8,7 @@ This file adds codebase orientation only. Start milestone work from [docs/STATUS
 
 ## What the app is right now
 
-Downwind is now a public, on-device YouTube downloader for Android (Kotlin, Compose, single `:app` module, `me.ditom.downwind`, minSdk 29, compile/target 37, `arm64-v8a`). It is a prototype: the ordinary launcher still shows a placeholder greeting. The working download flow exists only in an opt-in internal debug build, and it admits only the single approved reference URL (`PythonProbe.REFERENCE_URL`).
+Downwind is now a public, on-device YouTube downloader for Android (Kotlin, Compose, single `:app` module, `me.ditom.downwind`, minSdk 29, compile/target 37, `arm64-v8a`). It is a prototype: the ordinary launcher still shows a placeholder greeting. The working download flow exists only in an opt-in internal debug build, which accepts single public video links.
 
 ## Source layout
 

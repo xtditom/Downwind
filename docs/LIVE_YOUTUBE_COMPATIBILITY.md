@@ -1,5 +1,43 @@
 # Controlled live YouTube compatibility
 
+## Phase 1.2E.22 general videos and recovery
+
+Started at `b0d57a1`. Infinix X6837, Android 13 / API 33, ARM64, 4 KiB pages, internal debug build, driven through the app on December 10, 2026. The owner approved four videos in addition to the reference.
+
+The internal build now accepts any single-video link (`watch`, `youtu.be`, `shorts`, mobile and music hosts). [YouTubeUrl](../app/src/debug/java/me/ditom/downwind/engine/YouTubeUrl.kt) keeps only the video ID, and each job stays bound to that ID by the same request policy. Private, age-restricted, live and past-livestream videos are still refused.
+
+| Video | Offered video heights | Downloaded and saved |
+| --- | --- | --- |
+| `FaX-uawBMJw` (reference) | 144, 360, 720, 1080 | 1080p, 32,782,331 B, byte-identical to the 1.2E.20 export |
+| `aqz-KE-bpKQ` (Big Buck Bunny, 60 fps, 10:35) | 144–720 | 720p, 105,397,360 B in 35.7 s |
+| `eRsGyueVLvQ` (Sintel, widescreen, 14:48) | 144–720 | 720p, 73,564,448 B in 26.9 s |
+| `jNQXAC9IVRw` (Me at the zoo, 0:19) | 144–360 on 2026.12.06, 144–240 bundled | 240p, 744,361 B; HE-AAC, 117,349 B |
+| `hCVBSsjjyUo` (widescreen, 4:47) | 144–720 | 720p, 55,122,103 B in 17.4 s on the second attempt |
+
+The five new outputs passed a host FFmpeg decode of every track to the end. Playback in a device player was not repeated for them.
+
+### Defects found and fixed
+
+| Observed | Cause | Change |
+| --- | --- | --- |
+| Sintel and `hCVBSsjjyUo` offered audio only | Video was accepted only at exactly 144, 240, … 1080 pixels high | The itag alone fixes the quality tier |
+| Any stream over 32 MiB failed at once with `INVALID_INPUT` | The download and merge guards never matched the build's own 96 MiB stream and 112 MiB input limits | Both limits are parameters; only the internal range download raises them |
+| Listings sometimes timed out after about 6 s (twice, then reproduced as a DNS stall) | A 5 s request budget was too short; the likely cause is Android retrying a lost DNS query after about 5 s | 10 s per request, 45 s per listing. 12 consecutive listings then succeeded; the slowest first listing seen was 26.7 s |
+
+From code review, not reproduced: a listing that fell back from a broken engine and succeeded still showed the updated engine as active. It now reports the fallback. Transfer failures now log their reason name.
+
+### Open
+
+- **Media redirects fail the download.** The first `hCVBSsjjyUo` attempt got HTTP 302 for its first video range and ended as "unexpected media response". A new listing and download succeeded. The range downloader rejects every redirect by design; following a bounded number of them, each checked against the same `googlevideo.com` rules, is the proposed fix and needs approval.
+- Long or high-bitrate videos lose their larger qualities without saying why (1080p was not offered for Sintel or Big Buck Bunny).
+- 60 fps (itags 298 and 299), VP9, AV1, Opus and alternate audio-track IDs are not offered. Multi-audio videos were not tried.
+- Whether any of these jobs carried a live `sig` challenge was not recorded; it remains unverified.
+- The test device froze the app process when no activity was visible (seen during instrumentation). A download that continues in the background is unverified.
+
+Checks: 22 JVM tests, lint, the ordinary and internal debug builds and the release build passed. Device tests: 9 recovery, admission and multistream tests passed before the size-limit change (the network case passed in a separate earlier run), and 8 multistream and merge tests passed on the final code, with one opt-in demonstration skipped. Internal ARM64 debug APK 99,837,577 B, 220,887 KiB installed code; ordinary ARM64 debug APK 58,955,080 B; unsigned release APK 1,576,585 B.
+
+The original app and test APKs were restored by hash, the downloaded engine was removed, and keep-awake, Wi-Fi and mobile data were returned to their earlier settings. The new exports were retained in `Downloads/Downwind`.
+
 ## Phase 1.2E.20 reviewed player catalog and HD qualification
 
 Started at `5a95af4`. The initial approved host capture returned `98ec7f09-tv` with the existing player and executable digests. The Infinix X6837 received `b6fad11a-tv` and rejected its different executable digest before evaluation. The Phase 1.2E.17 trace also records `b6fad11a` for an earlier rejection. A fresh app session received `98ec7f09-tv` again and listed nine formats and ten download choices. This establishes coexistence of both revisions. The upstream selection rule is unknown.

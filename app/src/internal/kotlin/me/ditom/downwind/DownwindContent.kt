@@ -47,7 +47,7 @@ internal fun DownwindContent(activity: ComponentActivity, modifier: Modifier) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Downwind", style = MaterialTheme.typography.headlineMedium)
-        Text("Internal build · approved reference video only")
+        Text("Internal build · download only videos you are allowed to")
         OutlinedTextField(
             value = model.url,
             onValueChange = model::setVideoUrl,
