@@ -1,6 +1,10 @@
 # Development status
 
-**Current milestone** — Phase 1.2E.15, bounded V8 qualification. Clean local `main` and the locally recorded `origin/main` both pointed to `8762ec3` at the start.
+**Current milestone** — Phase 1.2E.16, actual-player reference qualification. The exact `98ec7f09-tv` capture contains two `n` challenges and no signature challenges. The owner authorized offline execution once the reference meets the security requirements. The installed Windows Node binary passed cache-only signature verification but predates the project's security-current Node pin. The authenticated Android QuickJS evaluator cannot fit the retained AST within its existing 64 MiB heap, based on a conservative 84,293,704 B lower bound. No eligible reference was available offline, so independent answers and build #10 replay remain pending. The Android replay patch is unapplied. Both original APKs still match their backups and no evaluator workers remain. [Reference eligibility evidence](REFERENCE_EXTRACTION.md#phase-12e16-reference-eligibility)
+
+## Historical Phase 1.2E.15 checkpoint
+
+Clean local `main` and the locally recorded `origin/main` both pointed to `8762ec3` at the start.
 
 | Area | Phase 1.2E.15 checkpoint |
 | --- | --- |
