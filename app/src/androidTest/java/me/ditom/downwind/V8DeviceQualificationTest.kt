@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -70,8 +72,20 @@ class V8DeviceQualificationTest {
     }
 
     @Test
-    fun guardedStartup() {
-        requireOptIn()
+    fun guardedStartup() = withForegroundEvaluator { evaluator, foreground ->
+        withBoundaryFixture { token ->
+            val result = foreground.evaluate { evaluator.evaluate(
+                V8DeviceProbe.STARTUP_SOURCE.encodeToByteArray(), mode = Mode.V8_STARTUP,
+                fixture = token, cancellation = foreground.signal,
+                operationDeadline = SystemClock.elapsedRealtime() + 30_000,
+            ) }
+            check(result.status == Status.OK) { "Guarded V8 startup returned ${result.status}" }
+            check(result.workerPid > 0 && !result.diedBeforeUnbind && result.boundary)
+            check(result.bytes.decodeToString(throwOnInvalidSequence = true) == "{\"answer\":42}")
+        }
+    }
+
+    private fun withBoundaryFixture(block: (String) -> Unit) {
         val token = "evaluator-" + UUID.randomUUID().toString().replace("-", "")
         val markers = listOf(File(context.filesDir, token), File(context.cacheDir, token))
         try {
@@ -79,16 +93,7 @@ class V8DeviceQualificationTest {
                 marker.writeText("trusted offline boundary fixture")
                 check(marker.readText() == "trusted offline boundary fixture")
             }
-            withForegroundEvaluator { evaluator, foreground ->
-                val result = foreground.evaluate { evaluator.evaluate(
-                    V8DeviceProbe.STARTUP_SOURCE.encodeToByteArray(), mode = Mode.V8_STARTUP,
-                    fixture = token, cancellation = foreground.signal,
-                    operationDeadline = SystemClock.elapsedRealtime() + 30_000,
-                ) }
-                check(result.status == Status.OK) { "Guarded V8 startup returned ${result.status}" }
-                check(result.workerPid > 0 && !result.diedBeforeUnbind && result.boundary)
-                check(result.bytes.decodeToString(throwOnInvalidSequence = true) == "{\"answer\":42}")
-            }
+            block(token)
         } finally {
             markers.forEach { marker -> check(!marker.exists() || marker.delete()) }
         }
@@ -245,7 +250,71 @@ class V8DeviceQualificationTest {
         }
     }
 
-    private fun verifyListingAnswer(fixture: String, bytes: ByteArray) {
+    @Test
+    fun boundedMixedWorkload() = withForegroundEvaluator { evaluator, foreground ->
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        assumeTrue("Requires the opt-in mixed EJS fixture", "listing-mixed.js" in assets.list("").orEmpty())
+        val source = assets.open("listing-mixed.js").use { it.readBytes() }
+        check(V8DeviceProbe.isTrustedFixture(source))
+        withBoundaryFixture { token ->
+            val result = foreground.evaluate {
+                evaluator.evaluate(source, mode = Mode.V8_BOUNDED_FIXTURE, fixture = token,
+                    cancellation = foreground.signal, operationDeadline = SystemClock.elapsedRealtime() + 30_000)
+            }
+            expect(result, Status.OK)
+            check(result.workerPid > 0 && result.boundary && !result.diedBeforeUnbind)
+            verifyListingAnswer("listing-mixed", result.bytes, reportPhases = false)
+            Log.i("DownwindCompare", "bounded_mixed_answers_verified pid=${result.workerPid}")
+        }
+    }
+
+    @Test
+    fun boundedLifecycle() = withForegroundEvaluator { evaluator, foreground ->
+        val startup = V8DeviceProbe.STARTUP_SOURCE.encodeToByteArray()
+        val cpu = V8DeviceProbe.CPU.encodeToByteArray()
+        val pids = mutableSetOf<Int>()
+
+        fun run(label: String, source: ByteArray, mode: Mode, status: Status,
+                cancellation: CancellationSignal = foreground.signal, armed: (() -> Unit)? = null): IsolatedEvaluator.Outcome {
+            Log.i("DownwindCompare", "bounded_case $label")
+            val result = foreground.evaluate {
+                evaluator.evaluate(source, mode = mode, cancellation = cancellation, armed = armed,
+                    operationDeadline = SystemClock.elapsedRealtime() + 30_000)
+            }
+            expect(result, status)
+            check(result.workerPid > 0 && pids.add(result.workerPid))
+            if (status != Status.OK) check(result.bytes.isEmpty())
+            return result
+        }
+
+        val tooLong = evaluator.evaluate(startup, mode = Mode.V8_BOUNDED_STARTUP,
+            budget = V8DeviceProbe.BOUNDED_PARENT_MS + 1)
+        check(expect(tooLong, Status.BAD_INPUT).workerPid == -1)
+        run("source-denied", "console.log('{}');".encodeToByteArray(), Mode.V8_BOUNDED_FIXTURE, Status.BAD_INPUT)
+
+        val handler = Handler(Looper.getMainLooper())
+        val cancellation = CancellationSignal()
+        val cancel = Runnable {
+            Log.i("DownwindCompare", "bounded_cancel_requested")
+            cancellation.cancel()
+        }
+        try {
+            val cancelled = run("cancel", cpu, Mode.V8_BOUNDED_FIXTURE, Status.CANCELLED, cancellation) {
+                check(handler.postDelayed(cancel, 1_500))
+            }
+            check(!cancelled.diedBeforeUnbind)
+        } finally {
+            handler.removeCallbacks(cancel)
+        }
+
+        check(run("cpu", cpu, Mode.V8_BOUNDED_FIXTURE, Status.WORKER_DIED).diedBeforeUnbind)
+        check(run("wall", startup, Mode.V8_BOUNDED_WALL, Status.WORKER_DIED).diedBeforeUnbind)
+        check(run("rss-stop", startup, Mode.V8_BOUNDED_RSS_PROBE, Status.WORKER_DIED).diedBeforeUnbind)
+        val recovered = run("recovery", startup, Mode.V8_BOUNDED_STARTUP, Status.OK)
+        check(recovered.bytes.decodeToString(throwOnInvalidSequence = true) == "{\"answer\":42}")
+    }
+
+    private fun verifyListingAnswer(fixture: String, bytes: ByteArray, reportPhases: Boolean = true) {
         val envelope = JSONObject(bytes.decodeToString(throwOnInvalidSequence = true))
         if (fixture == "heap-lower" || fixture == "heap-upper") {
             val count = if (fixture == "heap-lower") 240_000L else 1_280_000L
@@ -255,7 +324,7 @@ class V8DeviceQualificationTest {
         }
         val mixed = fixture == "listing-mixed"
         val result = if (mixed) envelope.getJSONObject("result") else envelope
-        if (mixed) {
+        if (mixed && reportPhases) {
             val stamps = envelope.getJSONArray("stamps")
             check(stamps.length() == 8)
             val times = (0 until stamps.length()).map(stamps::getLong)

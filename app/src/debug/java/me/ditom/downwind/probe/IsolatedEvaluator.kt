@@ -1,5 +1,6 @@
 package me.ditom.downwind.probe
 
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -62,7 +63,7 @@ internal class IsolatedEvaluator(
         mode: Mode = Mode.NORMAL,
         fixture: String = "",
         declaredLength: Int = source.size,
-        budget: Long = 7000,
+        budget: Long = if (mode.bounded) V8DeviceProbe.BOUNDED_PARENT_MS else 7000,
         cancellation: CancellationSignal? = null,
         operationDeadline: Long = Long.MAX_VALUE,
         armed: (() -> Unit)? = null,
@@ -71,10 +72,31 @@ internal class IsolatedEvaluator(
         try {
             if (unsafeToRebind.get()) return Outcome(Status.TEARDOWN_ERROR)
             if (source.isEmpty() || source.size > EvaluatorProtocol.SOURCE_LIMIT) return Outcome(Status.BAD_INPUT)
+            if (mode.bounded) {
+                if (budget !in 1..V8DeviceProbe.BOUNDED_PARENT_MS) return Outcome(Status.BAD_INPUT)
+                if (!hasBoundedMemoryHeadroom()) return Outcome(Status.LOAD_ERROR)
+            }
             return transact(source, mode, fixture, declaredLength, budget, cancellation, operationDeadline, armed)
         } finally {
             inFlight.set(false)
         }
+    }
+
+    private fun hasBoundedMemoryHeadroom(): Boolean {
+        val info = ActivityManager.MemoryInfo()
+        context.getSystemService(ActivityManager::class.java).getMemoryInfo(info)
+        val available = try {
+            File("/proc/meminfo").useLines { lines ->
+                lines.firstOrNull { it.startsWith("MemAvailable:") }
+                    ?.split(Regex("\\s+"))?.getOrNull(1)?.toLongOrNull()
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+        report("Bounded evaluator admission availableKiB=$available lowMemory=${info.lowMemory}")
+        return !info.lowMemory && available != null && available >= V8DeviceProbe.BOUNDED_MIN_AVAILABLE_KIB
     }
 
     private fun transact(

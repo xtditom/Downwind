@@ -8,8 +8,14 @@ import me.ditom.downwind.probe.EvaluatorProtocol.Status
 
 internal object V8DeviceProbe {
     private const val LIBRARY = "downwind_v8_device_probe"
+    const val BOUNDED_CPU_SECONDS = 8
+    const val BOUNDED_WALL_MS = 12_000
+    const val BOUNDED_PARENT_MS = 14_000L
+    const val BOUNDED_RSS_KIB = 512 * 1024
+    const val BOUNDED_MIN_AVAILABLE_KIB = 2 * 1024 * 1024
     const val STARTUP_SOURCE = "new ArrayBuffer(3).byteLength + 39"
     private const val STARTUP_SHA256 = "d3eb6f95c4e195a980f616a39a72f9aab28d99250814402c6f435101bec7cf2c"
+    private const val MIXED_SHA256 = "830858442a25876067c2fadaa20d0837380fb1a79dde478b3a30a95896248662"
     const val CPU = "for (;;) {}"
     const val OUTPUT_LIMIT = "console.log('x'.repeat(262145));"
     const val BAD_JSON = "console.log('{\"x\":1,\"x\":2}');"
@@ -26,7 +32,7 @@ internal object V8DeviceProbe {
         "25eb848b67bfee15ec61de0a764615b7071bcb56e833d9d6cfda663b375058cd",
         "20fe888ab5b092e00596ab3d82fb098ea72d1405860800a0ac65bfc54a19a686",
         "1126877694966d3764765f5d09d49d3789b6e3b8eec9c51529e053ac8223b30d",
-        "830858442a25876067c2fadaa20d0837380fb1a79dde478b3a30a95896248662",
+        MIXED_SHA256,
         "af8a531d35b56ed048176598e659905ec10113b283f855ec9ab085e3613a3664",
         "9b54628880361b68e0f2278f2d19bb1d6fb6b1a560ec88ecd23a6735eb650e5a",
         "679f6bba80a897571f7a099b57e32da094304381bb92703a3c1e670ac578a3e7",
@@ -43,11 +49,14 @@ internal object V8DeviceProbe {
 
     fun isTrustedFixture(source: ByteArray): Boolean = digest(source) in fixtureDigests
 
-    fun evaluate(source: ByteArray, startup: Boolean): ByteArray {
+    fun evaluate(source: ByteArray, startup: Boolean, bounded: Boolean): ByteArray {
         val hash = digest(source)
-        if (if (startup) hash != STARTUP_SHA256 else hash !in fixtureDigests && hash !in controlDigests) {
-            return byteArrayOf(Status.BAD_INPUT.ordinal.toByte())
+        val trusted = when {
+            startup -> hash == STARTUP_SHA256
+            bounded -> hash == MIXED_SHA256 || hash == digest(CPU.encodeToByteArray())
+            else -> hash in fixtureDigests || hash in controlDigests
         }
+        if (!trusted) return byteArrayOf(Status.BAD_INPUT.ordinal.toByte())
 
         Log.i("DownwindV8", "guarded_library_load_start")
         try {
@@ -58,8 +67,8 @@ internal object V8DeviceProbe {
             return byteArrayOf(Status.LOAD_ERROR.ordinal.toByte())
         }
         Log.i("DownwindV8", "guarded_library_load_done")
-        return nativeEvaluate(source, startup).also { Log.i("DownwindV8", "native_status=${it[0]}") }
+        return nativeEvaluate(source, startup, bounded).also { Log.i("DownwindV8", "native_status=${it[0]}") }
     }
 
-    @JvmStatic private external fun nativeEvaluate(source: ByteArray, startup: Boolean): ByteArray
+    @JvmStatic private external fun nativeEvaluate(source: ByteArray, startup: Boolean, bounded: Boolean): ByteArray
 }

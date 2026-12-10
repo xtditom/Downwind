@@ -204,10 +204,11 @@ void RunFixture(v8::Isolate* isolate, const char* bytes, int length, bool startu
   }
 }
 
-void RunJob(const char* bytes, int length, bool startup, Result* result) {
+void RunJob(const char* bytes, int length, bool startup, bool bounded, Result* result) {
   result->status = kLoadError;
   rlimit cpu{};
-  if (getrlimit(RLIMIT_CPU, &cpu) != 0 || cpu.rlim_cur != 5 || cpu.rlim_max != 5) return;
+  const rlim_t cpu_limit = bounded ? 8 : 5;
+  if (getrlimit(RLIMIT_CPU, &cpu) != 0 || cpu.rlim_cur != cpu_limit || cpu.rlim_max != cpu_limit) return;
   const auto initialized_at = Millis(CLOCK_MONOTONIC);
   Stage("initialize_icu");
   v8::V8::SetFlagsFromString("--jitless --no-expose-wasm");
@@ -225,8 +226,8 @@ void RunJob(const char* bytes, int length, bool startup, Result* result) {
   ProbeAllocator allocator;
   v8::Isolate::CreateParams params;
   params.array_buffer_allocator = &allocator;
-  params.constraints.set_max_old_generation_size_in_bytes(64 * kMiB);
-  params.constraints.set_max_young_generation_size_in_bytes(16 * kMiB);
+  params.constraints.set_max_old_generation_size_in_bytes((bounded ? 192 : 64) * kMiB);
+  params.constraints.set_max_young_generation_size_in_bytes((bounded ? 32 : 16) * kMiB);
   const auto stack = VerifiedStackLimit();
   params.constraints.set_stack_limit(reinterpret_cast<uint32_t*>(stack));
   __android_log_print(ANDROID_LOG_INFO, kTag, "cpu_limit=%llu stack_bytes=%zu",
@@ -235,8 +236,12 @@ void RunJob(const char* bytes, int length, bool startup, Result* result) {
   if (isolate != nullptr) {
     v8::HeapStatistics heap;
     isolate->GetHeapStatistics(&heap);
-    // The pinned scavenger rounds the young generation to three 8 MiB spaces.
-    if (heap.heap_size_limit() == 88 * kMiB) RunFixture(isolate, bytes, length, startup, result, initialized_at);
+    // V8 reports three semi-spaces after rounding the configured young generation.
+    const size_t heap_limit = (bounded ? 240 : 88) * kMiB;
+    if (bounded) {
+      __android_log_print(ANDROID_LOG_INFO, kTag, "bounded_heap_limit=%zu", heap.heap_size_limit());
+    }
+    if (heap.heap_size_limit() == heap_limit) RunFixture(isolate, bytes, length, startup, result, initialized_at);
     isolate->GetHeapStatistics(&heap);
     __android_log_print(ANDROID_LOG_INFO, kTag, "heap_limit=%zu heap_used=%zu external=%zu",
                         heap.heap_size_limit(), heap.used_heap_size(), heap.external_memory());
@@ -257,7 +262,8 @@ void RunJob(const char* bytes, int length, bool startup, Result* result) {
 }  // namespace
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_me_ditom_downwind_probe_V8DeviceProbe_nativeEvaluate(JNIEnv* env, jclass, jbyteArray input, jboolean startup) {
+Java_me_ditom_downwind_probe_V8DeviceProbe_nativeEvaluate(
+    JNIEnv* env, jclass, jbyteArray input, jboolean startup, jboolean bounded) {
   Result result;
   result.status = kBadInput;
   const jsize length = input ? env->GetArrayLength(input) : 0;
@@ -265,7 +271,7 @@ Java_me_ditom_downwind_probe_V8DeviceProbe_nativeEvaluate(JNIEnv* env, jclass, j
     jbyte* bytes = env->GetByteArrayElements(input, nullptr);
     if (bytes == nullptr) return nullptr;
     if (!startup || (length == sizeof(kSource) - 1 && std::memcmp(bytes, kSource, length) == 0)) {
-      RunJob(reinterpret_cast<const char*>(bytes), length, startup, &result);
+      RunJob(reinterpret_cast<const char*>(bytes), length, startup, bounded, &result);
     }
     env->ReleaseByteArrayElements(input, bytes, JNI_ABORT);
   }

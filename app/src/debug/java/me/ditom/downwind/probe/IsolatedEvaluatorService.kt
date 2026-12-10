@@ -39,9 +39,13 @@ internal object EvaluatorProtocol {
     const val QUICKJS_WALL_SOURCE = "console.log('{\"answer\":42}');"
     val fixtureName = Regex("evaluator-[0-9a-f]{32}")
 
-    enum class Mode(val v8: Boolean = false) {
+    enum class Mode(val v8: Boolean = false, val bounded: Boolean = false) {
         NORMAL, INTERRUPT, HARD_CPU, HARD_WALL, DELAY,
         V8_STARTUP(true), V8_FIXTURE(true), V8_WALL(true), V8_WRONG_REPLY(true), V8_DELAY(true), QUICKJS_WALL,
+        V8_BOUNDED_FIXTURE(true, true), V8_BOUNDED_STARTUP(true, true), V8_BOUNDED_WALL(true, true),
+        V8_BOUNDED_RSS_PROBE(true, true);
+
+        val v8Startup get() = this != V8_FIXTURE && this != V8_BOUNDED_FIXTURE
     }
     // Keep the first six values in sync with the JNI result frame.
     enum class Status {
@@ -105,10 +109,11 @@ class IsolatedEvaluatorService : Service() {
         val mode = EvaluatorProtocol.Mode.entries.getOrNull(data.getInt("mode", -1))
         val fixture = data.getString("fixture").orEmpty()
         val trace = data.getBoolean("traceLifecycle")
+        val deadlineLimit = if (mode?.bounded == true) V8DeviceProbe.BOUNDED_PARENT_MS else 8_000L
         val valid = message.sendingUid == applicationInfo.uid && reply != null && id > 0 &&
             message.what == EvaluatorProtocol.JOB && message.arg2 == EvaluatorProtocol.VERSION &&
             source != null && result != null && length in 1..EvaluatorProtocol.SOURCE_LIMIT &&
-            deadline - SystemClock.elapsedRealtime() in 1..8000 && mode != null &&
+            mode != null && deadline - SystemClock.elapsedRealtime() in 1..deadlineLimit &&
             (!mode.v8 || V8DeviceProbe.isPackaged(this)) &&
             (fixture.isEmpty() || EvaluatorProtocol.fixtureName.matches(fixture))
         if (!valid || used) {
@@ -155,14 +160,24 @@ class IsolatedEvaluatorService : Service() {
                     check(version == EvaluatorProtocol.RUNTIME_VERSION)
                     stage("jni_load_done")
                     stage("limits_start")
-                    check(armLimits(if (mode == EvaluatorProtocol.Mode.HARD_WALL) 700 else 6500,
+                    check(armLimits(when {
+                        mode.bounded -> V8DeviceProbe.BOUNDED_WALL_MS
+                        mode == EvaluatorProtocol.Mode.HARD_WALL -> 700
+                        else -> 6500
+                    },
                         when {
                             mode == EvaluatorProtocol.Mode.HARD_CPU -> 1
+                            mode.bounded -> V8DeviceProbe.BOUNDED_CPU_SECONDS
                             mode.v8 -> 5
                             else -> 3
                         }))
                     stage("limits_armed")
                     mark("guard_armed")
+                    if (mode.bounded) {
+                        sampleBoundedRss()
+                        // Keep sampling until the isolated one-job process exits.
+                        startEvaluationSampler { sampleBoundedRss() }
+                    }
                     send(reply, EvaluatorProtocol.ARMED, id, Bundle().apply {
                         putInt("pid", Process.myPid())
                         putString("version", version)
@@ -200,10 +215,12 @@ class IsolatedEvaluatorService : Service() {
                     val evalDeadline = if (mode == EvaluatorProtocol.Mode.INTERRUPT) {
                         minOf(deadline, started + 125)
                     } else deadline
-                    val sampler = if (bytes.size >= 256 * 1024) startEvaluationSampler() else null
+                    val sampler = if (!mode.bounded && bytes.size >= 256 * 1024) {
+                        startEvaluationSampler(::sampleEvaluation)
+                    } else null
                     stage("runtime_eval_start")
                     val frame = try {
-                        if (mode.v8) V8DeviceProbe.evaluate(bytes, mode != EvaluatorProtocol.Mode.V8_FIXTURE)
+                        if (mode.v8) V8DeviceProbe.evaluate(bytes, mode.v8Startup, mode.bounded)
                         else nativeEvaluate(bytes, evalDeadline)
                     } finally {
                         sampler?.interrupt()
@@ -212,12 +229,17 @@ class IsolatedEvaluatorService : Service() {
                     elapsed = SystemClock.elapsedRealtime() - started
                     status = EvaluatorProtocol.Status.entries[frame[0].toInt()]
                     if (trace) mark("fixture_complete status=$status")
+                    if (status == EvaluatorProtocol.Status.OK && mode == EvaluatorProtocol.Mode.V8_BOUNDED_RSS_PROBE) {
+                        // Exercise the same stop without forcing the device to allocate 512 MiB.
+                        sampleBoundedRss(limitKiB = 1)
+                    }
                     if (status == EvaluatorProtocol.Status.OK &&
-                        (mode == EvaluatorProtocol.Mode.V8_WALL || mode == EvaluatorProtocol.Mode.QUICKJS_WALL)
+                        (mode == EvaluatorProtocol.Mode.V8_WALL || mode == EvaluatorProtocol.Mode.V8_BOUNDED_WALL ||
+                            mode == EvaluatorProtocol.Mode.QUICKJS_WALL)
                     ) {
                         stage("wall_control_wait")
-                        Thread.sleep(10_000)
-                        error("Independent wall guard failed to stop the V8 worker")
+                        Thread.sleep(if (mode.bounded) V8DeviceProbe.BOUNDED_PARENT_MS else 10_000)
+                        error("Independent wall guard failed to stop the worker")
                     }
                     if (mode == EvaluatorProtocol.Mode.V8_WRONG_REPLY) {
                         send(reply, EvaluatorProtocol.RESULT, -id, Bundle().apply {
@@ -253,7 +275,7 @@ class IsolatedEvaluatorService : Service() {
             putLong("read", readMillis)
             putLong("write", writeMillis)
             putInt("pss", Debug.getPss().toInt())
-            putInt("peak", peakRss())
+            putInt("peak", if (mode.bounded) sampleBoundedRss() else peakRss())
         })
         stage("result_sent")
     }
@@ -262,15 +284,30 @@ class IsolatedEvaluatorService : Service() {
         Log.i("DownwindEvaluator", "$name mono=${SystemClock.elapsedRealtime()} cpu=${Process.getElapsedCpuTime()}")
     }
 
-    private fun startEvaluationSampler() = thread(name = "evaluator-sample", isDaemon = true) {
+    private fun startEvaluationSampler(sample: () -> Unit) = thread(name = "evaluator-sample", isDaemon = true) {
         try {
             while (true) {
                 Thread.sleep(250)
-                sampleEvaluation()
+                sample()
             }
         } catch (_: InterruptedException) {
             // Native evaluation returned, or the worker is shutting down.
         }
+    }
+
+    private fun sampleBoundedRss(limitKiB: Int = V8DeviceProbe.BOUNDED_RSS_KIB): Int {
+        val peak = try {
+            peakRss()
+        } catch (_: SecurityException) {
+            -1
+        }
+        stage("bounded_rss_sample peakKiB=$peak")
+        if (peak <= 0 || peak >= limitKiB) {
+            stage("bounded_rss_stop reason=${if (peak <= 0) "sample_unavailable" else "limit"} limitKiB=$limitKiB")
+            Process.killProcess(Process.myPid())
+            error("Bounded evaluator failed its RSS check")
+        }
+        return peak
     }
 
     private fun peakRss(): Int = try {

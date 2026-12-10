@@ -1,6 +1,17 @@
 # Development status
 
-**Current milestone** — Phase 1.2E.14, runtime compatibility resolution. Local `main` and the locally recorded `origin/main` both pointed to `d447184` at the start. The owner's existing `AGENTS.md` edit was preserved.
+**Current milestone** — Phase 1.2E.15, bounded V8 qualification. Clean local `main` and the locally recorded `origin/main` both pointed to `8762ec3` at the start.
+
+| Area | Phase 1.2E.15 checkpoint |
+| --- | --- |
+| Workload | The verified XT-VM build #10 passed the trusted mixed EJS fixture that previously hit the heap ceiling. Both challenge answers matched. Effective managed heap was 240 MiB. The job took 2,683 ms end to end, consumed 3,179 ms of cumulative worker CPU at reply and reached 278,024 KiB sampled worker RSS. |
+| Qualification | Three focused Android tests passed on the Infinix X6837, API 33, ARM64, 4 KiB pages. Verified cancellation during evaluation, CPU and wall stops, the RSS stop using a stricter control threshold, fresh-worker recovery and the existing evaluator limits. All 17 workers had system exit, Binder death and pipe closure evidence. No approved actual-player fixture was available. [Measurements and controls](LISTING_RUNTIME_ASSESSMENT.md#phase-12e15-bounded-v8-device-qualification) |
+| Device handoff | Restored both original APKs in place through Android's interactive installer after ADB restoration stalled at package verification. Installed SHA-256 matched the backups for the app (`c3f9cb4fe7abed11d5b2d96c6a5e101f8e4fc1b27ce1cbc323daa96cd555d810`) and test APK (`7ff864ddcf4ea1fc1b76ccb302fd0be1032bbec54d351fcfd841038f6315ce80`). Package verification settings were preserved. USB keep-awake is `0`, private app data measured 73,262 KiB, both export hashes match, and no evaluator worker remains. Removed the temporary phone-side APK copies after verification. |
+| Next action | Owner review of the completed qualification and restoration. Build #10 remains experimental and live extraction remains locked. |
+
+## Historical Phase 1.2E.14 checkpoint
+
+Phase 1.2E.14 started with local `main` and the locally recorded `origin/main` at `d447184` and preserved the owner's existing `AGENTS.md` edit.
 
 | Area | Phase 1.2E.14 checkpoint |
 | --- | --- |
