@@ -5,7 +5,7 @@
 - Start milestone work with [the current checkpoint](docs/STATUS.md) and Git status. Consult only relevant sections of [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md) and [testing guide](docs/TESTING.md) as needed; reuse current, verified context. Work within the owner-approved milestone. Ask before widening scope, integrating unapproved dependencies or publishing anything.
 - Keep Kotlin, Jetpack Compose with customized Material 3 and a single Gradle application module initially. Preserve the application ID `me.ditom.downwind`, the Android 10 (API 29) minimum and the initial `arm64-v8a` release target unless the owner approves a change.
 - Keep media processing on-device. Downwind is non-commercial and has no ads, accounts, backend, analytics or hidden telemetry. Limit the initial downloader to YouTube and respect content permissions and Android security controls.
-- Keep the repository private during initial development. GPL-3.0 is a proposal pending a review of the exact dependencies and distribution method.
+- The repository is public, so treat every commit and push as publication. GPL-3.0 is a proposal pending a review of the exact dependencies and distribution method.
 
 ## Usage and context efficiency
 
