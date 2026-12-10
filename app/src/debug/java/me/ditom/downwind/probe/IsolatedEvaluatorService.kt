@@ -220,7 +220,7 @@ class IsolatedEvaluatorService : Service() {
                     } else null
                     stage("runtime_eval_start")
                     val frame = try {
-                        if (mode.v8) V8DeviceProbe.evaluate(bytes, mode)
+                        if (mode.v8) V8DeviceProbe.evaluate(this@IsolatedEvaluatorService, bytes, mode)
                         else nativeEvaluate(bytes, evalDeadline)
                     } finally {
                         sampler?.interrupt()

@@ -28,6 +28,7 @@ import org.json.JSONObject
 
 import me.ditom.downwind.probe.EvaluatorProtocol
 import me.ditom.downwind.probe.IsolatedEvaluator
+import me.ditom.downwind.probe.ReviewedReferencePlayers
 import me.ditom.downwind.probe.V8DeviceProbe
 
 internal fun interface EvaluationTransport {
@@ -98,6 +99,10 @@ internal class PythonEngine(
         if (reviewedV8 && !V8DeviceProbe.isPackaged(context)) {
             return "Metadata preflight FAIL | runtime_unavailable"
         }
+        val reviewed = if (reviewedV8) {
+            ReviewedReferencePlayers.load(context.assets)
+                ?: return "Metadata preflight FAIL | reviewed_profiles_unavailable"
+        } else null
         val deadline = SystemClock.elapsedRealtime() + 30_000
         return try {
             val home = prepareInterpreter(context, mutableListOf())
@@ -115,7 +120,7 @@ internal class PythonEngine(
                             cancellation.isCanceled -> byteArrayOf(EvaluatorProtocol.Status.CANCELLED.ordinal.toByte())
                             SystemClock.elapsedRealtime() >= deadline -> byteArrayOf(EvaluatorProtocol.Status.TIMEOUT.ordinal.toByte())
                             source.isEmpty() -> byteArrayOf(0)
-                            reviewedV8 -> evaluateReference(source, evaluator, cancellation, deadline, report)
+                            reviewed != null -> evaluateReference(source, reviewed, evaluator, cancellation, deadline, report)
                             else -> {
                                 val outcome = evaluator.evaluate(source, cancellation = cancellation, operationDeadline = deadline)
                                 byteArrayOf(outcome.status.ordinal.toByte()) + outcome.bytes
@@ -211,7 +216,7 @@ internal class PythonEngine(
     }
 
     private fun evaluateReference(
-        source: ByteArray, evaluator: IsolatedEvaluator, cancellation: CancellationSignal,
+        source: ByteArray, reviewed: ReviewedReferencePlayers, evaluator: IsolatedEvaluator, cancellation: CancellationSignal,
         deadline: Long, report: (String) -> Unit,
     ): ByteArray {
         if (source.contentEquals(metadataReadySource)) {
@@ -221,11 +226,14 @@ internal class PythonEngine(
             check(startup.bytes.contentEquals("{\"answer\":42}".encodeToByteArray()))
             return byteArrayOf(0) + "{\"ready\":true}".encodeToByteArray()
         }
-        if (!V8DeviceProbe.isReviewedReference(source)) {
-            report("Live V8 rejected executable digest or input schema | source=${source.size}B")
+        val digest = ReviewedReferencePlayers.executableDigest(source)
+        val profile = reviewed.profile(digest)
+        if (profile == null) {
+            val reason = if (digest == null) "input_schema" else "executable_digest"
+            report("Live V8 admission rejected reason=$reason size=${source.size} executable_sha256=${digest ?: "unavailable"}")
             return byteArrayOf(EvaluatorProtocol.Status.BAD_INPUT.ordinal.toByte())
         }
-        report("Live V8 verified reviewed code and bounded n input")
+        report("Live V8 admission accepted profile=$profile size=${source.size}")
         val result = evaluator.evaluate(source, mode = EvaluatorProtocol.Mode.V8_LIVE_REFERENCE,
             cancellation = cancellation, operationDeadline = deadline)
         return byteArrayOf(result.status.ordinal.toByte()) + result.bytes

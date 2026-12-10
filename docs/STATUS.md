@@ -1,8 +1,12 @@
 # Development status
 
-**Current milestone** — Phase 1.2E.19 implemented bounded multi-range transfer and passed device fixture verification on the Infinix X6837 (API 33, ARM64, 4 KiB pages). A forced disconnect at byte 12,345 recovered, produced an exact 11,375,298-byte video stream, and merged with AAC into an 18,167,227-byte playable MediaStore export. The small ranged AAC source also passed. The live reference retry stopped at the existing player or challenge admission check before formats or media transfer. Nine JVM tests and nine focused Android regressions passed, with the strengthened range-to-publication test passing on the final internal APK. [Results and packaging](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e19-bounded-ranges-and-recovery)
+**Current milestone** — Phase 1.2E.20 identified two coexisting player revisions. Both are pinned in an APK-authenticated catalog that the app and isolated worker verify independently. The new `b6fad11a-tv` record matched two XT-VM known answers on Android. The internal launcher saved and opened the approved reference at 1080p, 720p and 144p on the Infinix X6837 (API 33, ARM64). The logged 1080p video completed three validated ranges and saved a 32,782,331-byte MP4 in 18.241 s from the download tap. All three files passed full video and audio decoding. [Live and replay evidence](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e20-reviewed-player-catalog-and-hd-qualification)
 
-**Next step** — Obtain approval for a fresh reference-player capture and review before retrying live 720p or 1080p and 144p verification. The internal build permits sources up to 96 MiB and checks resource identity on continuations. Live CDN throughput, interrupted-job persistence, signature challenges, Android 10 runtime and actual 16 KB runtime remain open.
+**Next step** — Review the internal build and use the catalog review procedure for future revisions. Live qualification covers the approved reference and `n` challenge profile. Signature challenges, interrupted-job persistence, Android 10 runtime and actual 16 KB runtime remain open.
+
+## Historical Phase 1.2E.19 checkpoint
+
+Bounded range recovery passed device fixtures with an interrupted 11,375,298-byte video stream. FFmpeg and MediaStore produced an 18,167,227-byte playable export. The live attempt stopped at the player admission check. [Range fixture evidence](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e19-bounded-ranges-and-recovery)
 
 ## Historical Phase 1.2E.18 checkpoint
 

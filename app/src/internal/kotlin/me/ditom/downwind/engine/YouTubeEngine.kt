@@ -4,8 +4,11 @@ import android.content.Context
 import android.os.CancellationSignal
 import android.os.Environment
 import android.os.StatFs
+import android.os.SystemClock
+import android.util.Log
 import java.io.File
 import me.ditom.downwind.download.DownloadPlan
+import me.ditom.downwind.download.DownloadOutcome
 import me.ditom.downwind.download.DownloadResult
 import me.ditom.downwind.download.DownloadStart
 import me.ditom.downwind.download.DownloadTransfer
@@ -62,16 +65,23 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             return
         }
         python.worker.execute {
-            val report = python.readMetadata(context, "internal_youtube.py", url, cancellation, reviewedV8 = true)
+            val started = SystemClock.elapsedRealtime()
+            val report = python.readMetadata(context, "internal_youtube.py", url, cancellation, reviewedV8 = true, report = {
+                if (it.startsWith("Live V8 admission ") || it.startsWith("Evaluator job ")) Log.i(TAG, it)
+            })
+            val status = report.substringBefore('\n')
+            report.lineSequence().drop(1).filter { it.startsWith("Player evidence ") }.forEach { Log.i(TAG, it) }
             val result = when {
-                cancellation.isCanceled || report.endsWith("| cancelled") -> ListingResult.Cancelled
-                report.startsWith("{") -> try {
-                    ListingResult.Found(parseListing(JSONObject(report)))
+                cancellation.isCanceled || status.endsWith("| cancelled") -> ListingResult.Cancelled
+                status.startsWith("{") -> try {
+                    ListingResult.Found(parseListing(JSONObject(status)))
                 } catch (_: Exception) {
                     ListingResult.Failed(ListingFailure.EXTRACTION)
                 }
-                else -> ListingResult.Failed(listingFailure(report.substringAfter(" | ")))
+                else -> ListingResult.Failed(listingFailure(status.substringAfter(" | ")))
             }
+            val label = if (result is ListingResult.Failed) result.reason.name else result.javaClass.simpleName
+            Log.i(TAG, "listing result=$label elapsed_ms=${SystemClock.elapsedRealtime() - started}")
             onResult(result)
         }
     }
@@ -96,6 +106,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
                 rangeTransfer.stage(request, job, update)
             }
         }
+        val started = SystemClock.elapsedRealtime()
         return coordinator.start(
             displayName = "Downwind-FaX-uawBMJw-${format.filenameSuffix}",
             plan = plan,
@@ -103,7 +114,16 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             processor = processor,
             timeoutMillis = sources.sumOf { it.timeoutMillis } + FINALIZATION_MS,
             onUpdate = onUpdate,
-            onResult = onResult,
+            onResult = { result ->
+                val bytes = when (val outcome = result.outcome) {
+                    is DownloadOutcome.Saved -> outcome.publication.bytes
+                    is DownloadOutcome.SavedWithoutMetadata -> outcome.publication.bytes
+                    else -> 0L
+                }
+                Log.i(TAG, "download format=${format.filenameSuffix} result=${result.outcome.javaClass.simpleName} " +
+                    "elapsed_ms=${SystemClock.elapsedRealtime() - started} published_bytes=$bytes")
+                onResult(result)
+            },
         )
     }
 
@@ -173,11 +193,13 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         "deadline", "request_timeout", "evaluator_timeout" -> ListingFailure.TIMEOUT
         "evaluator_input_denied", "reference_player_denied" -> ListingFailure.UNREVIEWED_PLAYER
         "player_access_denied" -> ListingFailure.ACCESS
-        "runtime_unavailable", "evaluator_init", "evaluator_unavailable", "evaluator_failed" -> ListingFailure.RUNTIME
+        "runtime_unavailable", "reviewed_profiles_unavailable", "evaluator_init", "evaluator_unavailable",
+        "evaluator_failed" -> ListingFailure.RUNTIME
         else -> ListingFailure.EXTRACTION
     }
 
     companion object {
+        private const val TAG = "DownwindInternal"
         private const val MIB = 1024L * 1024
         private const val MAX_STREAM = 96 * MIB
         private const val MAX_INPUT = 112 * MIB

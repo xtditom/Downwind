@@ -17,10 +17,6 @@ internal object V8DeviceProbe {
     private const val STARTUP_SHA256 = "d3eb6f95c4e195a980f616a39a72f9aab28d99250814402c6f435101bec7cf2c"
     private const val MIXED_SHA256 = "830858442a25876067c2fadaa20d0837380fb1a79dde478b3a30a95896248662"
     internal const val REFERENCE_SHA256 = "972c1ffa2908335e5683e5853324d9e46f645781b098bbda1711f0534b5e8e3c"
-    private const val REFERENCE_CODE_SHA256 = "2a494d0c395b8e24d0615af380c235877e621ca1b584dd6ddf65eee4c0e8e0ac"
-    private const val REFERENCE_INPUT_PREFIX = "\"requests\": [{\"type\": \"n\", \"challenges\": ["
-    private const val REFERENCE_INPUT_SUFFIX = "]}], \"output_preprocessed\": false})));\n        "
-    private val nInput = Regex("\"[A-Za-z0-9_.~-]{1,128}\"")
     const val CPU = "for (;;) {}"
     const val OUTPUT_LIMIT = "console.log('x'.repeat(262145));"
     const val BAD_JSON = "console.log('{\"x\":1,\"x\":2}');"
@@ -54,27 +50,12 @@ internal object V8DeviceProbe {
 
     fun isTrustedFixture(source: ByteArray): Boolean = digest(source) in fixtureDigests
 
-    fun isReviewedReference(source: ByteArray): Boolean {
-        if (source.size !in 1..EvaluatorProtocol.SOURCE_LIMIT) return false
-        // Only the bounded canonical JSON string array may vary. Keep every other byte pinned.
-        val tailStart = (source.size - 1200).coerceAtLeast(0)
-        val tail = String(source, tailStart, source.size - tailStart, Charsets.ISO_8859_1)
-        val marker = tail.lastIndexOf(REFERENCE_INPUT_PREFIX)
-        if (marker < 0 || !tail.endsWith(REFERENCE_INPUT_SUFFIX)) return false
-        val start = marker + REFERENCE_INPUT_PREFIX.length
-        val end = tail.length - REFERENCE_INPUT_SUFFIX.length
-        if (start >= end) return false
-        val values = tail.substring(start, end).split(", ")
-        if (values.size !in 1..8 || values.toSet().size != values.size || values.any { !nInput.matches(it) }) return false
-        val hash = MessageDigest.getInstance("SHA-256")
-        hash.update(source, 0, tailStart + start)
-        hash.update(source, tailStart + end, source.size - tailStart - end)
-        return hash.digest().toHexString() == REFERENCE_CODE_SHA256
-    }
-
-    fun evaluate(source: ByteArray, mode: EvaluatorProtocol.Mode): ByteArray {
+    fun evaluate(context: Context, source: ByteArray, mode: EvaluatorProtocol.Mode): ByteArray {
         val trusted = if (mode == EvaluatorProtocol.Mode.V8_LIVE_REFERENCE) {
-            isReviewedReference(source)
+            val digest = ReviewedReferencePlayers.executableDigest(source)
+            val profile = ReviewedReferencePlayers.load(context.assets)?.profile(digest)
+            if (profile != null) Log.i("DownwindV8", "reviewed_profile=$profile")
+            profile != null
         } else {
             val hash = digest(source)
             when {

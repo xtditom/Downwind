@@ -1,4 +1,5 @@
 """Pinned YouTube extraction, verified transport and format projection."""
+from hashlib import sha256
 from http.client import HTTPSConnection
 from io import BytesIO
 from ipaddress import ip_address, ip_network
@@ -621,7 +622,7 @@ def read_metadata(url, transport, evaluate, diagnostics=None, *,
         }, ydl.request_kinds
 
 
-def reference_transport(transport, diagnostics):
+def reference_transport(transport, diagnostics, observation=None):
     from yt_dlp.extractor.youtube._base import INNERTUBE_CLIENTS
 
     clients = {INNERTUBE_CLIENTS[key]["INNERTUBE_CONTEXT"]["client"]["clientName"]
@@ -643,18 +644,26 @@ def reference_transport(transport, diagnostics):
             used_clients.add(client)
         elif kind == "GET player_source":
             player_path = re.fullmatch(r"/s/player/([0-9a-f]{8})/tv-player-ias\.vflset/tv-player-ias\.js", path)
+            if observation is not None:
+                observation["player_path"] = "tv" if player_path else "unsupported"
             check(attempts and kind not in attempts and player_path, "reference_player_denied")
+            if observation is not None:
+                observation["player_revision"] = player_path.group(1)
             if diagnostics is not None:
                 diagnostics.requests[-1]["player_revision"] = player_path.group(1)
         else:
             raise Stop("reference_destination_denied")
         attempts.append(kind)
-        return transport(request, path, headers)
+        response = transport(request, path, headers)
+        if kind == "GET player_source" and observation is not None:
+            observation["player_bytes"] = len(response[1])
+            observation["player_sha256"] = sha256(response[1]).hexdigest()
+        return response
 
     return fetch
 
 
-def read_live_metadata(url, *, reference, select_pair=False, qualified_only=False, diagnostics=None):
+def read_live_metadata(url, *, reference, select_pair=False, qualified_only=False, diagnostics=None, observation=None):
     started = clock = monotonic()
 
     def poll(frame, event, arg):
@@ -671,7 +680,7 @@ def read_live_metadata(url, *, reference, select_pair=False, qualified_only=Fals
     sys.settrace(poll)
     try:
         direct = DirectHttps(diagnostics)
-        transport = reference_transport(direct, diagnostics) if reference else direct
+        transport = reference_transport(direct, diagnostics, observation) if reference else direct
         fields, request_kinds = read_metadata(url, transport, evaluate_isolated, diagnostics,
                                                standard_players=True, select_pair=select_pair,
                                                qualified_only=qualified_only)

@@ -1,5 +1,27 @@
 # Controlled live YouTube compatibility
 
+## Phase 1.2E.20 reviewed player catalog and HD qualification
+
+Started at `5a95af4`. The initial approved host capture returned `98ec7f09-tv` with the existing player and executable digests. The Infinix X6837 received `b6fad11a-tv` and rejected its different executable digest before evaluation. The Phase 1.2E.17 trace also records `b6fad11a` for an earlier rejection. A fresh app session received `98ec7f09-tv` again and listed nine formats and ten download choices. This establishes coexistence of both revisions. The upstream selection rule is unknown.
+
+Verified HTTPS retrieval and a subsequent run of the new capture tool reproduced the phone's exact `b6fad11a-tv` player and executable digests. The pinned parser-only review treated that player as data. It found no imports or Node module specifiers and no additions to tracked host call sites compared with the previous review. XT-VM's authenticated Node.js 24.24.0 reference verified its isolated UID, separate network namespace, IPv4 denial, inaccessible host file and read-only runtime. It generated two independent `n` answers for the exact executable using two previously reviewed test inputs in 3,006 ms wall time, with 254,972 KiB peak RSS. The isolated Android worker matched both answers. The catalog keeps both exact profiles and is independently verified in the app and worker. [Catalog and activation procedure](ARCHITECTURE.md#engine-packaging-and-updates)
+
+The final internal launcher exported all three requested MP4s for the approved video on the Infinix X6837, Android 13 / API 33, ARM64 with 4 KiB pages. One listing stopped at the upstream playability check before player execution. The subsequent metadata-only diagnostic and launcher runs succeeded with the existing client and access policy. The specific upstream reason for the earlier denial was unavailable.
+
+| Selected output | Video dimensions | Published MP4 | Encoded video packet bytes |
+| --- | --- | ---: | ---: |
+| 1080p + AAC-LC | 1920×1080 | 32,782,331 B | 29,061,487 B |
+| 720p + AAC-LC | 1280×720 | 18,829,201 B | 15,109,855 B |
+| 144p + AAC-LC | 256×144 | 5,111,115 B | 1,387,066 B |
+
+All three contained H.264 and 44.1 kHz stereo AAC-LC, lasted 220.055510 s, played from **Open file** in AI Gallery, and passed a host FFmpeg decode of both tracks to EOF. Device and pulled hashes matched. The 144p MP4 also matched the Phase 1.2E.18 reference hash. Both HD video payloads exceeded 10 MiB before container overhead.
+
+For the logged 1080p run, the app listed metadata in 18.938 s using `98ec7f09-tv`. It transferred 29,145,605 video bytes in three completed HTTP 206 ranges in 15.177 s at 1.92 MB/s, followed by 3,562,598 audio bytes in one range in 1.143 s at 3.12 MB/s. Continuations used the same Last-Modified validator. Four retries occurred before GET dispatch. The trace retained their count and the successful requests, so the reason for each earlier retry is unknown. Tap-to-save time, including inspection, merge and publication, was 18.241 s. The listing job sampled 329,400 KiB peak isolated worker RSS and 253,842 KiB main-process PSS at reply. The 720p and 144p per-leg timing samples aged out of the device log before retrieval.
+
+Two JVM catalog tests and three focused Android tests passed, including the `b6fad11a-tv` answer comparison. Package verification reused V8 build #10. The internal ARM64 debug APK measured 99,744,368 B and 220,423 KiB installed. The ordinary ARM64 debug APK measured 58,893,515 B and the unsigned release APK measured 1,576,585 B. Both exclude the catalog, internal UI and V8. Device verification used the internal debug build.
+
+The original app and test APKs were restored by hash. Private app data size, all 2,901 cached Python hashes, Wi-Fi, USB keep-awake and the four earlier downloads matched their baselines. All three new exports were retained and matched their verified hashes. The six launcher evaluator workers exited and cache staging was clear. Local evidence is in `.native-work/player-compatibility-e20/`.
+
 ## Phase 1.2E.19 bounded ranges and recovery
 
 Started at `c156f52`. The internal launcher now projects eligible H.264 sources through 1080p with AAC-LC or HE-AAC and uses sequential 10 MiB ranges with exact framing and an unchanged resource validator across responses. It retries transient interruptions a maximum of four times per source, beginning at the next accepted byte. The existing small-object request shape and H.264/AAC FFmpeg pipeline remain available. [Limits and admission policy](ARCHITECTURE.md)

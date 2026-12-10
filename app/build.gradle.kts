@@ -56,8 +56,18 @@ android {
     if (internalDownloader) {
         sourceSets.getByName("debug").assets.srcDir("src/internal/assets")
     }
+    if (v8DeviceProbe) {
+        sourceSets.getByName("debug").assets.srcDir("src/v8Reference/assets")
+    }
     if (v8DeviceProbe && providers.gradleProperty("downwindActualPlayerReplay").orNull == "true") {
         sourceSets.getByName("androidTest").assets.srcDir("../.native-work/actual-player-e16/private/replay-assets")
+    }
+    if (v8DeviceProbe) {
+        providers.gradleProperty("downwindReviewedPlayerReplay").orNull?.let { location ->
+            val assets = rootProject.file(location).canonicalFile
+            check(assets.toPath().startsWith(rootProject.file(".native-work").canonicalFile.toPath()))
+            sourceSets.getByName("androidTest").assets.srcDir(assets)
+        }
     }
     if (v8DeviceProbe && allocationDiagnostics.getOrElse(false)) {
         sourceSets.getByName("androidTest").assets.srcDir(rootProject.file(".native-work/v8-listing-e12/fixtures"))
