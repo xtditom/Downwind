@@ -1,12 +1,12 @@
-"""Debug-only transfer entry point. The default scenarios use a bundled file."""
+"""Debug-only transfer scenarios. The default scenarios use a bundled file."""
 
 import io
 import json
-import re
 import sys
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
+from time import monotonic, sleep
 
+from downwind_media import authorize_reference
 from downwind_transfer import TransferError, stage
 
 
@@ -17,24 +17,26 @@ FIXTURES = {
     "https://transfer.invalid/audio.mp4": "aac.mp4",
     "https://transfer.invalid/combined.mp4": "combined.mp4",
 }
-RANGE_VIDEO_HEIGHTS = {"160": 144, "133": 240, "134": 360, "135": 480, "136": 720, "137": 1080}
-RANGE_AUDIO_CODECS = {"140": "mp4a.40.2", "139": "mp4a.40.5"}
 
 
-def authorize_reference(url, itag):
-    from downwind_https import parse_destination
+class PacedBody(io.RawIOBase):
+    """Serve a fixture in small, delayed reads so lifecycle tests can act during a transfer."""
 
-    host, _ = parse_destination(url, allow_query=True)
-    parts = urlsplit(url)
-    if not re.fullmatch(r"[a-z0-9-]{1,63}\.googlevideo\.com", host) or parts.path != "/videoplayback":
-        raise TransferError("POLICY_DENIED")
-    try:
-        parameters = parse_qsl(parts.query, max_num_fields=100, strict_parsing=True)
-    except ValueError:
-        raise TransferError("POLICY_DENIED") from None
-    if ([value for key, value in parameters if key == "itag"] != [itag]
-            or any(key in ("range", "s", "pot") for key, _ in parameters)):
-        raise TransferError("POLICY_DENIED")
+    def __init__(self, data, checkpoint, chunk=512, delay=0.5):
+        self.data = io.BytesIO(data)
+        self.checkpoint = checkpoint
+        self.chunk = chunk
+        self.delay = delay
+
+    def readable(self):
+        return True
+
+    def read(self, amount=-1):
+        until = monotonic() + self.delay
+        while (remaining := until - monotonic()) > 0:
+            self.checkpoint()
+            sleep(min(remaining, 0.05))
+        return self.data.read(min(self.chunk, amount) if amount >= 0 else self.chunk)
 
 
 def run(native_dir, filename, url, limit, scenario, poll_job):
@@ -43,6 +45,8 @@ def run(native_dir, filename, url, limit, scenario, poll_job):
         if fixture_name is None:
             raise TransferError("POLICY_DENIED")
         fixture = (Path(sys.prefix) / "media-fixtures" / fixture_name).read_bytes()
+        if scenario == "PACED":
+            return PacedBody(fixture, checkpoint), len(fixture)
         if scenario == "INTERRUPTED":
             return io.BytesIO(fixture[:6000]), len(fixture)
         if scenario == "UNKNOWN_LENGTH":
@@ -60,24 +64,7 @@ def run(native_dir, filename, url, limit, scenario, poll_job):
         return run_controlled(native_dir, filename, url, limit, poll_job)
 
     evidence = None
-    if scenario.startswith("INTERNAL_RANGE_"):
-        from downwind_https import RangeBody
-
-        mode, _, itag = scenario.partition(":")
-        if mode == "INTERNAL_RANGE_VIDEO" and itag in RANGE_VIDEO_HEIGHTS:
-            content_type = "video/mp4"
-        elif mode == "INTERNAL_RANGE_AUDIO" and itag in RANGE_AUDIO_CODECS:
-            content_type = "audio/mp4"
-        else:
-            return json.dumps({"failure": "POLICY_DENIED"})
-        evidence = {"itag": itag, "requests": 0, "expected_bytes": limit, "range_requested": True}
-
-        def open_ranges(request_url, checkpoint):
-            authorize = lambda target: authorize_reference(target, itag)
-            return RangeBody(request_url, limit, authorize, checkpoint, evidence, content_type), limit
-
-        open_fixture = open_ranges
-    elif scenario in ("REFERENCE_VIDEO", "REFERENCE_AUDIO"):
+    if scenario in ("REFERENCE_VIDEO", "REFERENCE_AUDIO"):
         from downwind_https import WHOLE_RANGE_LIMIT, open_https
 
         itag, content_type = ("160", "video/mp4") if scenario == "REFERENCE_VIDEO" else ("140", "audio/mp4")

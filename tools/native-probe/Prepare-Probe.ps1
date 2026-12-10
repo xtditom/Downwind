@@ -11,7 +11,9 @@ param(
     [Parameter(Mandatory)][string]$Toolchain,
     [Parameter(Mandatory)][string]$JniLibs,
     [Parameter(Mandatory)][string]$Assets,
-    [Parameter(Mandatory)][string]$Scratch
+    [Parameter(Mandatory)][string]$Scratch,
+    # Application builds package the engine only: no probe scripts, probe executables or fixtures.
+    [switch]$Production
 )
 
 $ErrorActionPreference = 'Stop'
@@ -68,7 +70,9 @@ foreach ($library in @('libcrypto_python.so', 'libssl_python.so')) {
 Get-ChildItem -LiteralPath (Join-Path $verifiedMedia 'lib/arm64-v8a') -File | ForEach-Object {
     Copy-Item -LiteralPath $_.FullName -Destination $arm64
 }
-Copy-Item -LiteralPath (Join-Path $verifiedQuickJs 'lib/arm64-v8a/libqjs.so') -Destination $arm64
+if (-not $Production) {
+    Copy-Item -LiteralPath (Join-Path $verifiedQuickJs 'lib/arm64-v8a/libqjs.so') -Destination $arm64
+}
 $evaluator = Join-Path $arm64 'libdownwind_quickjs.so'
 $evaluatorFlags = @()
 if ($EvaluatorSource) {
@@ -94,36 +98,46 @@ foreach ($relative in @('zipfile/_path', 'compression/_common')) {
 }
 [IO.Compression.ZipFile]::CreateFromDirectory($wheelPayload, (Join-Path $Assets 'python-wheels.zip'),
     [IO.Compression.CompressionLevel]::NoCompression, $false)
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'probe.py') -Destination $pythonAssets
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'media_probe.py') -Destination $pythonAssets
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'javascript_subprocess.py') -Destination $pythonAssets
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tls_probe.py') -Destination $pythonAssets
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'https_probe.py') -Destination $pythonAssets
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'engine_probe.py') -Destination $pythonAssets
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'isolated_engine_probe.py') -Destination $pythonAssets
+if ($Production) {
+    # CPython's own test suite and desktop tools: nothing in the engine imports them.
+    foreach ($unused in @('test', 'idlelib', 'turtledemo', 'tkinter')) {
+        $path = Join-Path $stdlib $unused
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+    }
+}
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'downwind_ejs.py') -Destination $stdlib
-foreach ($module in @('downwind_transfer.py', 'downwind_transfer_fixture.py', 'downwind_https.py', 'downwind_transfer_controlled.py')) {
+foreach ($module in @('downwind_transfer.py', 'downwind_https.py', 'downwind_media.py')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $module) -Destination $stdlib
 }
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'downwind_https_checks.py') -Destination $pythonAssets
-& (Join-Path $PSScriptRoot 'New-TlsFixtures.ps1') -Destination (Join-Path $Assets 'tls-probe')
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'javascript-probe') -Destination $Assets -Recurse
-$fixtures = (New-Item -ItemType Directory -Path (Join-Path $pythonAssets 'media-fixtures')).FullName
-foreach ($fixture in @('h264.mp4', 'aac.m4a', 'vp9.webm', 'opus.webm', 'combined.mp4', 'aac.mp4')) {
-    Copy-Item -LiteralPath (Join-Path $MediaFixtures $fixture) -Destination $fixtures
+if (-not $Production) {
+    foreach ($script in @('probe.py', 'media_probe.py', 'javascript_subprocess.py', 'tls_probe.py', 'https_probe.py',
+            'engine_probe.py', 'isolated_engine_probe.py', 'downwind_https_checks.py')) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $script) -Destination $pythonAssets
+    }
+    foreach ($module in @('downwind_transfer_fixture.py', 'downwind_transfer_controlled.py')) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $module) -Destination $stdlib
+    }
+    & (Join-Path $PSScriptRoot 'New-TlsFixtures.ps1') -Destination (Join-Path $Assets 'tls-probe')
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'javascript-probe') -Destination $Assets -Recurse
+    $fixtures = (New-Item -ItemType Directory -Path (Join-Path $pythonAssets 'media-fixtures')).FullName
+    foreach ($fixture in @('h264.mp4', 'aac.m4a', 'vp9.webm', 'opus.webm', 'combined.mp4', 'aac.mp4')) {
+        Copy-Item -LiteralPath (Join-Path $MediaFixtures $fixture) -Destination $fixtures
+    }
+    Copy-Item -LiteralPath (Join-Path $verifiedQuickJs 'licenses') -Destination (Join-Path $Assets 'quickjs-licenses') -Recurse
 }
 Copy-Item -LiteralPath (Join-Path $verifiedMedia 'licenses') -Destination (Join-Path $Assets 'ffmpeg-licenses') -Recurse
-Copy-Item -LiteralPath (Join-Path $verifiedQuickJs 'licenses') -Destination (Join-Path $Assets 'quickjs-licenses') -Recurse
 Copy-Item -LiteralPath (Join-Path $verifiedEvaluator 'licenses') -Destination (Join-Path $Assets 'quickjs-evaluator-licenses') -Recurse
 Copy-Item -LiteralPath (Join-Path $verifiedOpenSsl 'licenses') -Destination (Join-Path $Assets 'openssl-licenses') -Recurse
 
 $flags = @('--target=aarch64-linux-android29', '-O2', '-Wall', '-Wextra', '-Werror')
 & $clang @flags '-shared' '-fPIC' '-I' (Join-Path $prefix 'include\python3.14') (Join-Path $PSScriptRoot 'python_bridge.c') (Join-Path $arm64 'libpython3.14.so') '-o' (Join-Path $arm64 'libdownwind_python_probe.so')
 if ($LASTEXITCODE -ne 0) { throw 'JNI bridge compilation failed.' }
-& $clang @flags '-fPIE' '-pie' (Join-Path $PSScriptRoot 'probe_child.c') '-o' (Join-Path $arm64 'libdownwind_probe_child.so')
-if ($LASTEXITCODE -ne 0) { throw 'Probe executable compilation failed.' }
-& $clang @flags '-shared' '-fPIC' '-Wl,-z,max-page-size=16384,-z,relro,-z,now,-z,noexecstack' (Join-Path $PSScriptRoot 'isolation_probe.c') '-o' (Join-Path $arm64 'libdownwind_isolation_probe.so')
-if ($LASTEXITCODE -ne 0) { throw 'Isolation probe JNI compilation failed.' }
+if (-not $Production) {
+    & $clang @flags '-fPIE' '-pie' (Join-Path $PSScriptRoot 'probe_child.c') '-o' (Join-Path $arm64 'libdownwind_probe_child.so')
+    if ($LASTEXITCODE -ne 0) { throw 'Probe executable compilation failed.' }
+    & $clang @flags '-shared' '-fPIC' '-Wl,-z,max-page-size=16384,-z,relro,-z,now,-z,noexecstack' (Join-Path $PSScriptRoot 'isolation_probe.c') '-o' (Join-Path $arm64 'libdownwind_isolation_probe.so')
+    if ($LASTEXITCODE -ne 0) { throw 'Isolation probe JNI compilation failed.' }
+}
 $hardening = @('-fvisibility=hidden', '-fstack-protector-strong', '-D_FORTIFY_SOURCE=2',
     '-Wl,--no-undefined,-z,max-page-size=16384,-z,relro,-z,now,-z,noexecstack,-soname,libdownwind_evaluator_jni.so')
 & $clang @flags @hardening @evaluatorFlags '-shared' '-fPIC' '-I' (Join-Path $verifiedEvaluator 'include') (Join-Path $PSScriptRoot 'quickjs_evaluator_jni.c') $evaluator '-llog' '-o' (Join-Path $arm64 'libdownwind_evaluator_jni.so')

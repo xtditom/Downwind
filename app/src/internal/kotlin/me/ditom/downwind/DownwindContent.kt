@@ -1,9 +1,13 @@
 package me.ditom.downwind
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.text.format.Formatter
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,10 +37,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import java.util.Locale
-import me.ditom.downwind.download.DownloadStage
+import me.ditom.downwind.background.describe
 import me.ditom.downwind.download.DownloadUpdate
-import me.ditom.downwind.engine.YouTubeFormat
-import me.ditom.downwind.transfer.TransferRole
 
 @Composable
 internal fun DownwindContent(activity: ComponentActivity, modifier: Modifier) {
@@ -47,7 +49,7 @@ internal fun DownwindContent(activity: ComponentActivity, modifier: Modifier) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Downwind", style = MaterialTheme.typography.headlineMedium)
-        Text("Internal build · download only videos you are allowed to")
+        Text("Internal test build · download only videos you are allowed to")
         OutlinedTextField(
             value = model.url,
             onValueChange = model::setVideoUrl,
@@ -92,7 +94,16 @@ internal fun DownwindContent(activity: ComponentActivity, modifier: Modifier) {
                 }
             }
             if (metadata.formats.isNotEmpty()) {
-                Button(enabled = !model.busy && model.canDownload, onClick = model::download) { Text("Download") }
+                // Ask once per download for the progress notification; the download starts whatever the answer.
+                val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+                    model.download()
+                }
+                Button(enabled = !model.busy && model.canDownload, onClick = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else model.download()
+                }) { Text("Download") }
             }
         }
         val update = model.update
@@ -137,32 +148,9 @@ internal fun DownwindContent(activity: ComponentActivity, modifier: Modifier) {
 
 @Composable
 private fun DownloadProgress(activity: ComponentActivity, update: DownloadUpdate) {
-    val stage = when (update.stage) {
-        DownloadStage.PREPARING -> "Preparing download…"
-        DownloadStage.TRANSFERRING -> when (update.stream) {
-            TransferRole.VIDEO_ONLY -> "Downloading video…"
-            TransferRole.AUDIO_ONLY -> "Downloading audio…"
-            else -> "Downloading…"
-        }
-        DownloadStage.VALIDATING -> "Checking media…"
-        DownloadStage.PROCESSING -> "Preparing the playback file…"
-        DownloadStage.PUBLISHING -> "Saving to Downloads…"
-    }
-    val bytes = update.progress
-    val detail = if (bytes != null && update.stage == DownloadStage.TRANSFERRING) {
-        val received = Formatter.formatShortFileSize(activity, bytes.downloadedBytes)
-        bytes.totalBytes?.let { "$received / ${Formatter.formatShortFileSize(activity, it)}" } ?: received
-    } else null
-    Text(if (detail == null) stage else "$stage $detail")
-
-    val fraction = when (update.stage) {
-        DownloadStage.TRANSFERRING, DownloadStage.PUBLISHING ->
-            bytes?.totalBytes?.takeIf { it > 0 }?.let { bytes.downloadedBytes.toFloat() / it }
-        DownloadStage.PROCESSING -> update.processing?.let { processing ->
-            processing.expectedMs?.takeIf { it > 0 }?.let { processing.processedMs.toFloat() / it }
-        }
-        else -> null
-    }
+    val progress = update.describe(activity)
+    Text(progress.text)
+    val fraction = progress.fraction
     if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-    else LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+    else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
 }

@@ -20,7 +20,10 @@ From the repository root in PowerShell, with the configured SDK and Gradle daemo
 
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+.\gradlew.bat :app:assembleInternal :app:lintInternal   # internal test build
 ```
+
+The offline transport checks (`downwind_https_checks.py`, including redirects) run on the device through `HttpsTransferDeviceTest#offlineTransportPolicy`. `BackgroundDownloadDeviceTest` exercises the foreground service with paced offline fixtures; its screen-off case is opt-in with `-e backgroundScreenOff true` because the Infinix freezer hangs instrumented processes with the screen off. Verify background behavior of a real job through the internal build.
 
 Add focused unit tests as behavior is introduced. Cover supported URLs, state transitions, real and unknown progress, output naming, duplicate starts, cancellation and failures during file publication. Use controlled inputs and test doubles in unit tests. Test engine output parsing with redacted samples from real runs.
 

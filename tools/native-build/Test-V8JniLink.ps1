@@ -10,7 +10,9 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Device')][string]$DeviceSource,
     [Parameter(Mandatory, ParameterSetName = 'Device')][string]$DeviceJniLibs,
     [Parameter(Mandatory, ParameterSetName = 'Device')][string]$DeviceAssets,
-    [Parameter(Mandatory, ParameterSetName = 'Device')][string]$DeviceFixtures
+    [Parameter(Mandatory, ParameterSetName = 'Device')][string]$DeviceFixtures,
+    # Application builds stage the runtime and notices without the diagnostic fixtures.
+    [Parameter(ParameterSetName = 'Device')][switch]$NoFixtures
 )
 
 $ErrorActionPreference = 'Stop'
@@ -179,6 +181,8 @@ if ($stageDevice) {
             Copy-Item -LiteralPath (Join-Path $candidatePath "licenses/$($Matches[1])") -Destination $notices
         }
     }
+}
+if ($stageDevice -and -not $NoFixtures) {
     $fixtureAssets = Join-Path $DeviceAssets 'v8-device-fixtures'
     $null = New-Item -ItemType Directory -Path $fixtureAssets -Force
     $digests = @{

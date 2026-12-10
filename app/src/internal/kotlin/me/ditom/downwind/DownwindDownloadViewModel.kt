@@ -1,7 +1,6 @@
 package me.ditom.downwind
 
 import android.app.Application
-import android.net.Uri
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
@@ -9,9 +8,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
-import me.ditom.downwind.download.DownloadJob
-import me.ditom.downwind.download.DownloadOutcome
-import me.ditom.downwind.download.DownloadResult
+import me.ditom.downwind.background.BackgroundDownloads
+import me.ditom.downwind.background.DownloadState
+import me.ditom.downwind.background.SavedDownload
 import me.ditom.downwind.download.DownloadStart
 import me.ditom.downwind.download.DownloadUpdate
 import me.ditom.downwind.engine.InstalledEngine
@@ -23,11 +22,6 @@ import me.ditom.downwind.engine.YouTubeEngine
 import me.ditom.downwind.engine.YouTubeFormat
 import me.ditom.downwind.engine.YouTubeListing
 import me.ditom.downwind.engine.YouTubeMetadata
-import me.ditom.downwind.media.MediaPostprocessFailure
-import me.ditom.downwind.storage.PublicationFailure
-import me.ditom.downwind.transfer.TransferFailure
-
-internal data class SavedDownload(val uri: Uri, val mimeType: String)
 
 internal class DownwindDownloadViewModel(application: Application) : AndroidViewModel(application) {
     private val engine = YouTubeEngine.get(application)
@@ -35,7 +29,10 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
     private var closed = false
     private var listing: YouTubeListing? = null
     private var fetchCancellation: CancellationSignal? = null
-    private var job: DownloadJob? = null
+    private var working = false
+    private var downloading = false
+    private var lastDownload: DownloadState? = null
+    private val stopObserving: () -> Unit
 
     var url by mutableStateOf("")
         private set
@@ -64,6 +61,9 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
 
     init {
         engine.engineStatus { onMain { installedEngine = it } }
+        // The download belongs to the process, not to this screen. Reflect it, including one that
+        // started or finished while the screen was closed.
+        stopObserving = BackgroundDownloads.observe(::showDownload)
     }
 
     fun checkForUpdate() {
@@ -123,7 +123,7 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
     }
 
     private fun startEngineWork(status: String) {
-        busy = true
+        setWorking(true)
         message = null
         engineMessage = status
     }
@@ -138,7 +138,7 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
     fun fetch() {
         if (busy) return
         clearListing()
-        busy = true
+        setWorking(true)
         engineMessage = null
         message = "Fetching video information…"
         val cancellation = CancellationSignal()
@@ -176,43 +176,38 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
         if (!busy && canDownload && format in metadata?.formats.orEmpty()) selected = format
     }
 
+    /** Call after the notification permission request, whatever its answer: progress also shows here. */
     fun download() {
         val available = listing ?: return
         val format = selected ?: return
         if (busy) return
-        busy = true
-        message = "Preparing download…"
+        val title = metadata?.title ?: "YouTube video"
         saved = null
-        when (val start = engine.download(available, format, onUpdate = { event ->
-            onMain { if (!cancelling) update = event }
-        }, onResult = { result ->
-            onMain { showResult(result, format) }
-        })) {
+        val start = BackgroundDownloads.start(getApplication(), title, format.mimeType) { onUpdate, onResult ->
+            engine.download(available, format, onUpdate, onResult)
+        }
+        when (start) {
             is DownloadStart.Accepted -> {
-                job = start.job
                 // The signed endpoints are scoped to one user-initiated attempt.
                 listing = null
                 canDownload = false
             }
-            DownloadStart.Busy -> {
-                finishOperation()
-                message = "Another download is running."
-            }
-            DownloadStart.Unavailable -> {
-                finishOperation()
-                message = "The downloader is unavailable. Reopen Downwind and try again."
-            }
+            DownloadStart.Busy -> message = "Another download is running."
+            DownloadStart.Unavailable -> message = "The downloader is unavailable. Reopen Downwind and try again."
         }
     }
 
     fun cancel() {
+        if (downloading) {
+            BackgroundDownloads.cancel()
+            return
+        }
         // Update checks and engine restores are short and have nothing to cancel.
-        if (!busy || cancelling || (fetchCancellation == null && job == null)) return
+        val fetch = fetchCancellation ?: return
+        if (cancelling) return
         cancelling = true
         message = "Cancelling…"
-        update = null
-        fetchCancellation?.cancel()
-        job?.cancel()
+        fetch.cancel()
     }
 
     fun openFailed() {
@@ -221,8 +216,9 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
 
     override fun onCleared() {
         closed = true
+        stopObserving()
+        // An active download continues in the foreground service; only a listing or update is abandoned.
         fetchCancellation?.cancel()
-        job?.cancel()
     }
 
     private fun clearListing() {
@@ -232,44 +228,44 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
         canDownload = false
     }
 
+    private fun setWorking(value: Boolean) {
+        working = value
+        busy = working || downloading
+    }
+
     private fun finishOperation() {
-        busy = false
-        update = null
+        setWorking(false)
         cancelling = false
+    }
+
+    private fun showDownload(state: DownloadState) {
+        val previous = lastDownload
+        lastDownload = state
+        when (state) {
+            DownloadState.Idle -> Unit
+            is DownloadState.Running -> {
+                downloading = true
+                busy = true
+                cancelling = state.cancelling
+                update = state.update
+                message = if (state.cancelling) "Cancelling…" else "Preparing download…"
+            }
+            is DownloadState.Finished -> {
+                downloading = false
+                busy = working
+                cancelling = false
+                update = null
+                // Show a result once: when it arrives, or when this screen opens after it arrived.
+                if (previous != state) {
+                    message = state.message
+                    saved = state.saved
+                }
+            }
+        }
     }
 
     private fun onMain(action: () -> Unit) {
         main.post { if (!closed) action() }
-    }
-
-    private fun showResult(result: DownloadResult, format: YouTubeFormat) {
-        job = null
-        finishOperation()
-        message = when (val outcome = result.outcome) {
-            is DownloadOutcome.Saved -> {
-                saved = SavedDownload(outcome.publication.uri, outcome.publication.mimeType)
-                "Saved ${outcome.publication.displayName} to Downloads/Downwind."
-            }
-            is DownloadOutcome.SavedWithoutMetadata -> {
-                saved = SavedDownload(outcome.publication.uri, format.mimeType)
-                "Saved to Downloads/Downwind."
-            }
-            is DownloadOutcome.Cancelled -> {
-                if (outcome.pendingCleanupUnconfirmed == null) "Download cancelled."
-                else "Download cancelled. Android could not confirm removal of the pending file."
-            }
-            is DownloadOutcome.TransferFailed -> outcome.reason.message()
-            is DownloadOutcome.PostprocessingFailed -> when (outcome.failure.reason) {
-                MediaPostprocessFailure.DEADLINE -> "Media processing timed out."
-                MediaPostprocessFailure.STORAGE -> "Media processing could not write its temporary file. Check available storage."
-                else -> "FFmpeg could not prepare a playable file."
-            }
-            is DownloadOutcome.PublicationFailed -> when {
-                outcome.failure.cleanupUnconfirmed != null -> "Saving failed. Android could not confirm removal of the pending file."
-                outcome.failure.reason == PublicationFailure.DEADLINE -> "Saving to Downloads timed out."
-                else -> "Could not save to Downloads. Check available storage."
-            }
-        }.let { if (result.stagingCleanupFailed) "$it Temporary file cleanup could not be confirmed." else it }
     }
 }
 
@@ -282,14 +278,4 @@ private fun ListingFailure.message() = when (this) {
     ListingFailure.ACCESS -> "This video is not available here. Private, age-restricted and live videos are not supported."
     ListingFailure.RUNTIME -> "The isolated engine could not start or complete its work. Check available memory and retry."
     ListingFailure.EXTRACTION -> "Downwind could not read this video's information. An engine update may help."
-}
-
-private fun TransferFailure.message() = when (this) {
-    TransferFailure.DEADLINE -> "The transfer timed out. Fetch video information again to retry."
-    TransferFailure.TLS, TransferFailure.INTERRUPTED -> "The media connection failed. Check your connection and fetch video information again."
-    TransferFailure.STORAGE -> "Could not write a temporary file. Check available storage."
-    TransferFailure.INVALID_MEDIA, TransferFailure.ARTIFACT_MISMATCH -> "The received media failed validation. Fetch video information again to retry."
-    TransferFailure.SIZE_LIMIT, TransferFailure.POLICY_DENIED -> "This media source is outside the download limits for this build."
-    TransferFailure.UNEXPECTED_RESPONSE -> "YouTube returned an unexpected media response. Fetch video information again to retry."
-    else -> "The download could not finish. Fetch video information again to retry."
 }

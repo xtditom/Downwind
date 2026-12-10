@@ -79,7 +79,7 @@ static PyObject *transfer_string(JNIEnv *env, jstring value) {
 }
 
 JNIEXPORT jstring JNICALL
-Java_me_ditom_downwind_probe_PythonProbe_runTransfer(
+Java_me_ditom_downwind_engine_PythonRuntime_runTransfer(
     JNIEnv *env, jobject instance, jstring native_dir, jstring file, jstring url,
     jlong max_bytes, jstring scenario, jobject callback
 ) {
@@ -99,7 +99,7 @@ Java_me_ditom_downwind_probe_PythonProbe_runTransfer(
         transfer_string(env, native_dir), transfer_string(env, file), transfer_string(env, url),
         PyLong_FromLongLong(max_bytes), transfer_string(env, scenario), poll,
     };
-    PyObject *module = PyImport_ImportModule("downwind_transfer_fixture");
+    PyObject *module = PyImport_ImportModule("downwind_media");
     PyObject *run = module ? PyObject_GetAttrString(module, "run") : NULL;
     PyObject *report = NULL;
     jstring result = NULL;
@@ -131,7 +131,7 @@ static jstring python_error(JNIEnv *env) {
 }
 
 JNIEXPORT jstring JNICALL
-Java_me_ditom_downwind_probe_PythonProbe_initialize(
+Java_me_ditom_downwind_engine_PythonRuntime_initialize(
     JNIEnv *env, jobject instance, jstring home
 ) {
     (void)instance;
@@ -162,7 +162,7 @@ Java_me_ditom_downwind_probe_PythonProbe_initialize(
 }
 
 JNIEXPORT jstring JNICALL
-Java_me_ditom_downwind_probe_PythonProbe_runScript(
+Java_me_ditom_downwind_engine_PythonRuntime_runScript(
     JNIEnv *env, jobject instance, jstring script, jstring executable, jobject callback
 ) {
     (void)instance;

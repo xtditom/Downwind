@@ -25,6 +25,8 @@ HEADER_LIMIT = 32768
 WHOLE_RANGE_LIMIT = 10 * 1024 * 1024
 RANGE_STREAM_LIMIT = 96 * 1024 * 1024
 RANGE_RETRY_DELAYS = (0.25, 0.5, 1.0, 2.0)
+REDIRECT_STATUSES = (301, 302, 303, 307, 308)
+MAX_MEDIA_REDIRECTS = 3
 
 
 def parse_destination(url, *, allow_query=False):
@@ -245,8 +247,37 @@ class HttpsBody(io.RawIOBase):
             super().close()
 
 
-def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False, content_type="video/mp4",
-               body_idle_seconds=5, whole_range=False, byte_range=None, validator=None):
+def redirect_location(response):
+    locations = response.headers.get_all("Location", [])
+    if len(locations) != 1 or response.headers.defects:
+        raise TransferError("UNEXPECTED_RESPONSE")
+    location = locations[0].strip()
+    # Absolute HTTPS only. The next hop applies the full destination policy before any DNS lookup.
+    if not location.startswith("https://"):
+        raise TransferError("POLICY_DENIED")
+    return location
+
+
+def open_https(url, limit, authorize, checkpoint, evidence, *, max_redirects=0, **options):
+    """Open one validated response, following at most max_redirects GET redirects.
+
+    Every hop repeats URL validation, the caller's authorization, public DNS, peer, TLS and
+    deadline checks. The same method and request headers, including Range and If-Range, are sent.
+    """
+    if not 0 <= max_redirects <= MAX_MEDIA_REDIRECTS:
+        raise TransferError("POLICY_DENIED")
+    for hop in range(max_redirects + 1):
+        body, length, location = open_once(url, limit, authorize, checkpoint, evidence,
+                                           follow=hop < max_redirects, **options)
+        if location is None:
+            return body, length
+        evidence["redirects"] = evidence.get("redirects", 0) + 1
+        url = location
+    raise TransferError("UNEXPECTED_RESPONSE")
+
+
+def open_once(url, limit, authorize, checkpoint, evidence, *, follow=False, allow_query=False,
+              content_type="video/mp4", body_idle_seconds=5, whole_range=False, byte_range=None, validator=None):
     host, path = parse_destination(url, allow_query=allow_query)
     authorize(url)  # A caller-owned, fail-closed policy must approve before DNS.
     if whole_range and not 0 < limit <= WHOLE_RANGE_LIMIT:
@@ -308,6 +339,8 @@ def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False
             cleanup.callback(response.close)
             response.begin()
             evidence.update(http_status=response.status, headers_ms=round((monotonic() - started) * 1000))
+            if follow and response.status in REDIRECT_STATUSES:
+                return None, None, redirect_location(response)  # Closes this connection unread.
             if (byte_range is not None and response.status in (408, 500, 502, 503, 504)
                     and not response.headers.get_all("Retry-After")):
                 raise TransferError("INTERRUPTED")
@@ -317,7 +350,7 @@ def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False
             evidence.update(content_type=content_type, content_length=length)
             evidence["phase"] = "body"
             stream.header_remaining = None
-            return HttpsBody(response, cleanup.pop_all()), length
+            return HttpsBody(response, cleanup.pop_all()), length, None
         except ssl.SSLError:
             raise TransferError("TLS") from None
         except http.client.RemoteDisconnected:
@@ -352,7 +385,7 @@ class RangeBody(io.RawIOBase):
         self.body, self.remaining = open_https(
             self.url, self.total, self.authorize, self.checkpoint, self.evidence,
             allow_query=True, content_type=self.content_type, body_idle_seconds=20,
-            byte_range=(self.offset, end), validator=self.validator,
+            byte_range=(self.offset, end), validator=self.validator, max_redirects=MAX_MEDIA_REDIRECTS,
         )
         if self.offset == 0:
             self.validator = representation_validator(self.body.response.headers)

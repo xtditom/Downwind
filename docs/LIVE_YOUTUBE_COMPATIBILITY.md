@@ -1,10 +1,71 @@
 # Controlled live YouTube compatibility
 
+## Phase 1.2E.23 application integration and background downloads
+
+Started at `effa046`. Infinix X6837, Android 13 / API 33, ARM64, 4 KiB pages, December 10, 2026. Not committed.
+
+### What changed
+
+| Area | Change |
+| --- | --- |
+| Media redirects | The range downloader follows up to three HTTP 301/302/303/307/308 redirects per request. A target must be an absolute `https://` URL. Every hop repeats URL validation, the `googlevideo.com` `/videoplayback` and itag policy, public-only DNS, peer check, verified TLS, phase deadlines and cancellation. The same GET, Range and If-Range are sent. Relative, plaintext, other-host, other-itag, `s`/`range`/`pot`, credential, port, fragment, non-ASCII, missing or duplicated `Location` targets are refused before DNS; a fourth redirect fails and is not retried. Metadata requests still refuse every redirect. [downwind_https.py](../tools/native-probe/downwind_https.py) · [downwind_media.py](../tools/native-probe/downwind_media.py) |
+| Internal build | New `internal` build type: `.\gradlew.bat :app:assembleInternal`. Non-debuggable, signed with the local debug key, versionName `1.0-internal`, application ID unchanged. It contains the engine, the updater and the internal launcher only. The opt-in `-PdownwindInternalDownloader` flag is retired. |
+| Separation | Engine sources and scripts moved from `src/debug` and `src/internal` to a shared [src/engine](../app/src/engine) set used by debug and internal. The JNI holder is now `engine.PythonRuntime`; `probe.PythonProbe` keeps its probe API and delegates. The production transfer entry `downwind_media.py` serves only listed range downloads; debug scenarios moved behind it into `downwind_transfer_fixture.py`, which the internal build does not package. A non-debuggable build's isolated evaluator admits only the two live V8 modes, with no fixtures or tracing. |
+| Background | A process-wide controller owns the single job, so it outlives the activity. A `dataSync` foreground service shows stage, bytes and determinate progress where known, with a Cancel action, plus a result notification that opens the saved file. It holds a partial wake lock, stops itself when the job ends and is not sticky. The screen asks for notification permission before a download; the download runs whatever the answer. Closing the screen no longer cancels a download. |
+
+### Internal APK contents
+
+The internal APK has no probe activity, isolation probe service, probe scripts, TLS/JavaScript/media/V8 fixtures, QuickJS CLI, probe child or isolation library, controlled or fixture transfer modules, and no CPython `test`, `idlelib`, `turtledemo` or `tkinter` packages (34 MB extracted). Components: `MainActivity`, `DownloadService`, `IsolatedEvaluatorService`. Permissions: INTERNET, FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC, POST_NOTIFICATIONS, WAKE_LOCK. Native: CPython, OpenSSL, FFmpeg/FFprobe, QuickJS-NG evaluator, XT-VM build #10 `libnode.so` and its JNI bridge. Some file names keep their history (`libdownwind_python_probe.so`, `libdownwind_v8_device_probe.so`, `python-probe/` assets, the `probe` package of the evaluator classes) because native symbols and verified build steps bind them.
+
+| ARM64 APK | Bytes |
+| --- | --- |
+| Internal (`app-internal.apk`) | 74,659,993 |
+| Ordinary debug | 59,034,950 |
+| V8 debug (probe build) | 99,807,407 |
+| Release, unsigned | 1,576,585 |
+
+Installed internal code directory: 195,011 KiB as reported by `du` (the `oat` directory was unreadable to the shell). App data, including the extracted Python runtime, was not measured.
+
+### Verification
+
+- 17 offline transport checks passed in the device's embedded CPython 3.14 (3 new redirect tests: valid redirects for all five statuses, the three-hop limit, 20 unsafe or malformed targets, private DNS on a permitted name, cancellation between hops and TLS failure on a hop). The same tests passed on the host with a yt-dlp stub.
+- Device regression on the V8 debug build: 10 passed: multistream (6), recovery (2), offline metadata policy and transport policy.
+- `BackgroundDownloadDeviceTest.notificationCancelStopsTheJobAndCleansUp` passed: determinate progress in the notification, Cancel from the notification action, cancelled result, service stopped, no published row and no staging left.
+- JVM unit tests (22), `lintDebug`, `lintInternal` (no new findings) and the release build passed.
+- **Live, internal build, through the app:** `aqz-KE-bpKQ` listed in 13.1 s with 720p offered. A 720p download started with a visible activity. The service was in the foreground with its progress notification. Home was pressed at 4 s and the screen turned off at 16 s. The job kept going for about 24 s with the screen off, through both streams, the merge and publication: Saved, 105,397,360 B in 40.0 s, SHA-256 identical to the Phase 1.2E.22 export. The result notification was posted. The vendor freezer froze the app 44 s after the job and service ended, not before.
+- No redirect occurred in the live run (`redirects=0`). Redirect handling is verified offline only.
+
+### Limits and open items
+
+- **Vendor freezer.** With the screen off, the Infinix `Hiber` freezer froze the *instrumented* test process about 4 s in, although the foreground service and wake lock were active. The test then hangs, so the screen-off device test is opt-in (`-e backgroundScreenOff true`). This was seen only under instrumentation: the internal build was not frozen during any of the three observed jobs (below).
+- A job does not survive process death or the Android 15+ data-sync time limit (the service cancels cleanly on `onTimeout`). Jobs are capped at about 32 minutes by existing deadlines.
+- Other vendors and Android 14+ (foreground-service type rules) are unverified. So are jobs longer than about 7 minutes, a physically unplugged phone, network changes during a job and natural (not forced) deep Doze.
+
+### Longer screen-off and forced-Doze runs
+
+Added the same day with the same internal APK, on Wi-Fi. A temporary system ingress limit of 256 KiB/s (`ingress_rate_limit_bytes_per_second`) made the jobs long enough to observe, and `dumpsys battery unplug` made Android treat the USB-connected phone as on battery. Listings were fetched before the limit applied. Each download was started from the app with a visible screen, then Home was pressed and the screen turned off. Progress was sampled from the notification.
+
+| | Screen off | Forced deep Doze |
+| --- | --- | --- |
+| Video, 720p AAC-LC | `aqz-KE-bpKQ` | `eRsGyueVLvQ` |
+| Screen off / Doze | Off at 7 s | Off, `force-idle deep` at 11 s; `IDLE` in every later sample |
+| Job time | 425 s | 297 s |
+| Saved bytes (SHA-256 identical to the earlier export) | 105,397,360 | 73,564,448 |
+| Range retries / redirects | 0 / 0 | 0 / 0 |
+| Foreground service and wake lock during job | Held | Held |
+| Freezer froze the app | 50 s after the job ended | 28 s after the job ended |
+
+Progress advanced at the limited rate in every sample until publication. The service had stopped by the first sample after each save, and no download wake lock was held after the Doze run. No application failure occurred, so no vendor-specific workaround was added.
+
+### Restoration
+
+The owner's original app and test APKs were reinstalled and verified by SHA-256 (`c3f9cb4f…d810`, `7ff864dd…ce80`). Notification permission was revoked before restoring. `stay_on_while_plugged_in` (0), screen timeout and Doze state were unchanged. After the longer runs the ingress limit (-1), battery reporting, Doze state and the 64 KiB log buffer (raised briefly while setting up) were restored, and the app APK hash was verified again. The new exports `Downwind-aqz-KE-bpKQ-720p-aac-lc (1).mp4` and `(2).mp4` and `Downwind-eRsGyueVLvQ-720p-aac-lc (1).mp4` were retained in Downloads/Downwind; existing downloads were not touched.
+
 ## Phase 1.2E.22 general videos and recovery
 
 Started at `b0d57a1`. Infinix X6837, Android 13 / API 33, ARM64, 4 KiB pages, internal debug build, driven through the app on December 10, 2026. The owner approved four videos in addition to the reference.
 
-The internal build now accepts any single-video link (`watch`, `youtu.be`, `shorts`, mobile and music hosts). [YouTubeUrl](../app/src/debug/java/me/ditom/downwind/engine/YouTubeUrl.kt) keeps only the video ID, and each job stays bound to that ID by the same request policy. Private, age-restricted, live and past-livestream videos are still refused.
+The internal build now accepts any single-video link (`watch`, `youtu.be`, `shorts`, mobile and music hosts). [YouTubeUrl](../app/src/engine/kotlin/me/ditom/downwind/engine/YouTubeUrl.kt) keeps only the video ID, and each job stays bound to that ID by the same request policy. Private, age-restricted, live and past-livestream videos are still refused.
 
 | Video | Offered video heights | Downloaded and saved |
 | --- | --- | --- |
@@ -28,7 +89,7 @@ From code review, not reproduced: a listing that fell back from a broken engine 
 
 ### Open
 
-- **Media redirects fail the download.** The first `hCVBSsjjyUo` attempt got HTTP 302 for its first video range and ended as "unexpected media response". A new listing and download succeeded. The range downloader rejects every redirect by design; following a bounded number of them, each checked against the same `googlevideo.com` rules, is the proposed fix and needs approval.
+- **Media redirects fail the download.** (Addressed in Phase 1.2E.23.) The first `hCVBSsjjyUo` attempt got HTTP 302 for its first video range and ended as "unexpected media response". A new listing and download succeeded. The range downloader rejects every redirect by design; following a bounded number of them, each checked against the same `googlevideo.com` rules, is the proposed fix and needs approval.
 - Long or high-bitrate videos lose their larger qualities without saying why (1080p was not offered for Sintel or Big Buck Bunny).
 - 60 fps (itags 298 and 299), VP9, AV1, Opus and alternate audio-track IDs are not offered. Multi-audio videos were not tried.
 - Whether any of these jobs carried a live `sig` challenge was not recorded; it remains unverified.

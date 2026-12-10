@@ -9,7 +9,7 @@ def _select_engine(path):
     if previous == path:
         return
     modules = ("yt_dlp", "yt_dlp_ejs", "downwind_ejs", "downwind_https", "downwind_transfer",
-               "downwind_transfer_controlled", "downwind_transfer_fixture")
+               "downwind_transfer_controlled", "downwind_transfer_fixture", "downwind_media")
     for name in list(sys.modules):
         if name.split(".")[0] in modules:
             del sys.modules[name]
@@ -27,7 +27,7 @@ _select_engine(downwind_engine)
 if downwind_engine:
     try:
         import downwind_ejs
-        import downwind_transfer_fixture
+        import downwind_media
         import yt_dlp.extractor.youtube
     except Exception:
         # Continue on the bundled engine. The host removes the failed download from use.

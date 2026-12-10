@@ -16,7 +16,6 @@ import me.ditom.downwind.download.DownloadTransfer
 import me.ditom.downwind.download.DownloadUpdate
 import me.ditom.downwind.media.MediaPostprocessor
 import me.ditom.downwind.media.NativeMediaTools
-import me.ditom.downwind.probe.PythonProbe
 import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.transfer.TransferRequest
 import me.ditom.downwind.transfer.TransferRole
@@ -68,7 +67,7 @@ internal sealed interface ListingResult {
 }
 
 internal class YouTubeEngine private constructor(private val context: Context) {
-    private val python = PythonProbe.engine
+    private val python = PythonRuntime.engine
     private val coordinator = python.referenceDownloadCoordinator(MediaPublisher(context.contentResolver), FINALIZATION_MS)
     private val mediaTools = NativeMediaTools(File(context.applicationInfo.nativeLibraryDir))
 

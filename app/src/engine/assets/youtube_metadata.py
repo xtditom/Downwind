@@ -587,7 +587,7 @@ def format_summary(formats):
 
 def reference_pair(formats, *, qualified_only=False):
     from downwind_transfer import TransferError
-    from downwind_transfer_fixture import RANGE_AUDIO_CODECS, RANGE_VIDEO_HEIGHTS, authorize_reference
+    from downwind_media import RANGE_AUDIO_CODECS, RANGE_VIDEO_HEIGHTS, authorize_reference
     from downwind_https import RANGE_STREAM_LIMIT
 
     pair = []

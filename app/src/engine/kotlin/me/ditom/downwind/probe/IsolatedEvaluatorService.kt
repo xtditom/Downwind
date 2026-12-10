@@ -3,6 +3,7 @@ package me.ditom.downwind.probe
 import android.Manifest
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Debug
@@ -47,6 +48,9 @@ internal object EvaluatorProtocol {
 
         val v8Startup get() = this != V8_FIXTURE && this != V8_BOUNDED_FIXTURE && this != V8_LIVE_REFERENCE
     }
+
+    /** The only modes a non-debuggable application build admits. The rest are diagnostics and fault injection. */
+    val applicationModes = setOf(Mode.V8_BOUNDED_STARTUP, Mode.V8_LIVE_REFERENCE)
     // Keep the first six values in sync with the JNI result frame.
     enum class Status {
         OK, EVALUATION_ERROR, OUTPUT_LIMIT, INTERRUPTED, NO_OUTPUT, BAD_INPUT, BAD_JSON,
@@ -119,7 +123,9 @@ class IsolatedEvaluatorService : Service() {
             source != null && result != null && length in 1..EvaluatorProtocol.SOURCE_LIMIT &&
             mode != null && deadline - SystemClock.elapsedRealtime() in 1..deadlineLimit &&
             (!mode.v8 || V8DeviceProbe.isPackaged(this)) &&
-            (fixture.isEmpty() || EvaluatorProtocol.fixtureName.matches(fixture))
+            (fixture.isEmpty() || EvaluatorProtocol.fixtureName.matches(fixture)) &&
+            (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 ||
+                mode in EvaluatorProtocol.applicationModes && fixture.isEmpty() && !trace)
         if (!valid || used) {
             source?.closeQuietly()
             result?.closeQuietly()

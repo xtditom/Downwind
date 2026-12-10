@@ -11,8 +11,8 @@ import me.ditom.downwind.download.DownloadCoordinator
 import me.ditom.downwind.download.DownloadPlan
 import me.ditom.downwind.download.DownloadTransfer
 import me.ditom.downwind.engine.EvaluationTransport
-import me.ditom.downwind.engine.PythonEngine
-import me.ditom.downwind.engine.TransferPoll
+import me.ditom.downwind.engine.PythonRuntime
+import me.ditom.downwind.engine.PythonRuntime.runScript
 import me.ditom.downwind.engine.copyAssets
 import me.ditom.downwind.engine.referenceSource
 import me.ditom.downwind.storage.MediaPublisher
@@ -23,7 +23,7 @@ import me.ditom.downwind.transfer.TransferRole
 import me.ditom.downwind.transfer.TransferResult
 import org.json.JSONObject
 
-internal enum class OfflineTransferCase { VALID, INTERRUPTED, UNKNOWN_LENGTH, STORAGE, INVALID_MEDIA, INCOMPLETE_MEDIA }
+internal enum class OfflineTransferCase { VALID, INTERRUPTED, UNKNOWN_LENGTH, STORAGE, INVALID_MEDIA, INCOMPLETE_MEDIA, PACED }
 
 internal object PythonProbe {
     private const val TAG = "DownwindProbe"
@@ -35,14 +35,8 @@ internal object PythonProbe {
     private var tlsRunNumber = 0
     private var packageRunNumber = 0
 
-    private external fun initialize(home: String): String?
-    private external fun runScript(script: String, argument: String, transport: EvaluationTransport? = null): String
-    private external fun runTransfer(
-        nativeDir: String, file: String, url: String, maxBytes: Long, scenario: String, callback: TransferPoll,
-    ): String?
-
-    // Preserve the JNI symbols used by the verified native bridge.
-    val engine = PythonEngine(::initialize, ::runScript, ::runTransfer)
+    // The bridge is shared with application builds. Probes reuse its interpreter and dispatcher.
+    val engine = PythonRuntime.engine
     private val worker get() = engine.worker
 
     fun runOfflineTransfer(

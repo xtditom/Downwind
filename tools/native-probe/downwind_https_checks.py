@@ -16,6 +16,7 @@ from time import monotonic
 from unittest.mock import Mock, patch
 
 import downwind_https as https
+from downwind_media import authorize_reference
 from downwind_transfer import BoundedResponse, TransferError, stage
 from downwind_transfer_controlled import APPROVED_URL, authorize
 
@@ -23,6 +24,12 @@ from downwind_transfer_controlled import APPROVED_URL, authorize
 PUBLIC = (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("8.8.8.8", 443))
 HEADERS = b"HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 4\r\n\r\n"
 CONFIG = json.loads(probe_executable)
+MEDIA_URL = "https://rr1---sn-abc.googlevideo.com/videoplayback?itag=136&id=fixture"
+
+
+def media_policy(url):
+    # The production policy for a listed itag, applied to the first request and to every redirect hop.
+    authorize_reference(url, "136")
 
 
 class Wire:
@@ -375,6 +382,131 @@ class HttpsChecks(unittest.TestCase):
                 with self.assertRaisesRegex(TransferError, "ARTIFACT_MISMATCH"):
                     body.read(4)
                 self.assertEqual(body.offset, 0)
+
+    @contextmanager
+    def hops(self, *responses, addresses=None):
+        """One fresh DNS answer, socket and TLS session per response, as each redirect hop requires."""
+        raw = [Wire() for _ in responses]
+        secured = [Wire(response) for response in responses]
+        tls = Mock(verify_mode=ssl.CERT_REQUIRED, check_hostname=True)
+        tls.wrap_socket.side_effect = secured
+        answers = [[PUBLIC] if address is None else [(*PUBLIC[:-1], (address, 443))]
+                   for address in (addresses or [None] * len(responses))]
+        with (patch.object(https.socket, "getaddrinfo", side_effect=answers) as dns,
+              patch.object(https.socket, "socket", side_effect=raw) as dial,
+              patch.object(https.ssl, "create_default_context", return_value=tls)):
+            yield secured, dns, dial, tls
+        self.assertTrue(all(wire.closed for wire in raw + secured if wire.sent or wire.getpeername.called))
+
+    @staticmethod
+    def redirect(location, status=b"302 Found"):
+        return b"HTTP/1.1 " + status + b"\r\nLocation: " + location + b"\r\nContent-Length: 0\r\n\r\n"
+
+    def test_media_redirects_follow_validated_hops_with_the_same_range(self):
+        hop = MEDIA_URL.replace("rr1---sn-abc", "rr2---sn-def").encode()
+        final = self.partial(0, 3, 4, b"data")
+        for status in (b"301 Moved Permanently", b"302 Found", b"303 See Other", b"307 Temporary Redirect",
+                       b"308 Permanent Redirect"):
+            evidence = {}
+            with self.subTest(status=status), self.hops(self.redirect(hop, status), final) as (wires, dns, _, tls):
+                with https.RangeBody(MEDIA_URL, 4, media_policy, lambda: None, evidence, "video/mp4") as body:
+                    self.assertEqual(body.read(4), b"data")
+                self.assertEqual((evidence["requests"], evidence["redirects"], evidence["retries"]), (2, 1, 0))
+                self.assertEqual(dns.call_count, 2)
+                self.assertEqual([call.kwargs["server_hostname"] for call in tls.wrap_socket.call_args_list],
+                                 ["rr1---sn-abc.googlevideo.com", "rr2---sn-def.googlevideo.com"])
+                self.assertTrue(wires[1].sent.startswith(b"GET /videoplayback?itag=136&id=fixture HTTP/1.1\r\n"
+                                                         b"Host: rr2---sn-def.googlevideo.com\r\n"))
+                self.assertIn(b"\r\nRange: bytes=0-10485759\r\n", wires[0].sent)
+                self.assertIn(b"\r\nRange: bytes=0-10485759\r\n", wires[1].sent)
+
+        chain = [self.redirect(hop)] * https.MAX_MEDIA_REDIRECTS
+        evidence = {}
+        with self.hops(*chain, final):
+            with https.RangeBody(MEDIA_URL, 4, media_policy, lambda: None, evidence, "video/mp4") as body:
+                self.assertEqual(body.read(4), b"data")
+            self.assertEqual((evidence["requests"], evidence["redirects"]), (4, 3))
+
+        # A fourth redirect is not followed, and an exhausted chain is not retried.
+        evidence = {}
+        with self.hops(*chain, self.redirect(hop)) as (_, dns, _, _):
+            with https.RangeBody(MEDIA_URL, 4, media_policy, lambda: None, evidence, "video/mp4") as body:
+                with self.assertRaisesRegex(TransferError, "UNEXPECTED_RESPONSE"):
+                    body.read(4)
+                self.assertEqual(body.offset, 0)
+            self.assertEqual((evidence["requests"], evidence["redirects"], dns.call_count), (4, 3, 4))
+
+        with self.assertRaisesRegex(TransferError, "POLICY_DENIED"):
+            https.open_https(MEDIA_URL, 4, media_policy, lambda: None, {}, allow_query=True, max_redirects=4)
+
+    def test_unsafe_redirect_destinations_are_denied_before_dns(self):
+        host = b"https://rr2---sn-def.googlevideo.com"
+        for location, error in ((b"http://rr2---sn-def.googlevideo.com/videoplayback?itag=136", "POLICY_DENIED"),
+                                (b"https://example.com/videoplayback?itag=136", "POLICY_DENIED"),
+                                (b"https://googlevideo.com.example.com/videoplayback?itag=136", "POLICY_DENIED"),
+                                (b"https://a.b.googlevideo.com/videoplayback?itag=136", "POLICY_DENIED"),
+                                (host + b"/other?itag=136", "POLICY_DENIED"),
+                                (host + b"/videoplayback?itag=137", "POLICY_DENIED"),
+                                (host + b"/videoplayback?id=fixture", "POLICY_DENIED"),
+                                (host + b"/videoplayback?itag=136&itag=136", "POLICY_DENIED"),
+                                (host + b"/videoplayback?itag=136&range=0-1", "POLICY_DENIED"),
+                                (host + b"/videoplayback?itag=136&s=x", "POLICY_DENIED"),
+                                (host + b"/videoplayback?itag=136#x", "POLICY_DENIED"),
+                                (host + b":444/videoplayback?itag=136", "POLICY_DENIED"),
+                                (b"https://user@rr2---sn-def.googlevideo.com/videoplayback?itag=136", "POLICY_DENIED"),
+                                (b"https://RR2---sn-def.googlevideo.com/videoplayback?itag=136", "POLICY_DENIED"),
+                                (b"/videoplayback?itag=136", "POLICY_DENIED"),
+                                (b"//rr2---sn-def.googlevideo.com/videoplayback?itag=136", "POLICY_DENIED"),
+                                (host + b"/videoplayback?itag=136\xe2\x80\xa6", "POLICY_DENIED"),
+                                (b"", "POLICY_DENIED")):
+            evidence = {}
+            with self.subTest(location=location), self.hops(self.redirect(location)) as (_, dns, dial, _):
+                with https.RangeBody(MEDIA_URL, 4, media_policy, lambda: None, evidence, "video/mp4") as body:
+                    with self.assertRaisesRegex(TransferError, error):
+                        body.read(4)
+                self.assertEqual((dns.call_count, dial.call_count, evidence["requests"]), (1, 1, 1))
+                self.assertEqual(evidence["retries"], 0)
+
+        missing = b"HTTP/1.1 302 Found\r\nContent-Length: 0\r\n\r\n"
+        doubled = self.redirect(MEDIA_URL.encode()).replace(b"\r\n\r\n", b"\r\nLocation: " + MEDIA_URL.encode() + b"\r\n\r\n")
+        for response in (missing, doubled):
+            with self.hops(response) as (_, dns, _, _):
+                with https.RangeBody(MEDIA_URL, 4, media_policy, lambda: None, {}, "video/mp4") as body:
+                    with self.assertRaisesRegex(TransferError, "UNEXPECTED_RESPONSE"):
+                        body.read(4)
+                self.assertEqual(dns.call_count, 1)
+
+        # A permitted name must still resolve to a public address before the next hop dials.
+        hop = MEDIA_URL.replace("rr1---sn-abc", "rr2---sn-def").encode()
+        for private in ("127.0.0.1", "10.0.0.1", "192.168.1.1"):
+            with self.hops(self.redirect(hop), b"", addresses=[None, private]) as (_, dns, dial, _):
+                with https.RangeBody(MEDIA_URL, 4, media_policy, lambda: None, {}, "video/mp4") as body:
+                    with self.assertRaisesRegex(TransferError, "POLICY_DENIED"):
+                        body.read(4)
+                self.assertEqual((dns.call_count, dial.call_count), (2, 1))
+
+    def test_redirect_hops_honor_cancellation_and_tls(self):
+        hop = MEDIA_URL.replace("rr1---sn-abc", "rr2---sn-def").encode()
+        evidence = {}
+
+        def cancel_after_redirect():
+            if evidence.get("redirects"):
+                raise TransferError("CANCELLED")
+
+        with self.hops(self.redirect(hop), self.partial(0, 3, 4, b"data")) as (_, dns, dial, _):
+            with https.RangeBody(MEDIA_URL, 4, media_policy, cancel_after_redirect, evidence, "video/mp4") as body:
+                with self.assertRaisesRegex(TransferError, "CANCELLED"):
+                    body.read(4)
+            self.assertEqual((dns.call_count, dial.call_count, evidence["requests"]), (1, 1, 1))
+
+        with self.hops(self.redirect(hop), self.partial(0, 3, 4, b"data")) as (wires, _, _, _):
+            wires[1].do_handshake.side_effect = ssl.SSLCertVerificationError("fixture")
+            evidence = {}
+            with https.RangeBody(MEDIA_URL, 4, media_policy, lambda: None, evidence, "video/mp4") as body:
+                with self.assertRaisesRegex(TransferError, "TLS"):
+                    body.read(4)
+            self.assertEqual((evidence["requests"], evidence["redirects"]), (1, 1))
+            self.assertEqual(wires[1].sent, b"")
 
     def test_small_response_and_strong_last_modified_resume(self):
         for response in (HEADERS + b"data", self.partial(0, 3, 4, b"data", b"")):

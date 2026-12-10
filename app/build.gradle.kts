@@ -7,8 +7,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val internalDownloader = providers.gradleProperty("downwindInternalDownloader").orNull == "true"
-val v8DeviceProbe = internalDownloader || providers.gradleProperty("downwindV8DeviceProbe").orNull == "true"
+// Adds the experimental V8 runtime and its fixtures to the debug probe build. The internal build always has V8.
+val v8DeviceProbe = providers.gradleProperty("downwindV8DeviceProbe").orNull == "true"
 val allocationDiagnostics = providers.gradleProperty("downwindEvaluatorDiagnostics").map(String::toBoolean)
 if (v8DeviceProbe) {
     // Keep AGP's incremental APK writer from retaining experimental ZIP space in the ordinary APK.
@@ -43,6 +43,16 @@ android {
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
+        // Internal test build: the download engine and its updater without probes, fixtures or a debugger.
+        // Signed with the local debug key for installation on test devices. Not a release.
+        create("internal") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            isJniDebuggable = false
+            versionNameSuffix = "-internal"
+            signingConfig = signingConfigs.getByName("debug")
+            ndk.abiFilters += "arm64-v8a"
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -51,11 +61,13 @@ android {
     buildFeatures {
         compose = true
     }
-    sourceSets.getByName("debug").kotlin.srcDir(if (internalDownloader) "src/internal/kotlin" else "src/standard/kotlin")
+    // src/engine is the download engine shared by the debug probe build and the internal build.
+    // src/internal (the internal build type's own source set) holds its launcher UI and manifest.
+    sourceSets.getByName("debug").kotlin.srcDirs("src/engine/kotlin", "src/standard/kotlin")
+    sourceSets.getByName("debug").assets.srcDir("src/engine/assets")
     sourceSets.getByName("release").kotlin.srcDir("src/standard/kotlin")
-    if (internalDownloader) {
-        sourceSets.getByName("debug").assets.srcDir("src/internal/assets")
-    }
+    sourceSets.getByName("internal").kotlin.srcDir("src/engine/kotlin")
+    sourceSets.getByName("internal").assets.srcDirs("src/engine/assets", "src/v8Reference/assets")
     if (v8DeviceProbe) {
         sourceSets.getByName("debug").assets.srcDir("src/v8Reference/assets")
     }
@@ -134,6 +146,9 @@ abstract class PreparePythonProbe @Inject constructor(
     @get:LocalState
     abstract val scratch: DirectoryProperty
 
+    @get:Input
+    abstract val production: Property<Boolean>
+
     @TaskAction
     fun prepare() {
         execOperations.exec {
@@ -155,6 +170,7 @@ abstract class PreparePythonProbe @Inject constructor(
             if (evaluatorSource.isPresent) {
                 args("-EvaluatorSource", evaluatorSource.get().asFile, "-EvaluatorExports", evaluatorExports.get().asFile)
             }
+            if (production.get()) args("-Production")
         }
     }
 }
@@ -188,6 +204,9 @@ abstract class PrepareV8DeviceProbe @Inject constructor(
     @get:OutputDirectory
     abstract val assets: DirectoryProperty
 
+    @get:Input
+    abstract val production: Property<Boolean>
+
     @TaskAction
     fun prepare() {
         execOperations.exec {
@@ -199,12 +218,16 @@ abstract class PrepareV8DeviceProbe @Inject constructor(
                 "-DeviceJniLibs", jniLibs.get().asFile, "-DeviceAssets", assets.get().asFile,
                 "-DeviceFixtures", fixtures.get().asFile,
             )
+            if (production.get()) args("-NoFixtures")
         }
     }
 }
 
-androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
-    val prepareProbe = tasks.register<PreparePythonProbe>("prepareDebugPythonProbe") {
+fun configureEngine(variant: com.android.build.api.variant.ApplicationVariant, production: Boolean, v8: Boolean) {
+    // Debug keeps its historical task and output names, so its verified inputs stay cached.
+    val name = variant.name.replaceFirstChar(Char::uppercase)
+    val output = if (production) "pythonEngine/${variant.name}" else "pythonProbe"
+    val prepareProbe = tasks.register<PreparePythonProbe>("prepare${name}PythonProbe") {
         archive.set(rootProject.layout.projectDirectory.file(
             ".native-work/inputs/python-3.14.10-aarch64-linux-android.tar.gz",
         ))
@@ -217,7 +240,7 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
         evaluatorArchive.set(rootProject.layout.projectDirectory.file(
             ".native-work/downloads/quickjs-evaluator-ba8db47-android-arm64-api29.zip",
         ))
-        if (allocationDiagnostics.getOrElse(false)) {
+        if (!production && allocationDiagnostics.getOrElse(false)) {
             evaluatorSource.set(rootProject.layout.projectDirectory.file(".native-work/inputs/quickjs-ng-ba8db47.tar.gz"))
             evaluatorExports.set(rootProject.layout.projectDirectory.file("tools/native-build/quickjs-evaluator.map"))
         }
@@ -234,9 +257,10 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
         toolchain.set(androidComponents.sdkComponents.sdkDirectory.map {
             it.dir("ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64")
         })
-        jniLibs.set(layout.buildDirectory.dir("generated/pythonProbe/jniLibs"))
-        assets.set(layout.buildDirectory.dir("generated/pythonProbe/assets"))
-        scratch.set(layout.buildDirectory.dir("tmp/pythonProbe"))
+        jniLibs.set(layout.buildDirectory.dir("generated/$output/jniLibs"))
+        assets.set(layout.buildDirectory.dir("generated/$output/assets"))
+        scratch.set(layout.buildDirectory.dir("tmp/$output"))
+        this.production.set(production)
     }
     variant.packaging.jniLibs.useLegacyPackaging.set(true)
     variant.packaging.jniLibs.keepDebugSymbols.addAll(
@@ -246,20 +270,29 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
     variant.sources.jniLibs?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::jniLibs)
     variant.sources.assets?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::assets)
 
-    if (v8DeviceProbe) {
-        val prepareV8 = tasks.register<PrepareV8DeviceProbe>("prepareDebugV8DeviceProbe") {
+    if (v8) {
+        val v8Output = if (production) "v8Engine/${variant.name}" else "v8DeviceProbe"
+        val prepareV8 = tasks.register<PrepareV8DeviceProbe>("prepare${name}V8DeviceProbe") {
             candidate.set(rootProject.layout.projectDirectory.dir(".native-work/v8-device-e11/xt"))
             ndk.set(androidComponents.sdkComponents.sdkDirectory.map { it.dir("ndk/28.2.13676358") })
             driver.set(rootProject.layout.projectDirectory.file("tools/native-build/Test-V8JniLink.ps1"))
             source.set(rootProject.layout.projectDirectory.file("tools/native-build/v8_device_probe.cpp"))
             fixtures.set(rootProject.layout.projectDirectory.dir(".native-work/v8-device-e7/fixtures"))
-            jniLibs.set(layout.buildDirectory.dir("generated/v8DeviceProbe/jniLibs"))
-            assets.set(layout.buildDirectory.dir("generated/v8DeviceProbe/assets"))
+            jniLibs.set(layout.buildDirectory.dir("generated/$v8Output/jniLibs"))
+            assets.set(layout.buildDirectory.dir("generated/$v8Output/assets"))
+            this.production.set(production)
         }
         variant.packaging.jniLibs.keepDebugSymbols.addAll("**/libnode.so", "**/libdownwind_v8_device_probe.so")
         variant.sources.jniLibs?.addGeneratedSourceDirectory(prepareV8, PrepareV8DeviceProbe::jniLibs)
         variant.sources.assets?.addGeneratedSourceDirectory(prepareV8, PrepareV8DeviceProbe::assets)
     }
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    configureEngine(variant, production = false, v8 = v8DeviceProbe)
+}
+androidComponents.onVariants(androidComponents.selector().withBuildType("internal")) { variant ->
+    configureEngine(variant, production = true, v8 = true)
 }
 
 dependencies {

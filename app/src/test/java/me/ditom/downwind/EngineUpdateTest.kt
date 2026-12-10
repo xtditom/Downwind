@@ -41,7 +41,7 @@ class EngineUpdateTest {
     fun verifiesAPublishedUpstreamReleaseSignature() {
         // The yt-dlp 2026.12.06 checksum list and its detached signature, unchanged.
         fun resource(name: String) = checkNotNull(javaClass.getResourceAsStream("/yt-dlp-release/$name")).readBytes()
-        val armored = File("src/internal/assets/yt-dlp-release-key.asc").readText()
+        val armored = File("src/engine/assets/yt-dlp-release-key.asc").readText()
         val signature = checkNotNull(ReleaseSignature.fromArmoredKey(armored, ReleaseSignature.YT_DLP_FINGERPRINT))
         val sums = resource("SHA2-256SUMS")
         val signed = resource("SHA2-256SUMS.sig")
