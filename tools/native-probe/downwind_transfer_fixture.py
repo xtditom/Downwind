@@ -17,6 +17,8 @@ FIXTURES = {
     "https://transfer.invalid/audio.mp4": "aac.mp4",
     "https://transfer.invalid/combined.mp4": "combined.mp4",
 }
+RANGE_VIDEO_HEIGHTS = {"160": 144, "133": 240, "134": 360, "135": 480, "136": 720, "137": 1080}
+RANGE_AUDIO_CODECS = {"140": "mp4a.40.2", "139": "mp4a.40.5"}
 
 
 def authorize_reference(url, itag):
@@ -58,7 +60,24 @@ def run(native_dir, filename, url, limit, scenario, poll_job):
         return run_controlled(native_dir, filename, url, limit, poll_job)
 
     evidence = None
-    if scenario in ("REFERENCE_VIDEO", "REFERENCE_AUDIO"):
+    if scenario.startswith("INTERNAL_RANGE_"):
+        from downwind_https import RangeBody
+
+        mode, _, itag = scenario.partition(":")
+        if mode == "INTERNAL_RANGE_VIDEO" and itag in RANGE_VIDEO_HEIGHTS:
+            content_type = "video/mp4"
+        elif mode == "INTERNAL_RANGE_AUDIO" and itag in RANGE_AUDIO_CODECS:
+            content_type = "audio/mp4"
+        else:
+            return json.dumps({"failure": "POLICY_DENIED"})
+        evidence = {"itag": itag, "requests": 0, "expected_bytes": limit, "range_requested": True}
+
+        def open_ranges(request_url, checkpoint):
+            authorize = lambda target: authorize_reference(target, itag)
+            return RangeBody(request_url, limit, authorize, checkpoint, evidence, content_type), limit
+
+        open_fixture = open_ranges
+    elif scenario in ("REFERENCE_VIDEO", "REFERENCE_AUDIO"):
         from downwind_https import WHOLE_RANGE_LIMIT, open_https
 
         itag, content_type = ("160", "video/mp4") if scenario == "REFERENCE_VIDEO" else ("140", "audio/mp4")

@@ -70,7 +70,7 @@ internal fun DownwindContent(activity: ComponentActivity, modifier: Modifier) {
                 if (it >= 3600) String.format(Locale.ROOT, "%d:%02d:%02d", it / 3600, (it / 60) % 60, it % 60)
                 else String.format(Locale.ROOT, "%d:%02d", it / 60, it % 60)
             }
-            val details = listOfNotNull(duration, "${metadata.formats.size} of ${metadata.formatCount} formats supported")
+            val details = listOfNotNull(duration, "${metadata.formats.size} download options from ${metadata.formatCount} formats")
             Text(details.joinToString(" · "))
             Column(Modifier.selectableGroup()) {
                 metadata.formats.forEach { format ->
@@ -86,10 +86,7 @@ internal fun DownwindContent(activity: ComponentActivity, modifier: Modifier) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         RadioButton(selected = selected, onClick = null, enabled = !model.busy && model.canDownload)
-                        Text(when (format) {
-                            YouTubeFormat.VIDEO -> "144p video with audio · MP4"
-                            YouTubeFormat.AUDIO -> "AAC audio · M4A"
-                        })
+                        Text(format.label)
                     }
                 }
             }

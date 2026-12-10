@@ -231,7 +231,7 @@ internal class DownloadCoordinator(
         timeoutMillis: Long = 30_000,
         prepare: (DownloadJob, (DownloadUpdate) -> Unit) -> Preparation,
     ): DownloadStart {
-        require(timeoutMillis in 1..minOf(maxTimeoutMillis, 2 * TransferRequest.MAX_TIMEOUT_MILLIS + 30_000))
+        require(timeoutMillis in 1..minOf(maxTimeoutMillis, 2 * TransferRequest.MAX_TIMEOUT_MILLIS + 120_000))
         if (!active.compareAndSet(false, true)) return DownloadStart.Busy
         if (unreapedChild.get()) {
             active.set(false)

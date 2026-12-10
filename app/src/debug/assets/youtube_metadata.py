@@ -553,15 +553,20 @@ def format_summary(formats):
 
 def reference_pair(formats, *, qualified_only=False):
     from downwind_transfer import TransferError
-    from downwind_transfer_fixture import authorize_reference
-    from downwind_https import WHOLE_RANGE_LIMIT
+    from downwind_transfer_fixture import RANGE_AUDIO_CODECS, RANGE_VIDEO_HEIGHTS, authorize_reference
+    from downwind_https import RANGE_STREAM_LIMIT
 
     pair = []
-    size_limit = WHOLE_RANGE_LIMIT if qualified_only else 32 * 1024 * 1024
-    for itag, ext, video, audio in (("160", "mp4", r"avc1\.[0-9A-Fa-f]{6}", "none"),
-                                   ("140", "m4a", "none", r"mp4a\.40\.2")):
+    avc = r"avc1\.[0-9A-Fa-f]{6}"
+    size_limit = RANGE_STREAM_LIMIT if qualified_only else 32 * 1024 * 1024
+    profiles = [(itag, "mp4", avc, "none", height) for itag, height in RANGE_VIDEO_HEIGHTS.items()]
+    profiles += [(itag, "m4a", "none", re.escape(codec), None) for itag, codec in RANGE_AUDIO_CODECS.items()]
+    if not qualified_only:
+        profiles = [entry for entry in profiles if entry[0] in ("160", "140")]
+    for itag, ext, video, audio, height in profiles:
         matches = [row for row in formats if row.get("format_id") == itag and not row.get("has_drm")
                    and not row.get("fragments") and row.get("protocol") in (None, "https")
+                   and (not qualified_only or height is None or row.get("height") == height)
                    and row.get("ext") == ext and label(row.get("vcodec"), video) and label(row.get("acodec"), audio)]
         if qualified_only and len(matches) != 1:
             continue
@@ -577,7 +582,10 @@ def reference_pair(formats, *, qualified_only=False):
             if qualified_only:
                 continue
             raise Stop("reference_media_destination_denied") from None
-        pair.append({"itag": itag, "bytes": size, "url": row["url"]})
+        entry = {"itag": itag, "bytes": size, "url": row["url"]}
+        if qualified_only:
+            entry.update(height=height, audio_codec=RANGE_AUDIO_CODECS.get(itag))
+        pair.append(entry)
     return pair
 
 

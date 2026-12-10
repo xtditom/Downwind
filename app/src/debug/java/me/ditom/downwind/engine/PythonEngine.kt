@@ -39,11 +39,12 @@ internal fun referenceSource(
     itag: String,
     role: TransferRole,
     maxBytes: Long = 32L * 1024 * 1024,
+    budgetBytesPerSecond: Long = 8192,
 ): TransferRequest {
     val size = entry.getLong("bytes")
     check(entry.getString("itag") == itag && size in 1..maxBytes)
     // Share the measured reference transfer budget with both callers.
-    val bodyMillis = (size * 1000 + 8191) / 8192
+    val bodyMillis = (size * 1000 + budgetBytesPerSecond - 1) / budgetBytesPerSecond
     val timeout = (bodyMillis + 20_000).coerceIn(30_000, TransferRequest.MAX_TIMEOUT_MILLIS)
     return TransferRequest(entry.getString("url"), size, timeout, size, role)
 }
@@ -62,16 +63,23 @@ internal class PythonEngine(
     private var initializationAttempted = false
     private var initialized = false
 
-    fun referenceDownloadCoordinator(publisher: MediaPublisher) =
-        DownloadCoordinator(worker, publisher, maxTimeoutMillis = 2 * TransferRequest.MAX_TIMEOUT_MILLIS + 30_000)
+    fun referenceDownloadCoordinator(publisher: MediaPublisher, finalizationMillis: Long = 30_000) =
+        DownloadCoordinator(worker, publisher, maxTimeoutMillis = 2 * TransferRequest.MAX_TIMEOUT_MILLIS + finalizationMillis)
 
-    fun referencePlanTransfer(context: Context, sources: List<TransferRequest>) =
+    fun referencePlanTransfer(
+        context: Context, sources: List<TransferRequest>, rangeItags: Map<TransferRole, String>? = null,
+    ) =
         DownloadTransfer { request, job, update ->
             if (request !in sources) return@DownloadTransfer TransferResult.Failure(TransferFailure.POLICY_DENIED)
-            val scenario = when (request.role) {
-                TransferRole.VIDEO_ONLY -> "REFERENCE_VIDEO"
-                TransferRole.AUDIO_ONLY -> "REFERENCE_AUDIO"
+            val stream = when (request.role) {
+                TransferRole.VIDEO_ONLY -> "VIDEO"
+                TransferRole.AUDIO_ONLY -> "AUDIO"
                 else -> return@DownloadTransfer TransferResult.Failure(TransferFailure.POLICY_DENIED)
+            }
+            val scenario = if (rangeItags == null) "REFERENCE_$stream" else {
+                val itag = rangeItags[request.role]
+                    ?: return@DownloadTransfer TransferResult.Failure(TransferFailure.POLICY_DENIED)
+                "INTERNAL_RANGE_$stream:$itag"
             }
             downloadStager(context, request, scenario).stage(job, update)
         }
@@ -156,7 +164,9 @@ internal class PythonEngine(
         onValidation: () -> Unit = {},
         claim: () -> Unit = {},
     ): TransferResult {
-        val maxTimeout = if (scenario == "REFERENCE_VIDEO" || scenario == "REFERENCE_AUDIO") {
+        val maxTimeout = if (scenario == "REFERENCE_VIDEO" || scenario == "REFERENCE_AUDIO" ||
+            scenario.startsWith("INTERNAL_RANGE_")
+        ) {
             TransferRequest.MAX_TIMEOUT_MILLIS
         } else 30_000L
         val engine = ProgressiveTransfer(context.cacheDir, maxTimeout) { input, file, checkpoint ->

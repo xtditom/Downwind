@@ -370,12 +370,20 @@ def verify_network_semantics():
 
 def verify_reference_options():
     video = {"format_id": "160", "ext": "mp4", "vcodec": "avc1.4d400c", "acodec": "none",
-             "filesize": 1234567, "url": "https://r1.googlevideo.com/videoplayback?itag=160"}
+             "height": 144, "filesize": 1234567, "url": "https://r1.googlevideo.com/videoplayback?itag=160"}
     audio = {"format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2",
              "filesize": 2345678, "url": "https://r1.googlevideo.com/videoplayback?itag=140"}
+    hd = {**video, "format_id": "136", "height": 720, "filesize": 14 * 1024 * 1024,
+          "url": "https://r1.googlevideo.com/videoplayback?itag=136"}
+    he = {**audio, "format_id": "139", "acodec": "mp4a.40.5",
+          "url": "https://r1.googlevideo.com/videoplayback?itag=139"}
     check([source["itag"] for source in reference_pair([video, audio], qualified_only=True)] == ["160", "140"],
           "qualified_reference_pair")
-    for changes in ({"filesize": 10 * 1024 * 1024 + 1}, {"filesize": None}, {"has_drm": True},
+    options = reference_pair([video, hd, audio, he], qualified_only=True)
+    check([(source["itag"], source["height"], source["audio_codec"]) for source in options] ==
+          [("160", 144, None), ("136", 720, None), ("140", None, "mp4a.40.2"), ("139", None, "mp4a.40.5")],
+          "qualified_large_reference_options")
+    for changes in ({"filesize": 96 * 1024 * 1024 + 1}, {"filesize": None}, {"has_drm": True}, {"height": 1440},
                     {"fragments": [{}]}, {"url": "https://r1.googlevideo.com/videoplayback?itag=140"},
                     {"url": "https://media.invalid/videoplayback?itag=160"}):
         result = reference_pair([{**video, **changes}, audio], qualified_only=True)
@@ -450,7 +458,7 @@ def offline():
     verify_format_projection()
     report.append("Format projection PASS | classification, unavailable fields, size provenance, bounds and URL redaction")
     verify_reference_options()
-    report.append("Reference options PASS | known sources, whole-object range bound, ambiguous and unsupported rows denied")
+    report.append("Reference options PASS | resolution, AAC combinations, large exact sizes and unsupported row rejection")
     verify_standard_players(evaluate)
     report.append("Standard players PASS | anonymous defaults, isolated challenge, denial stop, verified TLS and download lock")
     verify_player_paths()

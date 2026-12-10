@@ -74,11 +74,13 @@ internal object PythonProbe {
     fun referencePlanTransfer(context: Context, plan: DownloadPlan.Merge) =
         engine.referencePlanTransfer(context, plan.sources())
 
-    fun runOfflineHttpsChecks(context: Context, onResult: (String) -> Unit) {
+    fun runOfflineHttpsChecks(context: Context, fixtureDirectory: File, onResult: (String) -> Unit) {
         worker.execute {
             val result = try {
                 val home = engine.prepareInterpreter(context, mutableListOf())
-                runScript(File(home, "downwind_https_checks.py").absolutePath, "offline")
+                val arguments = JSONObject().put("native_dir", context.applicationInfo.nativeLibraryDir)
+                    .put("fixture_dir", fixtureDirectory.absolutePath)
+                runScript(File(home, "downwind_https_checks.py").absolutePath, arguments.toString())
             } catch (_: Exception) {
                 "HTTPS policy checks FAIL | runner"
             } catch (_: LinkageError) {

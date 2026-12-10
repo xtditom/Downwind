@@ -41,6 +41,8 @@ internal sealed interface MediaPostprocessResult {
 internal class MediaPostprocessor(
     private val privateCache: File,
     private val tools: NativeMediaTools,
+    private val outputByteLimit: Long = MAX_OUTPUT_BYTES,
+    private val stageTimeoutMillis: Int = 30_000,
 ) {
     private val active = AtomicBoolean()
 
@@ -48,10 +50,10 @@ internal class MediaPostprocessor(
     fun stage(
         request: MediaPostprocessRequest,
         job: TransferJob = TransferJob(),
-        timeoutMillis: Int = 30_000,
+        timeoutMillis: Int = stageTimeoutMillis,
         onProgress: (MediaProcessingProgress) -> Unit = {},
     ): MediaPostprocessResult {
-        require(timeoutMillis in 1..30_000)
+        require(timeoutMillis in 1..stageTimeoutMillis)
         if (!active.compareAndSet(false, true)) return MediaPostprocessResult.Failure(MediaPostprocessFailure.BUSY)
         val started = System.nanoTime()
         fun checkpoint() {
@@ -103,7 +105,7 @@ internal class MediaPostprocessor(
                 "-max_alloc", "33554432", "-progress", "pipe:1", "-nostats", "-stats_period", "0.1") +
                 plan.inputs.flatMap { LOCAL_MOV + listOf("-i", it.absolutePath) } +
                 plan.maps.flatMap { listOf("-map", it) } + listOf("-map_metadata", "-1", "-map_chapters", "-1",
-                    "-c", "copy", "-fs", (MAX_OUTPUT_BYTES + 1).toString(), "-f", plan.muxer, file.absolutePath)
+                    "-c", "copy", "-fs", (outputByteLimit + 1).toString(), "-f", plan.muxer, file.absolutePath)
             val result = try {
                 tools.run(MediaTool.FFMPEG, args, file.parentFile!!, ::checkpoint) { microseconds ->
                     onProgress(MediaProcessingProgress(microseconds / 1_000, plan.durationMs))
@@ -115,7 +117,7 @@ internal class MediaPostprocessor(
             }
             if (result.exitCode != 0 || result.hadErrors) fail(MediaPostprocessFailure.FFMPEG, result.exitCode)
             val bytes = file.length()
-            if (!Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) || bytes !in 1..MAX_OUTPUT_BYTES) {
+            if (!Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) || bytes !in 1..outputByteLimit) {
                 fail(MediaPostprocessFailure.INVALID_OUTPUT)
             }
             val output = inspect(file, file.parentFile!!, ::checkpoint, MediaPostprocessFailure.INVALID_OUTPUT)

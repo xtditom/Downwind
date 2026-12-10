@@ -1,5 +1,6 @@
 package me.ditom.downwind
 
+import android.media.MediaMetadataRetriever
 import android.os.CancellationSignal
 import android.provider.MediaStore.MediaColumns.IS_PENDING
 import android.provider.MediaStore.MediaColumns.SIZE
@@ -7,15 +8,22 @@ import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import me.ditom.downwind.download.DownloadOutcome
 import me.ditom.downwind.download.DownloadResult
 import me.ditom.downwind.download.DownloadStage
 import me.ditom.downwind.download.DownloadStart
+import me.ditom.downwind.media.MediaPostprocessRequest
+import me.ditom.downwind.media.MediaPostprocessor
+import me.ditom.downwind.media.NativeMediaTools
 import me.ditom.downwind.probe.ControlledDownload
 import me.ditom.downwind.probe.PythonProbe
+import me.ditom.downwind.storage.MediaPublisher
+import me.ditom.downwind.storage.MediaStaging
 import me.ditom.downwind.transfer.TransferProgress
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -28,15 +36,63 @@ class HttpsTransferDeviceTest {
 
     @Test
     fun offlineTransportPolicy() = ActivityScenario.launch(MainActivity::class.java).use {
+        MediaStaging.create(context.cacheDir, "range-fixture-").use { fixture ->
+            val done = CountDownLatch(1)
+            var report = ""
+            PythonProbe.runOfflineHttpsChecks(context, fixture.file("large.mp4").parentFile!!) {
+                report = it
+                done.countDown()
+            }
+            assertTrue("HTTPS policy checks did not complete", done.await(55, TimeUnit.SECONDS))
+            Log.i(TAG, report)
+            assertTrue(report, report.endsWith("HTTPS policy checks PASS"))
+            verifyRangePublication(fixture.file("large.mp4"), fixture.file("small.m4a"))
+        }
+    }
+
+    private fun verifyRangePublication(video: File, audio: File) {
+        val resolver = context.contentResolver
+        val coordinator = PythonProbe.downloadCoordinator(MediaPublisher(resolver))
+        val processor = MediaPostprocessor(context.cacheDir, NativeMediaTools(File(context.applicationInfo.nativeLibraryDir)))
         val done = CountDownLatch(1)
-        var report = ""
-        PythonProbe.runOfflineHttpsChecks(context) {
-            report = it
+        var result: DownloadResult? = null
+        val start = coordinator.startPostprocessing("Downwind-Range-Fixture-${UUID.randomUUID()}.mp4", processor,
+            MediaPostprocessRequest.Merge(video, audio), onUpdate = {}) {
+            result = it
             done.countDown()
         }
-        assertTrue("HTTPS policy checks did not complete", done.await(25, TimeUnit.SECONDS))
-        Log.i(TAG, report)
-        assertTrue(report, report.endsWith("HTTPS policy checks PASS"))
+        assertTrue(start is DownloadStart.Accepted)
+        if (!done.await(35, TimeUnit.SECONDS)) {
+            (start as DownloadStart.Accepted).job.cancel()
+            assertTrue("Range fixture job did not retire", done.await(10, TimeUnit.SECONDS))
+        }
+        val outcome = result?.outcome as? DownloadOutcome.Saved
+            ?: throw AssertionError("Range fixture publication failed: $result")
+        val uri = outcome.publication.uri
+        try {
+            assertFalse(checkNotNull(result).stagingCleanupFailed)
+            assertTrue(video.length() > 10L * 1024 * 1024 && outcome.publication.bytes > video.length())
+            checkNotNull(resolver.query(uri, arrayOf(IS_PENDING, SIZE), null, null, null)).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0, it.getInt(0))
+                assertEquals(outcome.publication.bytes, it.getLong(1))
+            }
+            val expected = PostprocessedMediaEvidence.tracks { it.setDataSource(video.path) } +
+                PostprocessedMediaEvidence.tracks { it.setDataSource(audio.path) }
+            assertEquals(setOf("video/avc", "audio/mp4a-latm"), expected.keys)
+            assertEquals(expected, PostprocessedMediaEvidence.tracks { it.setDataSource(context, uri, null) })
+            MediaMetadataRetriever().use { retriever ->
+                retriever.setDataSource(context, uri)
+                val frame = retriever.getFrameAtTime(500_000)
+                assertNotNull(frame)
+                frame?.recycle()
+            }
+            val level = PostprocessedMediaEvidence.audioLevel({ it.setDataSource(context, uri, null) }, sampleLimit = 44_100)
+            assertTrue(level.samples > 0 && level.peak > 0)
+            Log.i(TAG, "Range fixture verified video=${video.length()} audio=${audio.length()} published=${outcome.publication.bytes}")
+        } finally {
+            assertEquals(1, resolver.delete(uri, null, null))
+        }
     }
 
     @Test

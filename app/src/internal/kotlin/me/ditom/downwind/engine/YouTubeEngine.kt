@@ -2,10 +2,13 @@ package me.ditom.downwind.engine
 
 import android.content.Context
 import android.os.CancellationSignal
+import android.os.Environment
+import android.os.StatFs
 import java.io.File
 import me.ditom.downwind.download.DownloadPlan
 import me.ditom.downwind.download.DownloadResult
 import me.ditom.downwind.download.DownloadStart
+import me.ditom.downwind.download.DownloadTransfer
 import me.ditom.downwind.download.DownloadUpdate
 import me.ditom.downwind.media.MediaPostprocessor
 import me.ditom.downwind.media.NativeMediaTools
@@ -13,11 +16,15 @@ import me.ditom.downwind.probe.PythonProbe
 import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.transfer.TransferRequest
 import me.ditom.downwind.transfer.TransferRole
+import me.ditom.downwind.transfer.TransferFailure
+import me.ditom.downwind.transfer.TransferResult
 import org.json.JSONObject
 
-internal enum class YouTubeFormat(val mimeType: String, val extension: String) {
-    VIDEO("video/mp4", "mp4"),
-    AUDIO("audio/mp4", "m4a"),
+internal data class YouTubeFormat(val height: Int?, val heAac: Boolean) {
+    private val audio = if (heAac) "HE-AAC" else "AAC-LC"
+    val mimeType = if (height == null) "audio/mp4" else "video/mp4"
+    val label = if (height == null) "$audio audio · M4A" else "${height}p video + $audio · MP4"
+    val filenameSuffix = if (height == null) "${audio.lowercase()}.m4a" else "${height}p-${audio.lowercase()}.mp4"
 }
 
 internal data class YouTubeMetadata(
@@ -29,10 +36,12 @@ internal data class YouTubeMetadata(
 
 internal class YouTubeListing(
     val metadata: YouTubeMetadata,
-    private val plans: Map<YouTubeFormat, DownloadPlan>,
+    private val plans: Map<YouTubeFormat, YouTubePlan>,
 ) {
     fun planFor(format: YouTubeFormat) = plans[format]
 }
+
+internal data class YouTubePlan(val plan: DownloadPlan, val itags: Map<TransferRole, String>)
 
 internal enum class ListingFailure { UNSUPPORTED_URL, NETWORK, TIMEOUT, UNREVIEWED_PLAYER, ACCESS, RUNTIME, EXTRACTION }
 
@@ -44,8 +53,8 @@ internal sealed interface ListingResult {
 
 internal class YouTubeEngine private constructor(private val context: Context) {
     private val python = PythonProbe.engine
-    private val coordinator = python.referenceDownloadCoordinator(MediaPublisher(context.contentResolver))
-    private val processor = MediaPostprocessor(context.cacheDir, NativeMediaTools(File(context.applicationInfo.nativeLibraryDir)))
+    private val coordinator = python.referenceDownloadCoordinator(MediaPublisher(context.contentResolver), FINALIZATION_MS)
+    private val mediaTools = NativeMediaTools(File(context.applicationInfo.nativeLibraryDir))
 
     fun fetch(url: String, cancellation: CancellationSignal, onResult: (ListingResult) -> Unit) {
         if (url != PythonProbe.REFERENCE_URL) {
@@ -73,40 +82,79 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         onUpdate: (DownloadUpdate) -> Unit,
         onResult: (DownloadResult) -> Unit,
     ): DownloadStart {
-        val plan = listing.planFor(format) ?: return DownloadStart.Unavailable
+        val selection = listing.planFor(format) ?: return DownloadStart.Unavailable
+        val plan = selection.plan
         val sources = plan.sources()
+        val inputBytes = sources.sumOf { it.maxBytes }
+        val outputLimit = minOf(MAX_OUTPUT, inputBytes + maxOf(4 * MIB, inputBytes / 10))
+        val processor = MediaPostprocessor(context.cacheDir, mediaTools, outputLimit, stageTimeoutMillis = 60_000)
+        val rangeTransfer = python.referencePlanTransfer(context, sources, selection.itags)
+        val transfer = DownloadTransfer { request, job, update ->
+            if (request == sources.first() && !hasSpace(inputBytes, outputLimit)) {
+                TransferResult.Failure(TransferFailure.STORAGE)
+            } else {
+                rangeTransfer.stage(request, job, update)
+            }
+        }
         return coordinator.start(
-            displayName = "Downwind-FaX-uawBMJw.${format.extension}",
+            displayName = "Downwind-FaX-uawBMJw-${format.filenameSuffix}",
             plan = plan,
-            transfer = python.referencePlanTransfer(context, sources),
+            transfer = transfer,
             processor = processor,
-            timeoutMillis = sources.sumOf { it.timeoutMillis } + 30_000,
+            timeoutMillis = sources.sumOf { it.timeoutMillis } + FINALIZATION_MS,
             onUpdate = onUpdate,
             onResult = onResult,
         )
     }
 
+    private fun hasSpace(input: Long, output: Long): Boolean = try {
+        // Merge holds inputs and output. Publication holds the output and its pending copy.
+        val cacheNeeded = maxOf(input + output, 2 * output) + 32 * MIB
+        StatFs(context.cacheDir.path).availableBytes >= cacheNeeded &&
+            StatFs(Environment.getExternalStorageDirectory().path).availableBytes >= output + 32 * MIB
+    } catch (_: IllegalArgumentException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
+
     private fun parseListing(report: JSONObject): YouTubeListing {
         check(report.getString("status") == "ok" && report.getString("video_id") == "FaX-uawBMJw")
         val sources = report.getJSONArray("private_pair")
-        val byItag = buildMap {
-            for (index in 0 until sources.length()) {
-                val row = sources.getJSONObject(index)
-                val itag = row.getString("itag")
-                val role = when (itag) {
-                    "160" -> TransferRole.VIDEO_ONLY
-                    "140" -> TransferRole.AUDIO_ONLY
-                    else -> error("Unsupported source")
+        check(sources.length() <= 8)
+        val video = sortedMapOf<Int, Source>()
+        val audio = sortedMapOf<Boolean, Source>()
+        for (index in 0 until sources.length()) {
+            val row = sources.getJSONObject(index)
+            val itag = row.getString("itag")
+            val height = row.optInt("height")
+            val role = if (height > 0) TransferRole.VIDEO_ONLY else TransferRole.AUDIO_ONLY
+            val request = referenceSource(row, itag, role, MAX_STREAM, budgetBytesPerSecond = 96 * 1024L)
+            val source = Source(itag, request)
+            when (role) {
+                TransferRole.VIDEO_ONLY -> {
+                    check(VIDEO_HEIGHTS[itag] == height && video.put(height, source) == null)
                 }
-                check(put(itag, referenceSource(row, itag, role, 10L * 1024 * 1024)) == null)
+                else -> {
+                    val codec = row.getString("audio_codec")
+                    check(AUDIO_CODECS[itag] == codec && audio.put(codec == "mp4a.40.5", source) == null)
+                }
             }
         }
-        val video: TransferRequest? = byItag["160"]
-        val audio: TransferRequest? = byItag["140"]
         val plans = buildMap {
-            if (audio != null) {
-                if (video != null) put(YouTubeFormat.VIDEO, DownloadPlan.Merge(video, audio))
-                put(YouTubeFormat.AUDIO, DownloadPlan.SaveAudio(audio))
+            for ((height, picture) in video) {
+                for ((heAac, sound) in audio) {
+                    if (picture.request.maxBytes + sound.request.maxBytes > MAX_INPUT) continue
+                    put(YouTubeFormat(height, heAac), YouTubePlan(
+                        DownloadPlan.Merge(picture.request, sound.request),
+                        mapOf(TransferRole.VIDEO_ONLY to picture.itag, TransferRole.AUDIO_ONLY to sound.itag),
+                    ))
+                }
+            }
+            for ((heAac, sound) in audio) {
+                put(YouTubeFormat(null, heAac), YouTubePlan(
+                    DownloadPlan.SaveAudio(sound.request), mapOf(TransferRole.AUDIO_ONLY to sound.itag),
+                ))
             }
         }
         val metadata = YouTubeMetadata(
@@ -118,6 +166,8 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         return YouTubeListing(metadata, plans)
     }
 
+    private data class Source(val itag: String, val request: TransferRequest)
+
     private fun listingFailure(code: String) = when (code) {
         "dns_failed", "network_error", "tls_error", "network_busy", "upstream_http_error" -> ListingFailure.NETWORK
         "deadline", "request_timeout", "evaluator_timeout" -> ListingFailure.TIMEOUT
@@ -128,6 +178,13 @@ internal class YouTubeEngine private constructor(private val context: Context) {
     }
 
     companion object {
+        private const val MIB = 1024L * 1024
+        private const val MAX_STREAM = 96 * MIB
+        private const val MAX_INPUT = 112 * MIB
+        private const val MAX_OUTPUT = 128 * MIB
+        private const val FINALIZATION_MS = 120_000L
+        private val VIDEO_HEIGHTS = mapOf("160" to 144, "133" to 240, "134" to 360, "135" to 480, "136" to 720, "137" to 1080)
+        private val AUDIO_CODECS = mapOf("140" to "mp4a.40.2", "139" to "mp4a.40.5")
         private var instance: YouTubeEngine? = null
 
         @Synchronized

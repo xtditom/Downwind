@@ -1,21 +1,28 @@
 """Offline transport checks executed by the embedded CPython debug probe."""
 
 import io
+import hashlib
+import json
 import socket
 import ssl
+import subprocess
+import sys
+import tempfile
 import unittest
 from contextlib import contextmanager
+from pathlib import Path
 from threading import Event
 from time import monotonic
 from unittest.mock import Mock, patch
 
 import downwind_https as https
-from downwind_transfer import BoundedResponse, TransferError
+from downwind_transfer import BoundedResponse, TransferError, stage
 from downwind_transfer_controlled import APPROVED_URL, authorize
 
 
 PUBLIC = (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("8.8.8.8", 443))
 HEADERS = b"HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 4\r\n\r\n"
+CONFIG = json.loads(probe_executable)
 
 
 class Wire:
@@ -243,6 +250,148 @@ class HttpsChecks(unittest.TestCase):
             self.assertEqual(stream.readinto(bytearray(1)), 1)
 
         self.assertEqual(deadlines, [105, 134, 155])
+
+    @contextmanager
+    def ranges(self, *responses):
+        raw = [Wire() for _ in responses]
+        secured = [Wire(response) for response in responses]
+        tls = Mock(verify_mode=ssl.CERT_REQUIRED, check_hostname=True)
+        tls.wrap_socket.side_effect = secured
+        now = 100
+
+        def sleep_for(seconds):
+            nonlocal now
+            now += seconds
+
+        with (patch.object(https.socket, "getaddrinfo", return_value=(PUBLIC,)),
+              patch.object(https.socket, "socket", side_effect=raw),
+              patch.object(https.ssl, "create_default_context", return_value=tls),
+              patch.object(https, "sleep", side_effect=sleep_for),
+              patch.object(https, "monotonic", side_effect=lambda: now)):
+            yield secured
+        self.assertTrue(all(wire.closed for wire in raw + secured if wire.sent or wire.getpeername.called))
+
+    @staticmethod
+    def partial(start, end, total, data, validator=b'ETag: "fixture"\r\n'):
+        headers = (f"HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\n"
+                   f"Content-Length: {end - start + 1}\r\nContent-Range: bytes {start}-{end}/{total}\r\n").encode()
+        return headers + validator + b"\r\n" + data
+
+    def test_large_mp4_resume_reuses_progress_writer_and_ffprobe(self):
+        boundary = https.WHOLE_RANGE_LIMIT
+        output = Path(CONFIG["fixture_dir"])
+        native = Path(CONFIG["native_dir"])
+        fixtures = Path(sys.prefix) / "media-fixtures"
+        evidence = {}
+        progress = []
+
+        def poll(downloaded, size):
+            if downloaded >= 0:
+                progress.append((downloaded, size))
+            return 0
+
+        def open_fixture(url, checkpoint):
+            return https.RangeBody(url, total, authorize, checkpoint, evidence, "video/mp4"), total
+
+        with tempfile.TemporaryDirectory(dir=output) as directory:
+            private = Path(directory)
+            for filename in ("h264.mp4", "aac.m4a"):
+                subprocess.run([str(native / "libffmpeg.so"), "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+                                "-stream_loop", "799", "-i", str(fixtures / filename), "-c", "copy",
+                                str(private / filename)],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               check=True, timeout=15)
+            expected = (private / "h264.mp4").read_bytes()
+            sound = (private / "aac.m4a").read_bytes()
+        split = 12345
+        total = len(expected)
+        self.assertTrue(boundary < total < 2 * boundary)
+        self.assertTrue(0 < len(sound) < boundary)
+        with self.ranges(self.partial(0, boundary - 1, total, expected[:split]),
+                         self.partial(split, boundary - 1, total, expected[split:boundary]),
+                         self.partial(boundary, total - 1, total, expected[boundary:])) as wires:
+            target = output / "large.mp4"
+            result = stage(str(native), str(target), APPROVED_URL, total, open_fixture, poll)
+            self.assertEqual(hashlib.sha256(target.read_bytes()).digest(), hashlib.sha256(expected).digest())
+            self.assertEqual((result["bytes"], result["codecs"]), (total, ["h264"]))
+            self.assertEqual(progress[-1], (total, total))
+            self.assertEqual(progress, sorted(set(progress)))
+            self.assertEqual((evidence["requests"], evidence["completed_ranges"], evidence["retries"]), (3, 2, 1))
+            self.assertIn(b"Range: bytes=12345-10485759\r\nIf-Range: \"fixture\"\r\n", wires[1].sent)
+            self.assertIn(b"Range: bytes=10485760-20971519\r\n", wires[2].sent)
+
+        def open_small(url, checkpoint):
+            return https.RangeBody(url, len(sound), authorize, checkpoint, {}, "audio/mp4"), len(sound)
+
+        response = self.partial(0, len(sound) - 1, len(sound), sound).replace(b"video/mp4", b"audio/mp4", 1)
+        with self.ranges(response) as wires:
+            target = output / "small.m4a"
+            result = stage(str(native), str(target), APPROVED_URL, len(sound), open_small, lambda *_: 0)
+            self.assertEqual((result["bytes"], result["codecs"]), (len(sound), ["aac"]))
+            self.assertEqual(hashlib.sha256(target.read_bytes()).digest(), hashlib.sha256(sound).digest())
+            self.assertIn(b"Range: bytes=0-10485759\r\n", wires[0].sent)
+
+    def test_invalid_continuations_fail_without_accepting_bytes_or_retrying(self):
+        first = self.partial(0, 3, 4, b"ab")
+        valid = self.partial(2, 3, 4, b"cd")
+        for second in (valid.replace(b"2-3/4", b"1-2/4"), valid.replace(b"2-3/4", b"2-3/5"),
+                       valid.replace(b"Length: 2", b"Length: 1"), HEADERS + b"abcd",
+                       valid.replace(b'"fixture"', b'"changed"'), valid.replace(b'ETag: "fixture"\r\n', b""),
+                       valid.replace(b"Length: 2", b"Length: 2\r\nContent-Length: 2")):
+            with self.ranges(first, second) as wires:
+                body = https.RangeBody(APPROVED_URL, 4, authorize, lambda: None, {}, "video/mp4")
+                with body:
+                    self.assertEqual(body.read(4), b"ab")
+                    with self.assertRaisesRegex(TransferError, "UNEXPECTED_RESPONSE|ARTIFACT_MISMATCH"):
+                        body.read(4)
+                    self.assertEqual(body.offset, 2)
+                self.assertTrue(all(wire.closed for wire in wires))
+
+    def test_retry_budget_cancellation_and_no_validator(self):
+        incomplete = self.partial(0, 3, 4, b"")
+        evidence = {}
+        with self.ranges(*([incomplete] * 5)) as wires:
+            with https.RangeBody(APPROVED_URL, 4, authorize, lambda: None, evidence, "video/mp4") as body:
+                with self.assertRaisesRegex(TransferError, "INTERRUPTED"):
+                    body.read(4)
+            self.assertEqual((evidence["requests"], evidence["retries"]), (5, 4))
+            self.assertTrue(all(wire.closed for wire in wires))
+
+        def stop_on_backoff():
+            if evidence["retries"]:
+                raise TransferError("CANCELLED")
+
+        evidence = {}
+        with self.ranges(incomplete) as wires:
+            with https.RangeBody(APPROVED_URL, 4, authorize, stop_on_backoff, evidence, "video/mp4") as body:
+                with self.assertRaisesRegex(TransferError, "CANCELLED"):
+                    body.read(4)
+            self.assertEqual(evidence["requests"], 1)
+            self.assertTrue(wires[0].closed)
+
+        boundary = https.WHOLE_RANGE_LIMIT
+        with self.ranges(self.partial(0, boundary - 1, boundary + 1, b"x", b"")):
+            with https.RangeBody(APPROVED_URL, boundary + 1, authorize, lambda: None, {}, "video/mp4") as body:
+                with self.assertRaisesRegex(TransferError, "ARTIFACT_MISMATCH"):
+                    body.read(4)
+                self.assertEqual(body.offset, 0)
+
+    def test_small_response_and_strong_last_modified_resume(self):
+        for response in (HEADERS + b"data", self.partial(0, 3, 4, b"data", b"")):
+            with self.ranges(response) as wires:
+                with https.RangeBody(APPROVED_URL, 4, authorize, lambda: None, {}, "video/mp4") as body:
+                    self.assertEqual(body.read(4), b"data")
+                    self.assertEqual(body.read(4), b"")
+                self.assertIn(b"Range: bytes=0-10485759\r\n", wires[0].sent)
+
+        modified = b"Last-Modified: Thu, 01 Jan 2026 00:00:00 GMT\r\n"
+        validator = modified + b"Date: Thu, 01 Jan 2026 00:01:00 GMT\r\n"
+        first = self.partial(0, 3, 4, b"ab", validator)
+        second = self.partial(2, 3, 4, b"cd", validator)
+        with self.ranges(first, second) as wires:
+            with https.RangeBody(APPROVED_URL, 4, authorize, lambda: None, {}, "video/mp4") as body:
+                self.assertEqual(body.read(4) + body.read(4), b"abcd")
+            self.assertIn(b"If-Range: Thu, 01 Jan 2026 00:00:00 GMT\r\n", wires[1].sent)
 
 
 output = io.StringIO()

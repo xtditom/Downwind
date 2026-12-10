@@ -1,8 +1,12 @@
 # Development status
 
-**Current milestone** — Phase 1.2E.18 passed the normal launcher-to-playback test on the Infinix X6837 (Android 13 / API 33, ARM64). The opt-in internal app fetched the approved reference, offered two of nine projected formats, and saved a 5,111,115-byte 144p MP4 from the selected video and audio streams. Open file played the new export in AI Gallery. Nine JVM tests and nine focused Android regressions passed. The ordinary debug and unsigned release packages exclude the internal UI and V8. Both original APKs, the affected runtime cache files and device settings were restored. Existing downloads retained their hashes and the new MP4 was kept. [Device and packaging evidence](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e18-internal-launcher-integration)
+**Current milestone** — Phase 1.2E.19 implemented bounded multi-range transfer and passed device fixture verification on the Infinix X6837 (API 33, ARM64, 4 KiB pages). A forced disconnect at byte 12,345 recovered, produced an exact 11,375,298-byte video stream, and merged with AAC into an 18,167,227-byte playable MediaStore export. The small ranged AAC source also passed. The live reference retry stopped at the existing player or challenge admission check before formats or media transfer. Nine JVM tests and nine focused Android regressions passed, with the strengthened range-to-publication test passing on the final internal APK. [Results and packaging](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e19-bounded-ranges-and-recovery)
 
-**Next step** — Review the internal build. The proposed next functional milestone is to qualify bounded multi-range transfers and interrupted-transfer handling with the existing destination, response and deadline controls. The internal build currently accepts the reviewed reference profile and whole objects up to 10 MiB per source. Signature challenges, new player revisions, Android 10 runtime and actual 16 KB runtime remain open.
+**Next step** — Obtain approval for a fresh reference-player capture and review before retrying live 720p or 1080p and 144p verification. The internal build permits sources up to 96 MiB and checks resource identity on continuations. Live CDN throughput, interrupted-job persistence, signature challenges, Android 10 runtime and actual 16 KB runtime remain open.
+
+## Historical Phase 1.2E.18 checkpoint
+
+The opt-in launcher fetched the approved reference and published a 5,111,115-byte 144p MP4 from the two selected streams. Open file played the export in AI Gallery. Ordinary debug and unsigned release packages excluded the internal UI and V8. [Launcher and playback evidence](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e18-internal-launcher-integration)
 
 ## Historical Phase 1.2E.17 checkpoint
 

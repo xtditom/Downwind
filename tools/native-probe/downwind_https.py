@@ -1,4 +1,4 @@
-"""One direct HTTPS GET for the progressive transfer engine."""
+"""Direct HTTPS requests and bounded range streaming for the transfer engine."""
 
 import errno
 import http.client
@@ -8,9 +8,10 @@ import select
 import socket
 import ssl
 from contextlib import ExitStack
+from email.utils import format_datetime, parsedate_to_datetime
 from ipaddress import ip_address, ip_network
 from threading import Event, Lock, Thread
-from time import monotonic
+from time import monotonic, sleep
 from urllib.parse import urlsplit
 
 import certifi
@@ -22,6 +23,8 @@ DNS_SLOT = Lock()
 GLOBAL_V6 = ip_network("2000::/3")
 HEADER_LIMIT = 32768
 WHOLE_RANGE_LIMIT = 10 * 1024 * 1024
+RANGE_STREAM_LIMIT = 96 * 1024 * 1024
+RANGE_RETRY_DELAYS = (0.25, 0.5, 1.0, 2.0)
 
 
 def parse_destination(url, *, allow_query=False):
@@ -174,11 +177,20 @@ class ResponseStream(io.RawIOBase):
         return size
 
 
-def validate_headers(response, limit, content_type="video/mp4", *, whole_range=False):
+def validate_headers(response, limit, content_type="video/mp4", *, whole_range=False, byte_range=None):
     ranges = response.headers.get_all("Content-Range", [])
+    if byte_range is None:
+        partial = whole_range and ranges == [f"bytes 0-{limit - 1}/{limit}"]
+        allow_full = True
+        expected = limit if response.status == 206 else None
+    else:
+        start, end = byte_range
+        last = min(end, limit - 1)
+        partial = ranges == [f"bytes {start}-{last}/{limit}"]
+        allow_full = start == 0 and limit <= last + 1
+        expected = last - start + 1
     if (response.headers.get_all("Transfer-Encoding") or response.headers.defects
-            or not (response.status == 200 and not ranges
-                    or whole_range and response.status == 206 and ranges == [f"bytes 0-{limit - 1}/{limit}"])):
+            or not (response.status == 200 and not ranges and allow_full or response.status == 206 and partial)):
         raise TransferError("UNEXPECTED_RESPONSE")
     content = response.headers.get_all("Content-Type", [])
     encoding = response.headers.get_all("Content-Encoding", ["identity"])
@@ -190,9 +202,32 @@ def validate_headers(response, limit, content_type="video/mp4", *, whole_range=F
     length = int(lengths[0])
     if length > limit:
         raise TransferError("SIZE_LIMIT")
-    if length <= 0 or response.status == 206 and length != limit:
+    if length <= 0 or expected is not None and length != expected:
         raise TransferError("UNEXPECTED_RESPONSE")
     return length
+
+
+def representation_validator(headers, required_kind=None):
+    if required_kind in (None, "ETag"):
+        tags = headers.get_all("ETag", [])
+        if len(tags) == 1 and re.fullmatch(r'"[\x21\x23-\x7e]{0,254}"', tags[0]):
+            return "ETag", tags[0]
+        if tags or required_kind == "ETag":
+            return None
+    modified = headers.get_all("Last-Modified", [])
+    dates = headers.get_all("Date", [])
+    if len(modified) == len(dates) == 1:
+        try:
+            stamp = parsedate_to_datetime(modified[0])
+            now = parsedate_to_datetime(dates[0])
+            # Use a conservative margin for origin clock skew and second-level precision.
+            if (format_datetime(stamp, usegmt=True) == modified[0]
+                    and format_datetime(now, usegmt=True) == dates[0]
+                    and (now - stamp).total_seconds() >= 60):
+                return "Last-Modified", modified[0]
+        except (TypeError, ValueError, OverflowError):
+            pass
+    return None
 
 
 class HttpsBody(io.RawIOBase):
@@ -211,11 +246,15 @@ class HttpsBody(io.RawIOBase):
 
 
 def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False, content_type="video/mp4",
-               body_idle_seconds=5, whole_range=False):
+               body_idle_seconds=5, whole_range=False, byte_range=None, validator=None):
     host, path = parse_destination(url, allow_query=allow_query)
     authorize(url)  # A caller-owned, fail-closed policy must approve before DNS.
     if whole_range and not 0 < limit <= WHOLE_RANGE_LIMIT:
         raise TransferError("POLICY_DENIED")
+    if byte_range is not None:
+        start, end = byte_range
+        if whole_range or not 0 <= start < limit <= RANGE_STREAM_LIMIT or not 0 <= end - start < WHOLE_RANGE_LIMIT:
+            raise TransferError("POLICY_DENIED")
     tls = ssl.create_default_context(cafile=certifi.where())
     if tls.verify_mode != ssl.CERT_REQUIRED or not tls.check_hostname:
         raise TransferError("TLS")
@@ -223,6 +262,7 @@ def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False
     started = monotonic()
     with ExitStack() as cleanup:
         try:
+            evidence.pop("ttfb_ms", None)
             evidence["phase"] = "dns"
             records = resolve(host, started + 4, checkpoint)
             evidence.update(dns_ms=round((monotonic() - started) * 1000), public_dns=True)
@@ -232,6 +272,7 @@ def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False
             evidence.update(connect_ms=round((monotonic() - started) * 1000), peer_verified=True,
                             address_family=4 if wire.family == socket.AF_INET else 6)
             cleanup.callback(evidence.update, socket_closed=True)
+            evidence["socket_closed"] = False
             cleanup.enter_context(wire)
             started = monotonic()
             evidence["phase"] = "tls"
@@ -241,7 +282,11 @@ def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False
             evidence.update(tls_ms=round((monotonic() - started) * 1000), tls=secured.version(),
                             hostname_verified=True, alpn=secured.selected_alpn_protocol())
 
-            if whole_range:
+            if byte_range is not None:
+                range_header = f"Range: bytes={start}-{end}\r\n"
+                if validator is not None:
+                    range_header += f"If-Range: {validator[1]}\r\n"
+            elif whole_range:
                 # Match the first upstream YouTube HttpFD request when one chunk can hold the entire object.
                 range_header = f"Range: bytes=0-{WHOLE_RANGE_LIMIT - 1}\r\n"
             else:
@@ -250,7 +295,7 @@ def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False
             started = monotonic()
             evidence["phase"] = "request"
             time_left(started + 5, checkpoint)
-            evidence["requests"] = 1
+            evidence["requests"] = evidence.get("requests", 0) + 1
             while pending:
                 written = tls_call(secured, lambda: secured.send(pending), started + 5, checkpoint)
                 if written <= 0:
@@ -263,7 +308,12 @@ def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False
             cleanup.callback(response.close)
             response.begin()
             evidence.update(http_status=response.status, headers_ms=round((monotonic() - started) * 1000))
-            length = validate_headers(response, limit, content_type, whole_range=whole_range)
+            if (byte_range is not None and response.status in (408, 500, 502, 503, 504)
+                    and not response.headers.get_all("Retry-After")):
+                raise TransferError("INTERRUPTED")
+            length = validate_headers(response, limit, content_type, whole_range=whole_range, byte_range=byte_range)
+            if validator is not None and representation_validator(response.headers, validator[0]) != validator:
+                raise TransferError("ARTIFACT_MISMATCH")
             evidence.update(content_type=content_type, content_length=length)
             evidence["phase"] = "body"
             stream.header_remaining = None
@@ -276,3 +326,88 @@ def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False
             raise TransferError("UNEXPECTED_RESPONSE") from None
         except OSError:
             raise TransferError("INTERRUPTED") from None
+
+
+class RangeBody(io.RawIOBase):
+    """Expose one contiguous, validated stream to the existing private-file writer."""
+
+    def __init__(self, url, total, authorize, checkpoint, evidence, content_type):
+        if not 0 < total <= RANGE_STREAM_LIMIT:
+            raise TransferError("SIZE_LIMIT")
+        self.url = url
+        self.total = total
+        self.authorize = authorize
+        self.checkpoint = checkpoint
+        self.evidence = evidence
+        self.content_type = content_type
+        self.offset = 0
+        self.remaining = 0
+        self.validator = None
+        self.body = None
+        self.retries = 0
+        evidence.update(completed_ranges=0, retries=0)
+
+    def open_range(self):
+        end = (self.offset // WHOLE_RANGE_LIMIT + 1) * WHOLE_RANGE_LIMIT - 1
+        self.body, self.remaining = open_https(
+            self.url, self.total, self.authorize, self.checkpoint, self.evidence,
+            allow_query=True, content_type=self.content_type, body_idle_seconds=20,
+            byte_range=(self.offset, end), validator=self.validator,
+        )
+        if self.offset == 0:
+            self.validator = representation_validator(self.body.response.headers)
+            if self.validator is None and self.remaining < self.total:
+                raise TransferError("ARTIFACT_MISMATCH")
+            self.evidence["validator"] = self.validator[0] if self.validator else "none"
+
+    def read(self, amount):
+        if self.closed:
+            raise ValueError("Read from a closed range stream")
+        if amount == 0 or self.offset == self.total:
+            return b""
+        while True:
+            self.checkpoint()
+            try:
+                if self.body is None:
+                    self.open_range()
+                data = self.body.read(min(amount, self.remaining) if amount >= 0 else self.remaining)
+                if not data:
+                    raise TransferError("INTERRUPTED")
+                if len(data) > self.remaining:
+                    raise TransferError("UNEXPECTED_RESPONSE")
+                remaining = self.remaining - len(data)
+                if not remaining:
+                    self.close_range()
+                    self.evidence["completed_ranges"] += 1
+                self.offset += len(data)
+                self.remaining = remaining
+                return data
+            except (http.client.IncompleteRead, OSError, TransferError) as error:
+                self.close_range()
+                if isinstance(error, ssl.SSLError) and not isinstance(error, ssl.SSLEOFError):
+                    raise TransferError("TLS") from None
+                reason = error.args[0] if isinstance(error, TransferError) else "INTERRUPTED"
+                if reason not in ("INTERRUPTED", "DEADLINE", "BUSY"):
+                    raise
+                # The operation checkpoint distinguishes phase timeouts from an expired job.
+                self.checkpoint()
+                if self.retries == len(RANGE_RETRY_DELAYS) or self.offset and self.validator is None:
+                    raise TransferError(reason) from None
+                deadline = monotonic() + RANGE_RETRY_DELAYS[self.retries]
+                self.retries += 1
+                self.evidence["retries"] = self.retries
+                while (remaining := deadline - monotonic()) > 0:
+                    self.checkpoint()
+                    sleep(min(remaining, 0.05))
+
+    def close_range(self):
+        if self.body is not None:
+            body = self.body
+            self.body = None
+            body.close()
+
+    def close(self):
+        try:
+            self.close_range()
+        finally:
+            super().close()
