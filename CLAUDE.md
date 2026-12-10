@@ -49,6 +49,8 @@ Native executables ship as `lib*.so` with legacy (extracted) JNI packaging becau
 
 ## Commands (PowerShell, repo root)
 
+Run Gradle with -q --console=plain.
+
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest                  # JVM tests
 .\gradlew.bat :app:assembleDebug :app:lintDebug
@@ -65,4 +67,3 @@ Configuration cache is on. The primary test device is an Infinix X6837 (API 33, 
 
 - `.native-work/` holds private captures, fixtures and engine artifacts. Never commit or quote its contents, full media URLs or player bytes.
 - `ExampleUnitTest`/`ExampleInstrumentedTest` are template leftovers, not coverage.
-- README's "Development status" section dates from Phase 1.1. STATUS.md is authoritative.
