@@ -50,6 +50,9 @@ android {
     buildFeatures {
         compose = true
     }
+    if (v8DeviceProbe && providers.gradleProperty("downwindActualPlayerReplay").orNull == "true") {
+        sourceSets.getByName("androidTest").assets.srcDir("../.native-work/actual-player-e16/private/replay-assets")
+    }
     if (v8DeviceProbe && allocationDiagnostics.getOrElse(false)) {
         sourceSets.getByName("androidTest").assets.srcDir(rootProject.file(".native-work/v8-listing-e12/fixtures"))
     } else if (allocationDiagnostics.getOrElse(false)) {

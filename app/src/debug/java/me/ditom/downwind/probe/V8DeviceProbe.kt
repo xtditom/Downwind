@@ -53,7 +53,8 @@ internal object V8DeviceProbe {
         val hash = digest(source)
         val trusted = when {
             startup -> hash == STARTUP_SHA256
-            bounded -> hash == MIXED_SHA256 || hash == digest(CPU.encodeToByteArray())
+            bounded -> hash == MIXED_SHA256 || hash == "972c1ffa2908335e5683e5853324d9e46f645781b098bbda1711f0534b5e8e3c"
+                || hash == digest(CPU.encodeToByteArray())
             else -> hash in fixtureDigests || hash in controlDigests
         }
         if (!trusted) return byteArrayOf(Status.BAD_INPUT.ordinal.toByte())

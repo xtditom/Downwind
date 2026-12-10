@@ -269,6 +269,40 @@ class V8DeviceQualificationTest {
     }
 
     @Test
+    fun boundedActualPlayerN() = withForegroundEvaluator { evaluator, foreground ->
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        assumeTrue("Requires the opt-in actual-player fixture", "e16-player-input.js" in assets.list("").orEmpty())
+        val source = assets.open("e16-player-input.js").use { it.readBytes() }
+        val expected = assets.open("expected-n.json").bufferedReader().use { JSONObject(it.readText()) }
+        val fixtureDigest = "972c1ffa2908335e5683e5853324d9e46f645781b098bbda1711f0534b5e8e3c"
+        fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
+        check(digest(source) == fixtureDigest && expected.getString("assembled_sha256") == fixtureDigest)
+        val answers = expected.getJSONObject("answers")
+        check(answers.length() == 2)
+        withBoundaryFixture { token ->
+            val result = foreground.evaluate {
+                evaluator.evaluate(source, mode = Mode.V8_BOUNDED_FIXTURE, fixture = token,
+                    cancellation = foreground.signal, operationDeadline = SystemClock.elapsedRealtime() + 30_000)
+            }
+            expect(result, Status.OK)
+            check(result.workerPid > 0 && result.boundary && !result.diedBeforeUnbind)
+            val root = JSONObject(result.bytes.decodeToString(throwOnInvalidSequence = true))
+            check(root.length() == 2 && root.getString("type") == "result")
+            val responses = root.getJSONArray("responses")
+            check(responses.length() == 1)
+            val response = responses.getJSONObject(0)
+            check(response.length() == 2 && response.getString("type") == "result")
+            val actual = response.getJSONObject("data")
+            check(actual.length() == answers.length())
+            for (input in actual.keys()) {
+                val answer = actual.get(input)
+                check(answer is String && answers.optString(digest(input.encodeToByteArray())) == digest(answer.encodeToByteArray()))
+            }
+            Log.i("DownwindCompare", "bounded_actual_n_answers_verified pid=${result.workerPid}")
+        }
+    }
+
+    @Test
     fun boundedLifecycle() = withForegroundEvaluator { evaluator, foreground ->
         val startup = V8DeviceProbe.STARTUP_SOURCE.encodeToByteArray()
         val cpu = V8DeviceProbe.CPU.encodeToByteArray()
