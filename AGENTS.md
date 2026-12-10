@@ -2,10 +2,22 @@
 
 ## Scope and project decisions
 
-- Read [the current checkpoint](docs/STATUS.md), [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md) and [testing guide](docs/TESTING.md) before starting milestone work. Work within the owner-approved milestone. Ask before widening scope, integrating unapproved dependencies or publishing anything.
+- Start milestone work with [the current checkpoint](docs/STATUS.md) and Git status. Consult only relevant sections of [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md) and [testing guide](docs/TESTING.md) as needed; reuse current, verified context. Work within the owner-approved milestone. Ask before widening scope, integrating unapproved dependencies or publishing anything.
 - Keep Kotlin, Jetpack Compose with customized Material 3 and a single Gradle application module initially. Preserve the application ID `me.ditom.downwind`, the Android 10 (API 29) minimum and the initial `arm64-v8a` release target unless the owner approves a change.
 - Keep media processing on-device. Downwind is non-commercial and has no ads, accounts, backend, analytics or hidden telemetry. Limit the initial downloader to YouTube and respect content permissions and Android security controls.
 - Keep the repository private during initial development. GPL-3.0 is a proposal pending a review of the exact dependencies and distribution method.
+
+## Usage and context efficiency
+
+- Treat subscription usage, API tokens, context and owner time as limited resources. Define the concrete outcome and acceptance criteria; use the shortest sufficient path. Act directly on simple tasks; plan briefly for complex ones.
+- Use targeted searches, line ranges and diffs. Avoid whole-directory reads, full histories and logs; exclude generated files, dependencies, caches, binaries and large fixtures unless needed. Cap command output and retain detailed diagnostics locally.
+- Reuse current context, existing code, scripts, fixtures, verified evidence and compatible build artifacts. Refresh only changed or uncertain facts. Prefer incremental builds and cached dependencies. Do not repeat completed research, tests, scans or builds without a concrete reason.
+- Test affected behavior and risks first; expand verification only when required. Skip unnecessary native builds, device runs, benchmarks and profiling. Never omit required correctness or security checks.
+- Batch related commands; avoid redundant tool calls, frequent polling, broad research and parallel agents without a clear benefit. Diagnose failures before retrying; do not repeat unchanged failing approaches.
+- Prefer medium reasoning for routine work and high for complex debugging, architecture, native ABI, security or consequential uncertainty. Advise the owner when changing effort is worthwhile; do not assume control of model settings.
+- Keep context compact. Maintain a concise docs/STATUS.md checkpoint with outcomes, essential evidence, blockers and next action. Near context limits use supported compaction or resume from the checkpoint, not lengthy transcripts. On metered API access, prefer fresh checkpoint-based sessions over unnecessarily large histories. Do not invent usage or cost figures.
+- Report outcomes, meaningful changes, tests, gaps and necessary decisions concisely. Link evidence instead of copying long logs; avoid duplicate summaries and verbose progress narration.
+- Complete the approved outcome before stopping. Do not create speculative milestones, redundant approval gates, unrelated refactors or additional experiments. Any extra work must address a specific acceptance criterion or material risk. Stop at completion or a genuine blocker. Efficiency never overrides correctness, security, privacy, evidence integrity or existing approval boundaries.
 
 ## Engineering
 
