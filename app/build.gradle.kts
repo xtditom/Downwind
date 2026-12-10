@@ -7,7 +7,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val v8DeviceProbe = providers.gradleProperty("downwindV8DeviceProbe").orNull == "true"
+val internalDownloader = providers.gradleProperty("downwindInternalDownloader").orNull == "true"
+val v8DeviceProbe = internalDownloader || providers.gradleProperty("downwindV8DeviceProbe").orNull == "true"
 val allocationDiagnostics = providers.gradleProperty("downwindEvaluatorDiagnostics").map(String::toBoolean)
 if (v8DeviceProbe) {
     // Keep AGP's incremental APK writer from retaining experimental ZIP space in the ordinary APK.
@@ -49,6 +50,11 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    sourceSets.getByName("debug").kotlin.srcDir(if (internalDownloader) "src/internal/kotlin" else "src/standard/kotlin")
+    sourceSets.getByName("release").kotlin.srcDir("src/standard/kotlin")
+    if (internalDownloader) {
+        sourceSets.getByName("debug").assets.srcDir("src/internal/assets")
     }
     if (v8DeviceProbe && providers.gradleProperty("downwindActualPlayerReplay").orNull == "true") {
         sourceSets.getByName("androidTest").assets.srcDir("../.native-work/actual-player-e16/private/replay-assets")

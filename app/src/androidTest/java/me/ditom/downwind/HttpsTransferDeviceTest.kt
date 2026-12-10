@@ -1,5 +1,6 @@
 package me.ditom.downwind
 
+import android.os.CancellationSignal
 import android.provider.MediaStore.MediaColumns.IS_PENDING
 import android.provider.MediaStore.MediaColumns.SIZE
 import android.util.Log
@@ -36,6 +37,18 @@ class HttpsTransferDeviceTest {
         assertTrue("HTTPS policy checks did not complete", done.await(25, TimeUnit.SECONDS))
         Log.i(TAG, report)
         assertTrue(report, report.endsWith("HTTPS policy checks PASS"))
+    }
+
+    @Test
+    fun offlineMetadataPolicyAndQualifiedFormats() = ActivityScenario.launch(MainActivity::class.java).use {
+        val done = CountDownLatch(1)
+        var report = ""
+        PythonProbe.runMetadataPreflight(context, null, CancellationSignal()) {
+            report = it
+            done.countDown()
+        }
+        assertTrue("Metadata checks did not complete", done.await(35, TimeUnit.SECONDS))
+        assertTrue(report, report.contains("Reference options PASS") && report.endsWith("Metadata preflight PASS"))
     }
 
     @Test

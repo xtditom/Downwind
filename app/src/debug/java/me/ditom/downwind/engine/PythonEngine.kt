@@ -1,0 +1,274 @@
+package me.ditom.downwind.engine
+
+import android.content.Context
+import android.content.res.AssetManager
+import android.os.CancellationSignal
+import android.os.SystemClock
+import android.util.Log
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.Executors
+import java.util.zip.ZipInputStream
+import me.ditom.downwind.download.DownloadCoordinator
+import me.ditom.downwind.download.DownloadStage
+import me.ditom.downwind.download.DownloadStager
+import me.ditom.downwind.download.DownloadTransfer
+import me.ditom.downwind.download.DownloadUpdate
+import me.ditom.downwind.storage.MediaPublisher
+import me.ditom.downwind.transfer.MediaInspection
+import me.ditom.downwind.transfer.ProgressiveTransfer
+import me.ditom.downwind.transfer.TransferException
+import me.ditom.downwind.transfer.TransferFailure
+import me.ditom.downwind.transfer.TransferJob
+import me.ditom.downwind.transfer.TransferProgress
+import me.ditom.downwind.transfer.TransferRequest
+import me.ditom.downwind.transfer.TransferRole
+import me.ditom.downwind.transfer.TransferResult
+import org.json.JSONObject
+
+import me.ditom.downwind.probe.EvaluatorProtocol
+import me.ditom.downwind.probe.IsolatedEvaluator
+import me.ditom.downwind.probe.V8DeviceProbe
+
+internal fun interface EvaluationTransport {
+    fun evaluate(source: ByteArray): ByteArray
+}
+
+internal fun referenceSource(
+    entry: JSONObject,
+    itag: String,
+    role: TransferRole,
+    maxBytes: Long = 32L * 1024 * 1024,
+): TransferRequest {
+    val size = entry.getLong("bytes")
+    check(entry.getString("itag") == itag && size in 1..maxBytes)
+    // Share the measured reference transfer budget with both callers.
+    val bodyMillis = (size * 1000 + 8191) / 8192
+    val timeout = (bodyMillis + 20_000).coerceIn(30_000, TransferRequest.MAX_TIMEOUT_MILLIS)
+    return TransferRequest(entry.getString("url"), size, timeout, size, role)
+}
+
+internal fun interface TransferPoll {
+    fun poll(downloaded: Long, total: Long): Int
+}
+
+/** The serial dispatcher owns the embedded interpreter and its native calls. */
+internal class PythonEngine(
+    private val initialize: (String) -> String?,
+    private val runScript: (String, String, EvaluationTransport?) -> String,
+    private val runTransfer: (String, String, String, Long, String, TransferPoll) -> String?,
+) {
+    val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "downwind-python") }
+    private var initializationAttempted = false
+    private var initialized = false
+
+    fun referenceDownloadCoordinator(publisher: MediaPublisher) =
+        DownloadCoordinator(worker, publisher, maxTimeoutMillis = 2 * TransferRequest.MAX_TIMEOUT_MILLIS + 30_000)
+
+    fun referencePlanTransfer(context: Context, sources: List<TransferRequest>) =
+        DownloadTransfer { request, job, update ->
+            if (request !in sources) return@DownloadTransfer TransferResult.Failure(TransferFailure.POLICY_DENIED)
+            val scenario = when (request.role) {
+                TransferRole.VIDEO_ONLY -> "REFERENCE_VIDEO"
+                TransferRole.AUDIO_ONLY -> "REFERENCE_AUDIO"
+                else -> return@DownloadTransfer TransferResult.Failure(TransferFailure.POLICY_DENIED)
+            }
+            downloadStager(context, request, scenario).stage(job, update)
+        }
+
+    /** The caller selects the packaged entry point and runs this on the Python dispatcher. */
+    fun readMetadata(
+        context: Context,
+        entryAsset: String,
+        argument: String,
+        cancellation: CancellationSignal,
+        reviewedV8: Boolean,
+        report: (String) -> Unit = {},
+        traceLifecycle: Boolean = false,
+    ): String {
+        if (cancellation.isCanceled) return "Metadata preflight CANCELLED"
+        if (reviewedV8 && !V8DeviceProbe.isPackaged(context)) {
+            return "Metadata preflight FAIL | runtime_unavailable"
+        }
+        val deadline = SystemClock.elapsedRealtime() + 30_000
+        return try {
+            val home = prepareInterpreter(context, mutableListOf())
+            val script = File.createTempFile("youtube-metadata-", ".py", home)
+            try {
+                // The cached JNI bridge installs the evaluation callback in this script's scope.
+                script.outputStream().use { output ->
+                    context.assets.open("youtube_metadata.py").use { it.copyTo(output) }
+                    output.write('\n'.code)
+                    context.assets.open(entryAsset).use { it.copyTo(output) }
+                }
+                IsolatedEvaluator(context, traceLifecycle = traceLifecycle, report = report).use { evaluator ->
+                    val transport = EvaluationTransport { source ->
+                        when {
+                            cancellation.isCanceled -> byteArrayOf(EvaluatorProtocol.Status.CANCELLED.ordinal.toByte())
+                            SystemClock.elapsedRealtime() >= deadline -> byteArrayOf(EvaluatorProtocol.Status.TIMEOUT.ordinal.toByte())
+                            source.isEmpty() -> byteArrayOf(0)
+                            reviewedV8 -> evaluateReference(source, evaluator, cancellation, deadline, report)
+                            else -> {
+                                val outcome = evaluator.evaluate(source, cancellation = cancellation, operationDeadline = deadline)
+                                byteArrayOf(outcome.status.ordinal.toByte()) + outcome.bytes
+                            }
+                        }
+                    }
+                    runScript(script.absolutePath, argument, transport)
+                }
+            } finally {
+                Files.deleteIfExists(script.toPath())
+            }
+        } catch (_: Exception) {
+            "Metadata preflight FAIL | internal_error"
+        } catch (_: LinkageError) {
+            "Metadata preflight FAIL | runtime_unavailable"
+        }
+    }
+
+    private companion object {
+        const val ASSETS = "python-probe"
+        const val TAG = "DownwindEngine"
+        val metadataReadySource = "console.log(JSON.stringify({ready:true}));".encodeToByteArray()
+    }
+
+    fun downloadStager(
+        context: Context,
+        request: TransferRequest,
+        scenario: String,
+        claim: () -> Unit = {},
+    ) = DownloadStager { job, update ->
+        stageProgressive(context, request, scenario, job,
+            onProgress = { update(DownloadUpdate(DownloadStage.TRANSFERRING, it)) },
+            onTransferStart = { update(DownloadUpdate(DownloadStage.TRANSFERRING)) },
+            onValidation = { update(DownloadUpdate(DownloadStage.VALIDATING)) },
+            claim = claim,
+        )
+    }
+
+    fun stageProgressive(
+        context: Context,
+        request: TransferRequest,
+        scenario: String,
+        job: TransferJob,
+        onProgress: (TransferProgress) -> Unit,
+        onTransferStart: () -> Unit = {},
+        onValidation: () -> Unit = {},
+        claim: () -> Unit = {},
+    ): TransferResult {
+        val maxTimeout = if (scenario == "REFERENCE_VIDEO" || scenario == "REFERENCE_AUDIO") {
+            TransferRequest.MAX_TIMEOUT_MILLIS
+        } else 30_000L
+        val engine = ProgressiveTransfer(context.cacheDir, maxTimeout) { input, file, checkpoint ->
+            try {
+                checkpoint(null)
+                claim()
+                prepareInterpreter(context, mutableListOf())
+                checkpoint(null)
+                val callback = TransferPoll { downloaded, total ->
+                    try {
+                        checkpoint(if (downloaded < 0) null else TransferProgress(downloaded, total.takeIf { it >= 0 }))
+                        if (downloaded == -2L) onValidation()
+                        0
+                    } catch (error: TransferException) {
+                        when (error.failure) {
+                            TransferFailure.CANCELLED -> 1
+                            TransferFailure.DEADLINE -> 2
+                            else -> 3
+                        }
+                    }
+                }
+                onTransferStart()
+                val json = runTransfer(context.applicationInfo.nativeLibraryDir, file.absolutePath, input.url,
+                    input.maxBytes, scenario, callback) ?: throw TransferException(TransferFailure.ENGINE)
+                val report = JSONObject(json)
+                report.optJSONObject("evidence")?.let {
+                    Log.i(TAG, "HTTPS transfer role=${input.role} leg_timeout_ms=${input.timeoutMillis} $it")
+                }
+                if (report.has("failure")) throw TransferException(TransferFailure.valueOf(report.getString("failure")))
+                val codecs = report.getJSONArray("codecs")
+                val media = MediaInspection(report.getLong("bytes"), report.getLong("duration_ms"),
+                    (0 until codecs.length()).map(codecs::getString).toSet(), report.optBoolean("m4a"))
+                if (scenario == "CONTROLLED_HTTPS") {
+                    Log.i(TAG, "Controlled FFprobe bytes=${media.bytes} duration_ms=${media.durationMs} codecs=${media.codecs}")
+                }
+                media
+            } catch (_: LinkageError) {
+                throw TransferException(TransferFailure.ENGINE)
+            }
+        }
+        return engine.stage(request, job, onProgress)
+    }
+
+    private fun evaluateReference(
+        source: ByteArray, evaluator: IsolatedEvaluator, cancellation: CancellationSignal,
+        deadline: Long, report: (String) -> Unit,
+    ): ByteArray {
+        if (source.contentEquals(metadataReadySource)) {
+            val startup = evaluator.evaluate(V8DeviceProbe.STARTUP_SOURCE.encodeToByteArray(),
+                mode = EvaluatorProtocol.Mode.V8_BOUNDED_STARTUP, cancellation = cancellation, operationDeadline = deadline)
+            if (startup.status != EvaluatorProtocol.Status.OK) return byteArrayOf(startup.status.ordinal.toByte())
+            check(startup.bytes.contentEquals("{\"answer\":42}".encodeToByteArray()))
+            return byteArrayOf(0) + "{\"ready\":true}".encodeToByteArray()
+        }
+        if (!V8DeviceProbe.isReviewedReference(source)) {
+            report("Live V8 rejected executable digest or input schema | source=${source.size}B")
+            return byteArrayOf(EvaluatorProtocol.Status.BAD_INPUT.ordinal.toByte())
+        }
+        report("Live V8 verified reviewed code and bounded n input")
+        val result = evaluator.evaluate(source, mode = EvaluatorProtocol.Mode.V8_LIVE_REFERENCE,
+            cancellation = cancellation, operationDeadline = deadline)
+        return byteArrayOf(result.status.ordinal.toByte()) + result.bytes
+    }
+
+    fun prepareInterpreter(context: Context, lines: MutableList<String>): File {
+        val home = File(context.noBackupFilesDir, "python-probe-3.14.10")
+        System.loadLibrary("downwind_python_probe")
+        lines += "Native library load PASS"
+        if (initialized) {
+            lines += "Python initialization PASS | interpreter reused"
+            return home
+        }
+        check(!initializationAttempted) { "Restart the app after a failed Python initialization." }
+        copyAssets(context.assets, ASSETS, home)
+        copyPythonPackages(context.assets, File(home, "lib/python3.14"))
+        initializationAttempted = true
+        initialize(home.absolutePath)?.let { error(it) }
+        initialized = true
+        lines += "Python initialization PASS | first use on ${Thread.currentThread().name}"
+        return home
+    }
+
+    private fun copyPythonPackages(assets: AssetManager, library: File) {
+        val root = library.canonicalFile.toPath()
+        ZipInputStream(assets.open("python-wheels.zip")).use { archive ->
+            while (true) {
+                val entry = archive.nextEntry ?: break
+                val file = File(library, entry.name).canonicalFile
+                check(file.toPath().startsWith(root) && file != library.canonicalFile) {
+                    "Invalid Python package asset path."
+                }
+                if (entry.isDirectory) {
+                    check(file.isDirectory || file.mkdirs()) { "Could not create a Python package directory." }
+                } else {
+                    val parent = checkNotNull(file.parentFile)
+                    check(parent.isDirectory || parent.mkdirs()) { "Could not create a Python package directory." }
+                    file.outputStream().use { archive.copyTo(it) }
+                }
+                archive.closeEntry()
+            }
+        }
+    }
+}
+
+internal fun copyAssets(assets: AssetManager, path: String, output: File) {
+    val children = assets.list(path).orEmpty()
+    if (children.isEmpty()) {
+        assets.open(path).use { input -> output.outputStream().use { input.copyTo(it) } }
+    } else {
+        check(output.isDirectory || output.mkdirs()) { "Could not create the private Python asset directory." }
+        for (child in children) {
+            copyAssets(assets, "$path/$child", File(output, child))
+        }
+    }
+}

@@ -1,6 +1,12 @@
 # Development status
 
-**Current milestone** — Phase 1.2E.17 passed the debug Android URL-to-file test on the Infinix X6837. On the same handset and Wi-Fi, standard Termux yt-dlp downloaded both selected formats while Downwind's full GET ran at 12,527 B/s for video and hit HTTP 302 on audio. Matching upstream's bounded initial Range yielded verified HTTP 206 for both legs at about 3.5 MB/s. The existing player pin matched a fresh capture. FFmpeg merged and MediaStore published `Downwind-Reference-FaX-uawBMJw.mp4` (5,111,115 B), and a focused offline Android test decoded stereo audio and a video frame from the published file. Both original APKs, both prior exports, app data and device settings were preserved or restored. No evaluator worker remained. [Matched comparison and playback evidence](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e17-matched-transfer-comparison)
+**Current milestone** — Phase 1.2E.18 passed the normal launcher-to-playback test on the Infinix X6837 (Android 13 / API 33, ARM64). The opt-in internal app fetched the approved reference, offered two of nine projected formats, and saved a 5,111,115-byte 144p MP4 from the selected video and audio streams. Open file played the new export in AI Gallery. Nine JVM tests and nine focused Android regressions passed. The ordinary debug and unsigned release packages exclude the internal UI and V8. Both original APKs, the affected runtime cache files and device settings were restored. Existing downloads retained their hashes and the new MP4 was kept. [Device and packaging evidence](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e18-internal-launcher-integration)
+
+**Next step** — Review the internal build. The proposed next functional milestone is to qualify bounded multi-range transfers and interrupted-transfer handling with the existing destination, response and deadline controls. The internal build currently accepts the reviewed reference profile and whole objects up to 10 MiB per source. Signature challenges, new player revisions, Android 10 runtime and actual 16 KB runtime remain open.
+
+## Historical Phase 1.2E.17 checkpoint
+
+The debug probe matched upstream's bounded initial Range and received HTTP 206 on both streams. FFmpeg merged and MediaStore published `Downwind-Reference-FaX-uawBMJw.mp4` (5,111,115 B). Android decoding and owner playback confirmed the reference output. [Matched comparison and playback evidence](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e17-matched-transfer-comparison)
 
 ## Historical Phase 1.2E.16 checkpoint
 

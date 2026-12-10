@@ -1,5 +1,17 @@
 # Controlled live YouTube compatibility
 
+## Phase 1.2E.18 internal launcher integration
+
+Started at `ed98cba`. Build the internal launcher with `-PdownwindInternalDownloader=true`. The app uses the packaged XT-VM build #10 V8 library, the unchanged reviewed `98ec7f09-tv` executable and wrapper pin, and the existing isolated-worker controls. Only the approved reference URL is admitted through this entry point. The launcher test used taps and text input on the Infinix X6837 (Android 13 / API 33, ARM64, 4 KiB pages). The diagnostic ticket was absent.
+
+The launcher rejected an unsupported URL and fetched real metadata for the reference. It displayed a duration of **3:40** and two supported options out of nine projected formats. Selecting AAC audio and switching back to 144p MP4 changed the active choice. The MP4 job showed byte progress and Cancel. Itag 160 transferred 1,471,181 B in 528 ms and itag 140 transferred 3,562,598 B in 1,101 ms. Both returned verified HTTP 206 over TLS 1.3. FFprobe accepted both legs, FFmpeg merged the streams and MediaStore saved `Download/Downwind/Downwind-FaX-uawBMJw.mp4`.
+
+Open file played the new export in AI Gallery. FFprobe measured a 256×144 H.264 and 44.1 kHz stereo AAC MP4 of 5,111,115 B lasting 220.055510 s. Host FFmpeg decoded both tracks to the end. The device and pulled file had matching SHA-256 `25d96c1cc6387a30a022ce20a4413eca3e147283d2e831c0e117c6796624dcc7`. Both evaluator worker exits were logged, and there was no remaining staging directory or temporary metadata script. The live run exercised MP4 publication. Offline Android regressions covered the audio plan, cancellation and cleanup.
+
+Nine JVM tests and nine focused Android tests passed. Debug lint completed with zero errors and 14 warnings, including a skipped AndroidX lifecycle lint registry. The internal ARM64 debug APK measured 99,720,753 B and 220,399 KiB installed package files. The ordinary ARM64 debug build measured 58,882,719 B. The unsigned, engine-free release APK measured 1,576,585 B with its existing AndroidX native libraries for four ABIs. APK inspection confirmed the ordinary and release builds exclude the internal path and V8, and the release manifest has no Internet permission. The rebuilt ordinary debug and unsigned release APKs were inspected without installing them.
+
+Both original APKs were restored and verified by hash. The original ordinary ARM64 debug package measured 78,123 KiB installed. The five replaced generated Python cache assets were restored from the original APK and verified. The three earlier exports retained their digests, Wi-Fi and USB keep-awake returned to their starting settings, and the new MP4 was kept. Local test evidence is in `.native-work/app-integration-e18/`.
+
 ## Phase 1.2E.17 bounded V8 live integration
 
 Started clean at `93dc94f`. The owner authorized live metadata and one download, merge and local publication for `FaX-uawBMJw`. The debug reference path requires the opt-in installed V8 library and an app-private one-use ticket for this exact URL. It uses the existing pinned Python, yt-dlp and EJS adapter, bounded V8 startup and the exact approved assembled digest as the player gate. The ordinary live gate stays locked. The reference transport allows four forwards at most, using the canonical watch query, two anonymous player profiles and one `tv` player fetch. It denies other requests and sends no media or manifest requests.
