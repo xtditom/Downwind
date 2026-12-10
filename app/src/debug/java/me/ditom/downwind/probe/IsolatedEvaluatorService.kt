@@ -43,9 +43,9 @@ internal object EvaluatorProtocol {
         NORMAL, INTERRUPT, HARD_CPU, HARD_WALL, DELAY,
         V8_STARTUP(true), V8_FIXTURE(true), V8_WALL(true), V8_WRONG_REPLY(true), V8_DELAY(true), QUICKJS_WALL,
         V8_BOUNDED_FIXTURE(true, true), V8_BOUNDED_STARTUP(true, true), V8_BOUNDED_WALL(true, true),
-        V8_BOUNDED_RSS_PROBE(true, true);
+        V8_BOUNDED_RSS_PROBE(true, true), V8_LIVE_REFERENCE(true, true);
 
-        val v8Startup get() = this != V8_FIXTURE && this != V8_BOUNDED_FIXTURE
+        val v8Startup get() = this != V8_FIXTURE && this != V8_BOUNDED_FIXTURE && this != V8_LIVE_REFERENCE
     }
     // Keep the first six values in sync with the JNI result frame.
     enum class Status {
@@ -220,7 +220,7 @@ class IsolatedEvaluatorService : Service() {
                     } else null
                     stage("runtime_eval_start")
                     val frame = try {
-                        if (mode.v8) V8DeviceProbe.evaluate(bytes, mode.v8Startup, mode.bounded)
+                        if (mode.v8) V8DeviceProbe.evaluate(bytes, mode)
                         else nativeEvaluate(bytes, evalDeadline)
                     } finally {
                         sampler?.interrupt()

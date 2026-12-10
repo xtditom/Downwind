@@ -34,6 +34,7 @@ LIVE_ENABLED = False
 DIAGNOSTICS = None
 HOST = "www.youtube.com"
 ORIGIN = f"https://{HOST}"
+REFERENCE_URL = f"{ORIGIN}/watch?v=FaX-uawBMJw"
 PLAYER_PATH = re.compile(
     r"/s/player/[0-9a-f]{8}/(?:player_ias\.vflset/en_US/base\.js|tv-player-ias\.vflset/tv-player-ias\.js)")
 RESPONSE_LIMIT = 7 * 1024 * 1024
@@ -456,7 +457,7 @@ class MetadataQuickJSJCP(CompactQuickJSJCP):
 
 def result_text(frame):
     status = frame[0] if frame else -1
-    check(status == 0, {6: "evaluator_invalid_output", 7: "evaluator_timeout", 8: "cancelled",
+    check(status == 0, {5: "evaluator_input_denied", 6: "evaluator_invalid_output", 7: "evaluator_timeout", 8: "cancelled",
                         12: "evaluator_init"}.get(status, "evaluator_failed"))
     try:
         output = frame[1:].decode("utf-8")
@@ -667,7 +668,29 @@ def format_summary(formats):
     }
 
 
-def read_metadata(url, transport, evaluate, diagnostics=None, *, standard_players=False):
+def reference_pair(formats):
+    from downwind_transfer import TransferError
+    from downwind_transfer_fixture import authorize_reference
+
+    pair = []
+    for itag, ext, video, audio in (("160", "mp4", r"avc1\.[0-9A-Fa-f]{6}", "none"),
+                                   ("140", "m4a", "none", r"mp4a\.40\.2")):
+        matches = [row for row in formats if row.get("format_id") == itag and not row.get("has_drm")
+                   and not row.get("fragments") and row.get("protocol") in (None, "https")
+                   and row.get("ext") == ext and label(row.get("vcodec"), video) and label(row.get("acodec"), audio)]
+        check(len(matches) == 1, "reference_format_unavailable")
+        row = matches[0]
+        size = positive_number(row.get("filesize"), 32 * 1024 * 1024, integer=True)
+        check(size is not None, "reference_format_size_denied")
+        try:
+            authorize_reference(row.get("url"), itag)
+        except TransferError:
+            raise Stop("reference_media_destination_denied") from None
+        pair.append({"itag": itag, "bytes": size, "url": row["url"]})
+    return pair
+
+
+def read_metadata(url, transport, evaluate, diagnostics=None, *, standard_players=False, select_pair=False):
     video_id = submitted_video(url)
     check(json.loads(result_text(evaluate(READY_SOURCE))) == {"ready": True}, "evaluator_unavailable")
 
@@ -693,6 +716,7 @@ def read_metadata(url, transport, evaluate, diagnostics=None, *, standard_player
             "title": " ".join(title.split())[:256],
             "duration": positive_number(info.get("duration"), 2**31 - 1),
             **projected,
+            **({"private_pair": reference_pair(info.get("formats") or [])} if select_pair else {}),
         }, ydl.request_kinds
 
 
@@ -1122,6 +1146,38 @@ def offline():
     return "\n".join(report)
 
 
+def reference_transport(transport, diagnostics):
+    from yt_dlp.extractor.youtube._base import INNERTUBE_CLIENTS
+
+    clients = {INNERTUBE_CLIENTS[key]["INNERTUBE_CONTEXT"]["client"]["clientName"]
+               for key in ("tv_samsung", "visionos")}
+    used_clients = set()
+    attempts = []
+
+    def fetch(request, path, headers):
+        kind = request_class(request)
+        check(len(attempts) < 4, "reference_request_limit")
+        if kind == "GET watch":
+            check(not attempts, "reference_watch_denied")
+            path = "/watch?v=" + submitted_video(REFERENCE_URL)
+        elif kind == "POST player_api":
+            body = json.loads(request.data)
+            client = body.get("context", {}).get("client", {}).get("clientName")
+            check(attempts and client in clients and client not in used_clients
+                  and not any(key in body for key in ("contentCheckOk", "racyCheckOk")), "reference_client_denied")
+            used_clients.add(client)
+        elif kind == "GET player_source":
+            player_path = re.fullmatch(r"/s/player/([0-9a-f]{8})/tv-player-ias\.vflset/tv-player-ias\.js", path)
+            check(attempts and kind not in attempts and player_path, "reference_player_denied")
+            diagnostics.requests[-1]["player_revision"] = player_path.group(1)
+        else:
+            raise Stop("reference_destination_denied")
+        attempts.append(kind)
+        return transport(request, path, headers)
+
+    return fetch
+
+
 def run():
     global DIAGNOSTICS
     still_running()
@@ -1129,10 +1185,12 @@ def run():
         return offline()
     if probe_executable.startswith("listing:"):
         return replay_listing(probe_executable.removeprefix("listing:"))
-    check(probe_executable.startswith("url:"), "entry_point")
-    url = probe_executable[4:]
+    select_pair = probe_executable == "reference-download:" + REFERENCE_URL
+    reference = select_pair or probe_executable == "reference-v8:" + REFERENCE_URL
+    check(reference or probe_executable.startswith("url:"), "entry_point")
+    url = REFERENCE_URL if reference else probe_executable[4:]
     submitted_video(url)
-    check(LIVE_ENABLED, "owner_approval_required")
+    check(reference or LIVE_ENABLED, "owner_approval_required")
     DIAGNOSTICS = FormatDiagnostics()
     started = clock = monotonic()
 
@@ -1149,8 +1207,10 @@ def run():
     previous = sys.gettrace()
     sys.settrace(poll)
     try:
-        fields, request_kinds = read_metadata(url, DirectHttps(DIAGNOSTICS), evaluate_isolated, DIAGNOSTICS,
-                                               standard_players=True)
+        direct = DirectHttps(DIAGNOSTICS)
+        transport = reference_transport(direct, DIAGNOSTICS) if reference else direct
+        fields, request_kinds = read_metadata(url, transport, evaluate_isolated, DIAGNOSTICS,
+                                               standard_players=True, select_pair=select_pair)
     finally:
         sys.settrace(previous)
         DIAGNOSTICS.elapsed_ms = round((monotonic() - started) * 1000)

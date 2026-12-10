@@ -12,6 +12,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 import me.ditom.downwind.download.DownloadCoordinator
+import me.ditom.downwind.download.DownloadPlan
 import me.ditom.downwind.download.DownloadStage
 import me.ditom.downwind.download.DownloadStager
 import me.ditom.downwind.download.DownloadTransfer
@@ -24,6 +25,7 @@ import me.ditom.downwind.transfer.TransferFailure
 import me.ditom.downwind.transfer.TransferJob
 import me.ditom.downwind.transfer.TransferProgress
 import me.ditom.downwind.transfer.TransferRequest
+import me.ditom.downwind.transfer.TransferRole
 import me.ditom.downwind.transfer.TransferResult
 import org.json.JSONObject
 
@@ -32,6 +34,9 @@ internal enum class OfflineTransferCase { VALID, INTERRUPTED, UNKNOWN_LENGTH, ST
 internal object PythonProbe {
     private const val TAG = "DownwindProbe"
     private const val ASSETS = "python-probe"
+    internal const val REFERENCE_URL = "https://www.youtube.com/watch?v=FaX-uawBMJw"
+    internal const val REFERENCE_TICKET = ".e17-reference-metadata-ticket"
+    private val metadataReadySource = "console.log(JSON.stringify({ready:true}));".encodeToByteArray()
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "downwind-python-probe")
     }
@@ -75,6 +80,16 @@ internal object PythonProbe {
 
     fun controlledDownload(context: Context, request: TransferRequest, claim: () -> Unit) =
         downloadStager(context, request, "CONTROLLED_HTTPS", claim)
+
+    fun referencePlanTransfer(context: Context, plan: DownloadPlan.Merge): DownloadTransfer =
+        DownloadTransfer { request, job, update ->
+            val scenario = when (request) {
+                plan.video -> "REFERENCE_VIDEO"
+                plan.audio -> "REFERENCE_AUDIO"
+                else -> return@DownloadTransfer TransferResult.Failure(TransferFailure.POLICY_DENIED)
+            }
+            downloadStager(context, request, scenario).stage(job, update)
+        }
 
     private fun downloadStager(
         context: Context,
@@ -184,34 +199,74 @@ internal object PythonProbe {
         onResult: (String) -> Unit,
     ) = runMetadata(context, "listing:$fixture", cancellation, onResult)
 
+    fun runLiveReferencePlan(
+        context: Context, cancellation: CancellationSignal, onPlan: (DownloadPlan.Merge) -> Unit,
+        onResult: (String) -> Unit,
+    ) = runMetadata(context, "url:$REFERENCE_URL", cancellation, onResult, onPlan)
+
     private fun runMetadata(
         context: Context,
         argument: String,
         cancellation: CancellationSignal,
         onResult: (String) -> Unit,
+        onPlan: ((DownloadPlan.Merge) -> Unit)? = null,
     ) {
         worker.execute {
             val deadline = SystemClock.elapsedRealtime() + 30_000
             val lines = mutableListOf<String>()
             val result = try {
-                val home = prepareInterpreter(context, lines)
-                val script = File(home, "metadata_preflight.py")
-                context.assets.open("metadata_preflight.py").use { input ->
-                    script.outputStream().use { input.copyTo(it) }
-                }
-                IsolatedEvaluator(context, lines::add).use { evaluator ->
-                    val transport = EvaluationTransport { source ->
-                        when {
-                            cancellation.isCanceled -> byteArrayOf(EvaluatorProtocol.Status.CANCELLED.ordinal.toByte())
-                            SystemClock.elapsedRealtime() >= deadline -> byteArrayOf(EvaluatorProtocol.Status.TIMEOUT.ordinal.toByte())
-                            source.isEmpty() -> byteArrayOf(0)
-                            else -> {
-                                val outcome = evaluator.evaluate(source, cancellation = cancellation, operationDeadline = deadline)
-                                byteArrayOf(outcome.status.ordinal.toByte()) + outcome.bytes
-                            }
+                if (cancellation.isCanceled) {
+                    "Metadata preflight CANCELLED"
+                } else {
+                    val liveReference = argument == "url:$REFERENCE_URL" && V8DeviceProbe.isPackaged(context) &&
+                        Files.deleteIfExists(File(context.noBackupFilesDir, REFERENCE_TICKET).toPath())
+                    val home = prepareInterpreter(context, lines)
+                    val script = File.createTempFile("metadata-preflight-", ".py", home)
+                    try {
+                        context.assets.open("metadata_preflight.py").use { input ->
+                            script.outputStream().use { input.copyTo(it) }
                         }
+                        IsolatedEvaluator(context, traceLifecycle = liveReference, report = lines::add).use { evaluator ->
+                            val transport = EvaluationTransport { source ->
+                                when {
+                                    cancellation.isCanceled -> byteArrayOf(EvaluatorProtocol.Status.CANCELLED.ordinal.toByte())
+                                    SystemClock.elapsedRealtime() >= deadline -> byteArrayOf(EvaluatorProtocol.Status.TIMEOUT.ordinal.toByte())
+                                    source.isEmpty() -> byteArrayOf(0)
+                                    liveReference -> evaluateReference(source, evaluator, cancellation, deadline, lines)
+                                    else -> {
+                                        val outcome = evaluator.evaluate(source, cancellation = cancellation, operationDeadline = deadline)
+                                        byteArrayOf(outcome.status.ordinal.toByte()) + outcome.bytes
+                                    }
+                                }
+                            }
+                            val command = when {
+                                liveReference && onPlan != null -> "reference-download:$REFERENCE_URL"
+                                liveReference -> "reference-v8:$REFERENCE_URL"
+                                else -> argument
+                            }
+                            val report = runScript(script.absolutePath, command, transport)
+                            if (liveReference && onPlan != null && report.startsWith("{")) {
+                                val metadata = JSONObject(report.substringBefore('\n'))
+                                val pair = metadata.getJSONArray("private_pair")
+                                metadata.remove("private_pair")
+                                check(pair.length() == 2 && metadata.getString("video_id") == "FaX-uawBMJw")
+                                fun source(index: Int, itag: String, role: TransferRole): TransferRequest {
+                                    val entry = pair.getJSONObject(index)
+                                    val size = entry.getLong("bytes")
+                                    check(entry.getString("itag") == itag && size in 1..32L * 1024 * 1024)
+                                    return TransferRequest(entry.getString("url"), size, 30_000, size, role)
+                                }
+                                if (cancellation.isCanceled) "Metadata preflight CANCELLED"
+                                else {
+                                    onPlan(DownloadPlan.Merge(source(0, "160", TransferRole.VIDEO_ONLY),
+                                        source(1, "140", TransferRole.AUDIO_ONLY)))
+                                    metadata.toString() + "\n" + report.substringAfter('\n', "")
+                                }
+                            } else report
+                        }
+                    } finally {
+                        Files.deleteIfExists(script.toPath())
                     }
-                    runScript(script.absolutePath, argument, transport)
                 }
             } catch (_: Exception) {
                 "Metadata preflight FAIL | internal_error"
@@ -223,6 +278,27 @@ internal object PythonProbe {
             else Log.i(TAG, "Metadata gate check completed")
             onResult(result)
         }
+    }
+
+    private fun evaluateReference(
+        source: ByteArray, evaluator: IsolatedEvaluator, cancellation: CancellationSignal,
+        deadline: Long, lines: MutableList<String>,
+    ): ByteArray {
+        if (source.contentEquals(metadataReadySource)) {
+            val startup = evaluator.evaluate(V8DeviceProbe.STARTUP_SOURCE.encodeToByteArray(),
+                mode = EvaluatorProtocol.Mode.V8_BOUNDED_STARTUP, cancellation = cancellation, operationDeadline = deadline)
+            if (startup.status != EvaluatorProtocol.Status.OK) return byteArrayOf(startup.status.ordinal.toByte())
+            check(startup.bytes.contentEquals("{\"answer\":42}".encodeToByteArray()))
+            return byteArrayOf(0) + "{\"ready\":true}".encodeToByteArray()
+        }
+        if (!V8DeviceProbe.isReviewedReference(source)) {
+            lines += "Live V8 rejected executable digest or input schema | source=${source.size}B"
+            return byteArrayOf(EvaluatorProtocol.Status.BAD_INPUT.ordinal.toByte())
+        }
+        lines += "Live V8 verified reviewed code and bounded n input"
+        val result = evaluator.evaluate(source, mode = EvaluatorProtocol.Mode.V8_LIVE_REFERENCE,
+            cancellation = cancellation, operationDeadline = deadline)
+        return byteArrayOf(result.status.ordinal.toByte()) + result.bytes
     }
 
     fun runIsolatedEngine(context: Context, onResult: (String) -> Unit) {

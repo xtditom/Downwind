@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.MediaExtractor
+import android.media.MediaMetadataRetriever
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
@@ -21,9 +23,19 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import me.ditom.downwind.probe.EvaluatorProtocol.Mode
+import me.ditom.downwind.download.DownloadOutcome
+import me.ditom.downwind.download.DownloadPlan
+import me.ditom.downwind.download.DownloadResult
+import me.ditom.downwind.download.DownloadStart
+import me.ditom.downwind.media.MediaPostprocessor
+import me.ditom.downwind.media.NativeMediaTools
+import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.probe.EvaluatorProtocol.Status
 import me.ditom.downwind.probe.IsolatedEvaluator
+import me.ditom.downwind.probe.PythonProbe
 import me.ditom.downwind.probe.V8DeviceProbe
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -300,6 +312,98 @@ class V8DeviceQualificationTest {
             }
             Log.i("DownwindCompare", "bounded_actual_n_answers_verified pid=${result.workerPid}")
         }
+    }
+
+    @Test
+    fun liveReferenceInputValidation() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        assumeTrue("Requires the opt-in captured reference", "e16-player-input.js" in assets.list("").orEmpty())
+        val text = assets.open("e16-player-input.js").use { it.readBytes().decodeToString(throwOnInvalidSequence = true) }
+        val marker = "\"requests\": [{\"type\": \"n\", \"challenges\": ["
+        val start = text.lastIndexOf(marker) + marker.length
+        check(start > marker.length)
+        val tail = text.indexOf("]}], \"output_preprocessed\": false", start)
+        check(tail > start)
+        val prefix = text.substring(0, start)
+        val suffix = text.substring(tail)
+        fun accepted(candidate: String) = V8DeviceProbe.isReviewedReference(candidate.encodeToByteArray())
+        check(accepted(text))
+        check(accepted(prefix + "\"fresh-n_1\", \"fresh.n~2\"" + suffix))
+        for (bad in listOf("", "42", "\"a\", \"a\"", "\"a\\u0022\"", "\"a\"];bad();[\"b\"",
+            "\"${"x".repeat(129)}\"", (1..9).joinToString(", ") { "\"n$it\"" })) {
+            check(!accepted(prefix + bad + suffix))
+        }
+        check(!accepted(" " + text))
+        check(!accepted(text.replaceRange(start - marker.length, start, marker.replace("\"n\"", "\"sig\""))))
+        check(!accepted(prefix + "\"valid-n\"" + suffix.replace("false", "true")))
+    }
+
+    @Test
+    fun liveReferenceMetadata() = inForeground { foreground ->
+        val ticket = File(context.noBackupFilesDir, PythonProbe.REFERENCE_TICKET)
+        assumeTrue("Requires the one-use reference metadata authorization", ticket.isFile)
+        val download = InstrumentationRegistry.getArguments().getString("referenceDownload") == "true"
+        var plan: DownloadPlan.Merge? = null
+
+        fun metadata(signal: CancellationSignal): String {
+            val outcome = CompletableFuture<String>()
+            if (download) PythonProbe.runLiveReferencePlan(context, signal, { plan = it }) { outcome.complete(it) }
+            else PythonProbe.runMetadataPreflight(context, PythonProbe.REFERENCE_URL, signal) { outcome.complete(it) }
+            return outcome.get(40, TimeUnit.SECONDS)
+        }
+
+        foreground.verify()
+        check(metadata(CancellationSignal().apply { cancel() }) == "Metadata preflight CANCELLED")
+        check(ticket.isFile) { "Cancellation before dispatch consumed the authorization" }
+        val report = metadata(foreground.signal)
+        check(!ticket.exists()) { "The reference metadata authorization was not consumed" }
+        // This projection and its numeric diagnostics contain no format URLs or challenge values.
+        report.lineSequence().forEach { Log.i("DownwindCompare", it) }
+        foreground.verify()
+        check(report.startsWith("{")) { "Live metadata did not complete. See the sanitized diagnostic." }
+        val metadata = JSONObject(report.lineSequence().first())
+        check(metadata.getString("status") == "ok" && metadata.getString("video_id") == "FaX-uawBMJw")
+        check(metadata.getString("title").isNotBlank() && metadata.getDouble("duration") > 0)
+        check(metadata.getInt("format_count") > 0) { "No formats were returned" }
+        if (download) verifyReferenceDownload(checkNotNull(plan), foreground)
+    }
+
+    private fun verifyReferenceDownload(plan: DownloadPlan.Merge, foreground: ForegroundCheck) {
+        foreground.verify()
+        val result = CompletableFuture<DownloadResult>()
+        val scratch = context.cacheDir.list()?.toSet().orEmpty()
+        val processor = MediaPostprocessor(context.cacheDir, NativeMediaTools(File(context.applicationInfo.nativeLibraryDir)))
+        val outcome = PythonProbe.downloadCoordinator(MediaPublisher(context.contentResolver)).start(
+            "Downwind-Reference-FaX-uawBMJw.mp4", plan, PythonProbe.referencePlanTransfer(context, plan), processor,
+            onUpdate = { if (it.progress == null) Log.i("DownwindCompare", "reference_download_stage=${it.stage}") },
+            onResult = { result.complete(it) },
+        )
+        check(outcome is DownloadStart.Accepted)
+        foreground.signal.setOnCancelListener(outcome.job::cancel)
+        val finished = try {
+            result.get(36, TimeUnit.SECONDS)
+        } finally {
+            foreground.signal.setOnCancelListener(null)
+            if (!result.isDone) outcome.job.cancel()
+        }
+        foreground.verify()
+        check(!finished.stagingCleanupFailed && context.cacheDir.list()?.toSet().orEmpty() == scratch)
+        val saved = finished.outcome as? DownloadOutcome.Saved
+        check(saved != null) { "Reference download ended with ${finished.outcome}" }
+        val file = saved.publication
+        val open: (MediaExtractor) -> Unit = { it.setDataSource(context, file.uri, null) }
+        check(PostprocessedMediaEvidence.tracks(open).keys == setOf("video/avc", "audio/mp4a-latm"))
+        val audio = PostprocessedMediaEvidence.audioLevel(open)
+        check(audio.samples > 0 && audio.peak > 0)
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, file.uri)
+            val frame = checkNotNull(retriever.getFrameAtTime(1_000_000))
+            frame.recycle()
+        } finally {
+            retriever.release()
+        }
+        Log.i("DownwindCompare", "reference_download_playable name=${file.displayName} bytes=${file.bytes} audio_samples=${audio.samples}")
     }
 
     @Test

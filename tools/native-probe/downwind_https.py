@@ -23,9 +23,9 @@ GLOBAL_V6 = ip_network("2000::/3")
 HEADER_LIMIT = 32768
 
 
-def parse_destination(url):
+def parse_destination(url, *, allow_query=False):
     if not isinstance(url, str) or not 0 < len(url) <= 2048 or any(
-        not 33 <= ord(char) <= 126 or char in "\\#?" for char in url
+        not 33 <= ord(char) <= 126 or char in "\\#" or char == "?" and not allow_query for char in url
     ):
         raise TransferError("POLICY_DENIED")
     try:
@@ -37,7 +37,7 @@ def parse_destination(url):
             raise TransferError("POLICY_DENIED")
     except ValueError:
         raise TransferError("POLICY_DENIED") from None
-    return host, parts.path
+    return host, parts.path + ("?" + parts.query if parts.query else "")
 
 
 def public_targets(records):
@@ -168,13 +168,13 @@ class ResponseStream(io.RawIOBase):
         return size
 
 
-def validate_headers(response, limit):
+def validate_headers(response, limit, content_type="video/mp4"):
     if response.status != 200 or response.headers.get_all("Transfer-Encoding") or response.headers.defects:
         raise TransferError("UNEXPECTED_RESPONSE")
     content = response.headers.get_all("Content-Type", [])
     encoding = response.headers.get_all("Content-Encoding", ["identity"])
     lengths = response.headers.get_all("Content-Length", [])
-    if (len(content) != 1 or content[0].strip().lower() != "video/mp4"
+    if (len(content) != 1 or content[0].strip().lower() != content_type
             or [value.strip().lower() for value in encoding] != ["identity"]
             or len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,10}", lengths[0].strip())):
         raise TransferError("UNEXPECTED_RESPONSE")
@@ -201,8 +201,8 @@ class HttpsBody(io.RawIOBase):
             super().close()
 
 
-def open_https(url, limit, authorize, checkpoint, evidence):
-    host, path = parse_destination(url)
+def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False, content_type="video/mp4"):
+    host, path = parse_destination(url, allow_query=allow_query)
     authorize(url)  # A caller-owned, fail-closed policy must approve before DNS.
     tls = ssl.create_default_context(cafile=certifi.where())
     if tls.verify_mode != ssl.CERT_REQUIRED or not tls.check_hostname:
@@ -241,8 +241,8 @@ def open_https(url, limit, authorize, checkpoint, evidence):
             cleanup.callback(response.close)
             response.begin()
             evidence.update(http_status=response.status, headers_ms=round((monotonic() - started) * 1000))
-            length = validate_headers(response, limit)
-            evidence.update(content_type="video/mp4", content_length=length)
+            length = validate_headers(response, limit, content_type)
+            evidence.update(content_type=content_type, content_length=length)
             stream.header_remaining = None
             return HttpsBody(response, cleanup.pop_all()), length
         except ssl.SSLError:

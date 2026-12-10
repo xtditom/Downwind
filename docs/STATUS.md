@@ -1,6 +1,10 @@
 # Development status
 
-**Current milestone** — Phase 1.2E.16 complete for owner review. The exact `98ec7f09-tv` capture produced two independent `n` answers on XT-VM under verified OS isolation. Both answers matched the single offline XT-VM build #10 replay on the Infinix X6837. The worker returned in 5,304 ms end to end with 6,193 ms cumulative CPU at reply and 332,416 KiB peak RSS. Binder death, both closed pipes and the Android process exit were verified. Both original APKs, the USB setting and both export hashes were restored or verified. Signature compatibility and live extraction remain untested. [Reference and replay results](REFERENCE_EXTRACTION.md#phase-12e16-verified-reference-and-android-replay)
+**Current milestone** — Phase 1.2E.17, live format listing passed and the first media transfer reached its deadline. The owner-approved data-only `n` path ran the pinned player and EJS wrapper on bounded build #10 and returned nine live formats for `FaX-uawBMJw` (220 s, 144p–1080p, AAC and Opus audio). The authorized merge plan selected H.264 itag 160 and AAC-LC itag 140. The coordinator reported `DEADLINE` on the video leg and cleaned staging. Audio transfer, merge, publication and playback were not reached. Both original APKs and cached transfer modules matched their restoration hashes, both existing export hashes matched, and no evaluator worker remained. [Live listing and transfer results](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e17-data-only-live-listing-and-transfer)
+
+## Historical Phase 1.2E.16 checkpoint
+
+The exact `98ec7f09-tv` capture produced two independent `n` answers on XT-VM under verified OS isolation. Both matched the single offline build #10 replay on the Infinix X6837. The worker returned in 5,304 ms end to end with 6,193 ms cumulative CPU at reply and 332,416 KiB peak RSS. Binder death, both closed pipes and the Android process exit were verified. Both original APKs, the USB setting and both export hashes were restored or verified. Signature compatibility was untested. [Reference and replay results](REFERENCE_EXTRACTION.md#phase-12e16-verified-reference-and-android-replay)
 
 ## Historical Phase 1.2E.15 checkpoint
 
