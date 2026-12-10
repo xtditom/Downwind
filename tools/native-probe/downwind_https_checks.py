@@ -204,6 +204,28 @@ class HttpsChecks(unittest.TestCase):
                             body.read(4)
                 self.assertTrue(raw.closed and secured.closed)
 
+    def test_longer_body_inactivity_keeps_header_deadline_and_resets_between_reads(self):
+        now = 100
+        deadlines = []
+
+        def receive(wire, call, deadline, checkpoint):
+            deadlines.append(deadline)
+            https.time_left(deadline, checkpoint)
+            return call()
+
+        with (patch.object(https, "monotonic", side_effect=lambda: now),
+              patch.object(https, "tls_call", side_effect=receive),
+              https.ResponseStream(Wire(b"abc"), lambda: None, {}, now, 30) as stream):
+            now = 103
+            self.assertEqual(stream.readinto(bytearray(1)), 1)
+            stream.header_remaining = None
+            now = 104
+            self.assertEqual(stream.readinto(bytearray(1)), 1)
+            now = 125
+            self.assertEqual(stream.readinto(bytearray(1)), 1)
+
+        self.assertEqual(deadlines, [105, 134, 155])
+
 
 output = io.StringIO()
 result = unittest.TextTestRunner(stream=output, verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(HttpsChecks))

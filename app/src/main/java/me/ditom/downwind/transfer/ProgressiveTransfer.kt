@@ -27,6 +27,10 @@ internal data class TransferRequest(
     val role: TransferRole = TransferRole.PROGRESSIVE,
 ) {
     override fun toString() = "TransferRequest(role=$role, maxBytes=$maxBytes, timeoutMillis=$timeoutMillis)"
+
+    companion object {
+        const val MAX_TIMEOUT_MILLIS = 900_000L
+    }
 }
 internal data class TransferProgress(val downloadedBytes: Long, val totalBytes: Long?)
 internal data class MediaInspection(val bytes: Long, val durationMs: Long, val codecs: Set<String>, val m4a: Boolean = false)
@@ -65,6 +69,7 @@ internal class TransferException(val failure: TransferFailure) : Exception()
 // Call on a background thread. A staged result is ready for publication.
 internal class ProgressiveTransfer(
     private val privateCache: File,
+    private val maxTimeoutMillis: Long = 30_000,
     private val transferAndInspect: (
         TransferRequest, File, (TransferProgress?) -> Unit,
     ) -> MediaInspection,
@@ -123,7 +128,9 @@ internal class ProgressiveTransfer(
     }
 
     private fun valid(request: TransferRequest): Boolean {
-        if (request.maxBytes !in 1..32L * 1024 * 1024 || request.timeoutMillis !in 1..30_000) return false
+        if (request.maxBytes !in 1..32L * 1024 * 1024 ||
+            request.timeoutMillis !in 1..minOf(maxTimeoutMillis, TransferRequest.MAX_TIMEOUT_MILLIS)) return false
+        if (request.timeoutMillis > 30_000 && request.expectedBytes == null) return false
         if (request.expectedBytes?.let { it !in 1..request.maxBytes } == true) return false
         if (request.url.length !in 1..2048 || request.url.any { it.code !in 33..126 }) return false
         val url = runCatching { URI(request.url) }.getOrNull() ?: return false

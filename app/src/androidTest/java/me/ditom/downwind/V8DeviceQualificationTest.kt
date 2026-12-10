@@ -37,6 +37,7 @@ import me.ditom.downwind.probe.EvaluatorProtocol.Status
 import me.ditom.downwind.probe.IsolatedEvaluator
 import me.ditom.downwind.probe.PythonProbe
 import me.ditom.downwind.probe.V8DeviceProbe
+import me.ditom.downwind.transfer.TransferRole
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.json.JSONObject
@@ -373,15 +374,30 @@ class V8DeviceQualificationTest {
         val result = CompletableFuture<DownloadResult>()
         val scratch = context.cacheDir.list()?.toSet().orEmpty()
         val processor = MediaPostprocessor(context.cacheDir, NativeMediaTools(File(context.applicationInfo.nativeLibraryDir)))
-        val outcome = PythonProbe.downloadCoordinator(MediaPublisher(context.contentResolver)).start(
+        val timeoutMillis = plan.video.timeoutMillis + plan.audio.timeoutMillis + 30_000
+        val buckets = mutableMapOf<TransferRole, Long>()
+        Log.i("DownwindCompare", "reference_download_budget_ms=$timeoutMillis video_ms=${plan.video.timeoutMillis} audio_ms=${plan.audio.timeoutMillis}")
+        val outcome = PythonProbe.referenceDownloadCoordinator(MediaPublisher(context.contentResolver)).start(
             "Downwind-Reference-FaX-uawBMJw.mp4", plan, PythonProbe.referencePlanTransfer(context, plan), processor,
-            onUpdate = { if (it.progress == null) Log.i("DownwindCompare", "reference_download_stage=${it.stage}") },
+            timeoutMillis = timeoutMillis,
+            onUpdate = { update ->
+                if (update.progress == null) Log.i("DownwindCompare", "reference_download_stage=${update.stage}")
+                val stream = update.stream
+                val bytes = update.streamProgress?.downloadedBytes
+                if (stream != null && bytes != null) {
+                    val bucket = bytes / (256 * 1024)
+                    if (bucket > buckets.getOrDefault(stream, -1)) {
+                        buckets[stream] = bucket
+                        Log.i("DownwindCompare", "reference_download_progress stream=$stream bytes=$bytes")
+                    }
+                }
+            },
             onResult = { result.complete(it) },
         )
         check(outcome is DownloadStart.Accepted)
         foreground.signal.setOnCancelListener(outcome.job::cancel)
         val finished = try {
-            result.get(36, TimeUnit.SECONDS)
+            result.get(timeoutMillis + 6_000, TimeUnit.MILLISECONDS)
         } finally {
             foreground.signal.setOnCancelListener(null)
             if (!result.isDone) outcome.job.cancel()

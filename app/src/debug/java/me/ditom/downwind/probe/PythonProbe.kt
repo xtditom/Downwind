@@ -70,6 +70,9 @@ internal object PythonProbe {
     fun downloadCoordinator(publisher: MediaPublisher, nanoTime: () -> Long = System::nanoTime) =
         DownloadCoordinator(worker, publisher, nanoTime)
 
+    fun referenceDownloadCoordinator(publisher: MediaPublisher) =
+        DownloadCoordinator(worker, publisher, maxTimeoutMillis = 2 * TransferRequest.MAX_TIMEOUT_MILLIS + 30_000)
+
     fun offlineDownload(context: Context, request: TransferRequest, scenario: OfflineTransferCase) =
         downloadStager(context, request, scenario.name)
 
@@ -142,7 +145,10 @@ internal object PythonProbe {
         onValidation: () -> Unit = {},
         claim: () -> Unit = {},
     ): TransferResult {
-        val engine = ProgressiveTransfer(context.cacheDir) { input, file, checkpoint ->
+        val maxTimeout = if (scenario == "REFERENCE_VIDEO" || scenario == "REFERENCE_AUDIO") {
+            TransferRequest.MAX_TIMEOUT_MILLIS
+        } else 30_000L
+        val engine = ProgressiveTransfer(context.cacheDir, maxTimeout) { input, file, checkpoint ->
             try {
                 checkpoint(null)
                 claim()
@@ -165,7 +171,9 @@ internal object PythonProbe {
                 val json = runTransfer(context.applicationInfo.nativeLibraryDir, file.absolutePath, input.url,
                     input.maxBytes, scenario, callback) ?: throw TransferException(TransferFailure.ENGINE)
                 val report = JSONObject(json)
-                report.optJSONObject("evidence")?.let { Log.i(TAG, "Controlled HTTPS $it") }
+                report.optJSONObject("evidence")?.let {
+                    Log.i(TAG, "HTTPS transfer role=${input.role} leg_timeout_ms=${input.timeoutMillis} $it")
+                }
                 if (report.has("failure")) throw TransferException(TransferFailure.valueOf(report.getString("failure")))
                 val codecs = report.getJSONArray("codecs")
                 val media = MediaInspection(report.getLong("bytes"), report.getLong("duration_ms"),
@@ -254,7 +262,10 @@ internal object PythonProbe {
                                     val entry = pair.getJSONObject(index)
                                     val size = entry.getLong("bytes")
                                     check(entry.getString("itag") == itag && size in 1..32L * 1024 * 1024)
-                                    return TransferRequest(entry.getString("url"), size, 30_000, size, role)
+                                    // Allow for the measured CDN rate, plus setup and inspection, with a hard cap.
+                                    val bodyMillis = (size * 1000 + 8191) / 8192
+                                    val timeout = (bodyMillis + 20_000).coerceIn(30_000, TransferRequest.MAX_TIMEOUT_MILLIS)
+                                    return TransferRequest(entry.getString("url"), size, timeout, size, role)
                                 }
                                 if (cancellation.isCanceled) "Metadata preflight CANCELLED"
                                 else {

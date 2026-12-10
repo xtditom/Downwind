@@ -20,6 +20,7 @@ import me.ditom.downwind.transfer.OperationDeadline
 import me.ditom.downwind.transfer.TransferFailure
 import me.ditom.downwind.transfer.TransferJob
 import me.ditom.downwind.transfer.TransferProgress
+import me.ditom.downwind.transfer.TransferRequest
 import me.ditom.downwind.transfer.TransferResult
 import me.ditom.downwind.transfer.TransferRole
 
@@ -68,6 +69,7 @@ internal class DownloadCoordinator(
     private val worker: Executor,
     private val publisher: MediaPublisher,
     private val nanoTime: () -> Long = System::nanoTime,
+    private val maxTimeoutMillis: Long = 30_000,
 ) {
     private val active = AtomicBoolean()
     private val unreapedChild = AtomicBoolean()
@@ -229,7 +231,7 @@ internal class DownloadCoordinator(
         timeoutMillis: Long = 30_000,
         prepare: (DownloadJob, (DownloadUpdate) -> Unit) -> Preparation,
     ): DownloadStart {
-        require(timeoutMillis in 1..30_000)
+        require(timeoutMillis in 1..minOf(maxTimeoutMillis, 2 * TransferRequest.MAX_TIMEOUT_MILLIS + 30_000))
         if (!active.compareAndSet(false, true)) return DownloadStart.Busy
         if (unreapedChild.get()) {
             active.set(false)

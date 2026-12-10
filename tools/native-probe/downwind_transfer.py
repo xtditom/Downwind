@@ -20,24 +20,29 @@ class TransferError(Exception):
 
 
 class BoundedResponse(Response):
-    def __init__(self, body, url, length, limit, checkpoint):
+    def __init__(self, body, url, length, limit, checkpoint, evidence=None):
         self.remaining = limit
         self.read_bytes = 0
         self.checkpoint = checkpoint
         self.length = length
+        self.evidence = evidence
         super().__init__(body, url, {} if length is None else {"Content-Length": str(length)})
 
     def read(self, amount):
         self.checkpoint()
         try:
             data = self.fp.read(min(amount, self.remaining + 1))
-        except OSError:
+        except OSError as error:
+            if self.evidence is not None:
+                self.evidence.update(body_read_error=type(error).__name__, body_read_errno=error.errno)
             raise TransferError("INTERRUPTED") from None
         if len(data) > self.remaining:
             raise TransferError("SIZE_LIMIT")
         self.remaining -= len(data)
         self.read_bytes += len(data)
         if self.length is not None and (self.read_bytes > self.length or not data and self.read_bytes < self.length):
+            if self.evidence is not None:
+                self.evidence["body_end"] = "early_eof" if not data else "overrun"
             raise TransferError("INTERRUPTED")
         self.checkpoint()
         return data
@@ -51,7 +56,7 @@ class QuietLogger:
 
 
 class ProgressiveDownloader(YoutubeDL):
-    def __init__(self, open_response, checkpoint, url, limit):
+    def __init__(self, open_response, checkpoint, url, limit, evidence=None):
         plugin_dirs.value = []
         super().__init__({
             "quiet": True, "noprogress": True, "logger": QuietLogger(), "ignoreerrors": False,
@@ -64,6 +69,7 @@ class ProgressiveDownloader(YoutubeDL):
         self.url = url
         self.limit = limit
         self.response = None
+        self.evidence = evidence
 
     def urlopen(self, request):
         if (self.response is not None or request.url != self.url or request.method != "GET"
@@ -73,7 +79,7 @@ class ProgressiveDownloader(YoutubeDL):
         self.checkpoint()
         # The supplied opener owns endpoint, redirect and TLS policy and returns only a validated body.
         body, length = self.open_response(request.url, self.checkpoint)
-        self.response = BoundedResponse(body, self.url, length, self.limit, self.checkpoint)
+        self.response = BoundedResponse(body, self.url, length, self.limit, self.checkpoint, self.evidence)
         if length is not None and not (0 < length <= self.limit):
             raise TransferError("SIZE_LIMIT" if length > self.limit else "INVALID_MEDIA")
         return self.response
@@ -146,7 +152,7 @@ def stage(native_dir, filename, url, limit, open_response, poll_job, *, verify=N
             raise TransferError({1: "CANCELLED", 2: "DEADLINE"}.get(code, "ENGINE"))
 
     target = Path(filename)
-    with ProgressiveDownloader(open_response, checkpoint, url, limit) as downloader:
+    with ProgressiveDownloader(open_response, checkpoint, url, limit, evidence) as downloader:
         client = HttpFD(downloader, downloader.params)
 
         def progress(event):
@@ -161,7 +167,10 @@ def stage(native_dir, filename, url, limit, open_response, poll_job, *, verify=N
             if downloader.response is not None:
                 downloader.response.close()
             if evidence is not None:
-                evidence["transfer_ms"] = round((monotonic() - started) * 1000)
+                elapsed = monotonic() - started
+                seen = downloader.response.read_bytes if downloader.response is not None else 0
+                evidence.update(transfer_ms=round(elapsed * 1000), bytes_received=seen,
+                                average_bytes_per_second=round(seen / elapsed) if elapsed > 0 else 0)
         checkpoint()
         if not completed or not target.is_file():
             raise TransferError("INVALID_MEDIA")
@@ -174,6 +183,8 @@ def stage(native_dir, filename, url, limit, open_response, poll_job, *, verify=N
         if verify is not None:
             verify(target, checkpoint)
         started = monotonic()
+        if evidence is not None:
+            evidence["phase"] = "inspection"
         try:
             return inspect_media(Path(native_dir) / "libffprobe.so", target, checkpoint)
         finally:

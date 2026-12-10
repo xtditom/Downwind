@@ -57,14 +57,17 @@ def run(native_dir, filename, url, limit, scenario, poll_job):
         from downwind_transfer_controlled import run_controlled
         return run_controlled(native_dir, filename, url, limit, poll_job)
 
+    evidence = None
     if scenario in ("REFERENCE_VIDEO", "REFERENCE_AUDIO"):
         from downwind_https import open_https
 
         itag, content_type = ("160", "video/mp4") if scenario == "REFERENCE_VIDEO" else ("140", "audio/mp4")
+        evidence = {"itag": itag, "phase": "policy", "requests": 0, "expected_bytes": limit, "body_idle_ms": 30_000}
 
         def open_reference(request_url, checkpoint):
             body, length = open_https(request_url, limit, lambda target: authorize_reference(target, itag),
-                                      checkpoint, {}, allow_query=True, content_type=content_type)
+                                      checkpoint, evidence, allow_query=True, content_type=content_type,
+                                      body_idle_seconds=30)
             if length != limit:
                 body.close()
                 raise TransferError("ARTIFACT_MISMATCH")
@@ -73,10 +76,13 @@ def run(native_dir, filename, url, limit, scenario, poll_job):
         open_fixture = open_reference
 
     try:
-        return json.dumps(stage(native_dir, filename, url, limit, open_fixture, poll_job))
+        result = stage(native_dir, filename, url, limit, open_fixture, poll_job, evidence=evidence)
     except TransferError as error:
-        return json.dumps({"failure": error.args[0]})
+        result = {"failure": error.args[0]}
     except OSError:
-        return '{"failure":"STORAGE"}'
+        result = {"failure": "STORAGE"}
     except Exception:
-        return '{"failure":"ENGINE"}'
+        result = {"failure": "ENGINE"}
+    if evidence is not None:
+        result["evidence"] = evidence
+    return json.dumps(result)

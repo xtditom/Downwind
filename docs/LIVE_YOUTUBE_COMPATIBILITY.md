@@ -20,7 +20,23 @@ The live probe returned nine formats for *YourDynamicDashboard V2: The Ultimate 
 
 The authorized merge test passed the two exact HTTPS sources in memory to the existing coordinator. It selected video-only H.264 itag 160 (1,471,181 B in the observed listing) and audio-only AAC-LC itag 140 (3,562,598 B). Focused offline checks passed for the CDN hostname and path, wrong or repeated itag, unauthorized query fields and the ordinary transfer's existing query denial. The live transfer uses the existing public-DNS, pinned-peer, TLS, response and size checks. The job returned `TransferFailed(DEADLINE, VIDEO_ONLY)` without a completed video leg. The trace does not place the expiry within DNS, connection, headers or body. The sequential coordinator did not reach audio transfer, FFmpeg merge, publication or playback. No new export was present and the staging cleanup check passed.
 
-Both offline APK builds reused cached native engines. The final opt-in ARM64 debug APK measured 99,958,631 B and 220,631 KiB in readable installed package files. Both original APKs and both changed cached Python modules were restored by exact hash. USB keep-awake returned to `0`, private app data measured 73,262 KiB after restoration, both prior exports matched, and no evaluator worker remained. Local evidence is in `.native-work/live-reference-data-e17/` and `.native-work/live-reference-download-e17/`. The transfer follow-up is a scoped CDN transfer-stage measurement under the existing deadline.
+Both offline APK builds reused cached native engines. The final opt-in ARM64 debug APK measured 99,958,631 B and 220,631 KiB in readable installed package files. Both original APKs and both changed cached Python modules were restored by exact hash. USB keep-awake returned to `0`, private app data measured 73,262 KiB after restoration, both prior exports matched, and no evaluator worker remained. Local evidence is in `.native-work/live-reference-data-e17/` and `.native-work/live-reference-download-e17/`.
+
+### Phase 1.2E.17 media transfer follow-up
+
+Started clean at `78d3b84`. Each measured run selected itag 160 and received HTTP 200 over verified TLS with `video/mp4` and `Content-Length: 1471181`. Timing and byte counts are from the Infinix X6837 app path. TTFB and headers are relative to sending the GET. Average throughput includes connection setup.
+
+| Limits used | DNS / TCP / TLS (ms) | TTFB / headers (ms) | Body received | Elapsed | Average | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 30 s overall, 5 s body idle | 3,075 / 8 / 23 | 64 / 66 | 294,912 B | 30,018 ms | 9,825 B/s | Overall deadline in body |
+| 199.588 s video, 5 s body idle | 6 / 1,056 / 34 | 75 / 77 | 458,752 B | 40,605 ms | 11,298 B/s | Inactivity deadline in body |
+| 199.588 s video, 30 s body idle | 5 / 475 / 789 | 3,385 / 3,388 | 442,368 B | 35,239 ms | 12,553 B/s | Incomplete body, `INTERRUPTED` |
+
+The debug reference transfer gets 20 s plus the verified length at 8 KiB/s, bounded to 30–900 s per leg. The observed audio allowance was 454.888 s and the combined allowance was 684.476 s, including 30 s for merge and publication. The media body gets a fresh 30 s inactivity timer per read. DNS remains at 4 s and TCP, TLS, request write and headers at 5 s each. Ordinary callers retain their existing limits. Telemetry reports timing, framing and byte counts without recording media URLs. The last interruption occurred before both revised limits. Its upstream cause remains unknown. The measured CDN throughput gives no measurement of the owner's line speed.
+
+The retry aimed at H.264 itag 134 stopped before transfer with `evaluator_input_denied`. The assembled EJS workload was 2,918,850 B, up 8,567 B from the last accepted workload. The maximum allowed variable challenge region is 1,054 B, so bytes outside that region changed. The pinned executable check prevented execution and the reference selection remains itag 160. Resuming the live test requires owner approval for a capture-only run and security review of the fresh executable before any pin update. Audio transfer, FFmpeg merge, publication and playback remain unverified.
+
+Five focused JVM transfer tests and nine offline HTTPS checks passed. Android instrumentation compiled with the cached engines. The failed transfer runs closed their sockets and cleared staging. Both original APKs and three cached Python modules were restored by SHA-256. Private app data remained at 73,262 KiB, both prior exports matched, USB keep-awake returned to `0`, and no evaluator process remained. Sanitized run evidence is in `.native-work/live-reference-{timing,budget,idle,alt}-e17/`.
 
 ## Historical Phase 1.2E.2 live result
 

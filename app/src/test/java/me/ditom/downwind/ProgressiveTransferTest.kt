@@ -29,6 +29,22 @@ class ProgressiveTransferTest {
         assertTrue(cache.root.list().orEmpty().isEmpty())
     }
 
+    @Test fun extendedBudgetRequiresOptInAndAnExactLength() {
+        val request = valid.copy(timeoutMillis = 100_000, expectedBytes = 1)
+        val ordinary = ProgressiveTransfer(cache.root) { _, _, _ -> error("Unexpected engine call") }
+        assertEquals(TransferResult.Failure(TransferFailure.INVALID_INPUT), ordinary.stage(request))
+        val extended = ProgressiveTransfer(cache.root, TransferRequest.MAX_TIMEOUT_MILLIS) { _, file, poll ->
+            poll(TransferProgress(1, 1))
+            file.writeBytes(byteArrayOf(1))
+            MediaInspection(1, 1, setOf("h264"))
+        }
+        assertEquals(TransferResult.Failure(TransferFailure.INVALID_INPUT), extended.stage(request.copy(expectedBytes = null)))
+        assertEquals(TransferResult.Failure(TransferFailure.INVALID_INPUT), extended.stage(
+            request.copy(timeoutMillis = TransferRequest.MAX_TIMEOUT_MILLIS + 1)))
+        (extended.stage(request) as TransferResult.Staged).close()
+        assertTrue(cache.root.list().orEmpty().isEmpty())
+    }
+
     @Test fun deniesASecondActiveJobAndRecoversAfterCancellation() {
         val started = CountDownLatch(1)
         val resume = CountDownLatch(1)

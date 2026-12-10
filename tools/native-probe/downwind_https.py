@@ -143,9 +143,12 @@ def tls_call(wire, call, deadline, checkpoint):
 
 
 class ResponseStream(io.RawIOBase):
-    def __init__(self, wire, checkpoint):
+    def __init__(self, wire, checkpoint, evidence, request_started, body_idle_seconds):
         self.wire = wire
         self.checkpoint = checkpoint
+        self.evidence = evidence
+        self.request_started = request_started
+        self.body_idle_seconds = body_idle_seconds
         self.header_remaining = HEADER_LIMIT
         self.header_deadline = monotonic() + 5
 
@@ -156,13 +159,15 @@ class ResponseStream(io.RawIOBase):
         return io.BufferedReader(self, buffer_size=4096)
 
     def readinto(self, buffer):
-        deadline = monotonic() + 5
+        deadline = monotonic() + self.body_idle_seconds
         if self.header_remaining is not None:
             if self.header_remaining <= 0:
                 raise TransferError("UNEXPECTED_RESPONSE")
             buffer = memoryview(buffer)[:self.header_remaining]
             deadline = self.header_deadline
         size = tls_call(self.wire, lambda: self.wire.recv_into(buffer), deadline, self.checkpoint)
+        if size and "ttfb_ms" not in self.evidence:
+            self.evidence["ttfb_ms"] = round((monotonic() - self.request_started) * 1000)
         if self.header_remaining is not None:
             self.header_remaining -= size
         return size
@@ -201,7 +206,8 @@ class HttpsBody(io.RawIOBase):
             super().close()
 
 
-def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False, content_type="video/mp4"):
+def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False, content_type="video/mp4",
+               body_idle_seconds=5):
     host, path = parse_destination(url, allow_query=allow_query)
     authorize(url)  # A caller-owned, fail-closed policy must approve before DNS.
     tls = ssl.create_default_context(cafile=certifi.where())
@@ -211,15 +217,18 @@ def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False
     started = monotonic()
     with ExitStack() as cleanup:
         try:
+            evidence["phase"] = "dns"
             records = resolve(host, started + 4, checkpoint)
             evidence.update(dns_ms=round((monotonic() - started) * 1000), public_dns=True)
             started = monotonic()
+            evidence["phase"] = "tcp"
             wire, address = connect(records, started + 5, checkpoint)
             evidence.update(connect_ms=round((monotonic() - started) * 1000), peer_verified=True,
                             address_family=4 if wire.family == socket.AF_INET else 6)
             cleanup.callback(evidence.update, socket_closed=True)
             cleanup.enter_context(wire)
             started = monotonic()
+            evidence["phase"] = "tls"
             secured = cleanup.enter_context(tls.wrap_socket(wire, server_hostname=host, do_handshake_on_connect=False))
             tls_call(secured, secured.do_handshake, started + 5, checkpoint)
             verify_peer(secured, address)
@@ -228,6 +237,7 @@ def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False
 
             pending = memoryview(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n".encode("ascii"))
             started = monotonic()
+            evidence["phase"] = "request"
             time_left(started + 5, checkpoint)
             evidence["requests"] = 1
             while pending:
@@ -236,13 +246,15 @@ def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False
                     raise TransferError("INTERRUPTED")
                 pending = pending[written:]
 
-            stream = ResponseStream(secured, checkpoint)
+            evidence["phase"] = "headers"
+            stream = ResponseStream(secured, checkpoint, evidence, started, body_idle_seconds)
             response = http.client.HTTPResponse(stream, method="GET")
             cleanup.callback(response.close)
             response.begin()
             evidence.update(http_status=response.status, headers_ms=round((monotonic() - started) * 1000))
             length = validate_headers(response, limit, content_type)
             evidence.update(content_type=content_type, content_length=length)
+            evidence["phase"] = "body"
             stream.header_remaining = None
             return HttpsBody(response, cleanup.pop_all()), length
         except ssl.SSLError:
