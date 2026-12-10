@@ -38,6 +38,26 @@ The retry aimed at H.264 itag 134 stopped before transfer with `evaluator_input_
 
 Five focused JVM transfer tests and nine offline HTTPS checks passed. Android instrumentation compiled with the cached engines. The failed transfer runs closed their sockets and cleared staging. Both original APKs and three cached Python modules were restored by SHA-256. Private app data remained at 73,262 KiB, both prior exports matched, USB keep-awake returned to `0`, and no evaluator process remained. Sanitized run evidence is in `.native-work/live-reference-{timing,budget,idle,alt}-e17/`.
 
+### Phase 1.2E.17 matched transfer comparison
+
+Started clean at `82d49c5`. A four-request anonymous capture returned HTTP 200 for each request. The `98ec7f09-tv` player was byte-identical to the previous review. The reconstructed workload had two valid data-only `n` values, and the executable hash matched the existing pin. The pin stayed unchanged. The first Android retry stopped before metadata because the handset had no default network and DNS failed for YouTube and a control hostname. Reconnecting to the saved Wi-Fi restored resolution and the live extract passed.
+
+| Same handset, Wi-Fi and formats | H.264 itag 160 | AAC-LC itag 140 |
+| --- | --- | --- |
+| Downwind full GET | 1,471,181 B in 117.443 s, 12,527 B/s, HTTP 200, media inspection passed | HTTP 302 in 140 ms, 0 B, stopped at response validation |
+| Pinned standard yt-dlp in Termux, owner run | 1.40 MiB, 881.11 KiB/s, CLI elapsed 00:01 | 3.40 MiB, 1.38 MiB/s, CLI elapsed 00:02, M4A fixup completed |
+| Downwind bounded range | 1,471,181 B in 419 ms, 3,509,893 B/s, HTTP 206 | 3,562,598 B in 1,004 ms, 3,550,018 B/s, HTTP 206 |
+
+The earlier MDN control delivered 1,128,375 B in 4.010 s using Downwind's transport. The Termux comparison used the same video, player pin, client selection and format IDs, with separately acquired signed endpoints. The successful Termux transfer rules out a general handset or Wi-Fi throughput ceiling. Downwind's HTTP 302 rejection explains its audio failure. The pinned upstream `HttpFD` starts these YouTube formats with a 10 MiB HTTP range and permits retry and resume for short bodies. Downwind's previous single GET sent no `Range` and rejected redirects. [MDN transfer evidence](CORE_HTTPS_TRANSFER.md)
+
+The debug reference path now matches the initial upstream range for expected objects up to 10 MiB. It validates HTTP 206 against the exact full-object `Content-Range` and `Content-Length`, or accepts a full HTTP 200 with the expected size. It sends one request and rejects redirects, unsolicited partial responses, inconsistent totals and incomplete bodies. The ordinary transfer keeps its full GET. Ten focused offline transport tests passed.
+
+The ranged run verified TLS and peers for both legs. DNS/TCP/TLS took 6/10/14 ms for video and 5/4/9 ms for audio. TTFB and headers took 58/59 ms and 41/42 ms respectively. Both sockets closed and FFprobe accepted both legs. With the upstream request shape in place, the HTTP 302 did not recur and no redirect or retry was needed. The CDN's internal decision is unknown.
+
+FFmpeg merged and MediaStore committed `Download/Downwind/Downwind-Reference-FaX-uawBMJw.mp4`, 5,111,115 B. The file had 256×144 H.264 video and 44.1 kHz stereo AAC, lasting 220.055510 s. Its SHA-256 was `25d96c1cc6387a30a022ce20a4413eca3e147283d2e831c0e117c6796624dcc7` on-device and after pulling for independent verification. Host FFmpeg decoded both tracks to EOF. The live instrumentation reached the saved-file assertion and cleared staging, then hit a fixture-oriented mono-only assertion during audio decoding. Two evaluator workers retired, confirmed by Binder death, pipe closure and Android process exits.
+
+The playback verifier now decodes a bounded sample for the stereo reference while keeping existing mono fixture checks. The focused offline Android replay opened the existing MediaStore export and passed. It read both encoded tracks, decoded a video frame and decoded 352,800 PCM samples across both audio channels with a nonzero peak. Original app and test APKs matched their SHA-256 backups. Cached assets were restored from the original app APK, private app data returned to 73,262 KiB, both earlier exports matched, and the published file was retained. Wi-Fi and USB keep-awake returned to their initial settings. Local logs are in `.native-work/live-reference-wifi-e17/` and `.native-work/live-reference-range-e17/`.
+
 ## Historical Phase 1.2E.2 live result
 
 Phase 1.2E.2 began from clean `main` at `ea1b1c4`. The owner approved one metadata and HTTPS format-listing operation for the prior reference video `FaX-uawBMJw` on the Infinix X6837 (Android 13 / API 33, ARM64, 4 KB pages). The direct HTTPS transfer and publication path was outside this test. [Compatibility reassessment](YOUTUBE_COMPATIBILITY_REASSESSMENT.md) · [Prior Termux reference](REFERENCE_EXTRACTION.md)

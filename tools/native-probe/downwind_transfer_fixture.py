@@ -59,15 +59,17 @@ def run(native_dir, filename, url, limit, scenario, poll_job):
 
     evidence = None
     if scenario in ("REFERENCE_VIDEO", "REFERENCE_AUDIO"):
-        from downwind_https import open_https
+        from downwind_https import WHOLE_RANGE_LIMIT, open_https
 
         itag, content_type = ("160", "video/mp4") if scenario == "REFERENCE_VIDEO" else ("140", "audio/mp4")
-        evidence = {"itag": itag, "phase": "policy", "requests": 0, "expected_bytes": limit, "body_idle_ms": 30_000}
+        whole_range = 0 < limit <= WHOLE_RANGE_LIMIT
+        evidence = {"itag": itag, "phase": "policy", "requests": 0, "expected_bytes": limit,
+                    "body_idle_ms": 30_000, "range_requested": whole_range}
 
         def open_reference(request_url, checkpoint):
             body, length = open_https(request_url, limit, lambda target: authorize_reference(target, itag),
                                       checkpoint, evidence, allow_query=True, content_type=content_type,
-                                      body_idle_seconds=30)
+                                      body_idle_seconds=30, whole_range=whole_range)
             if length != limit:
                 body.close()
                 raise TransferError("ARTIFACT_MISMATCH")

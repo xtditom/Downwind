@@ -180,6 +180,24 @@ class HttpsChecks(unittest.TestCase):
             with self.assertRaisesRegex(TransferError, "SIZE_LIMIT"):
                 response.read(4)
 
+    def test_reference_range_must_cover_the_exact_object(self):
+        partial = HEADERS.replace(b"200 OK", b"206 Partial Content").replace(
+            b"\r\n\r\n", b"\r\nContent-Range: bytes 0-3/4\r\n\r\n")
+        for headers in (HEADERS, partial):
+            with self.network(headers + b"data") as (_, secured, _, _, _, _):
+                body, length = https.open_https(APPROVED_URL, 4, authorize, lambda: None, {}, whole_range=True)
+                with body:
+                    self.assertEqual(length, 4)
+                    self.assertEqual(body.read(4), b"data")
+                self.assertIn(b"\r\nRange: bytes=0-10485759\r\n", secured.sent)
+        for headers, range_requested in ((partial, False), (partial.replace(b"0-3/4", b"1-3/4"), True),
+                                         (partial.replace(b"Length: 4", b"Length: 3"), True),
+                                         (b"HTTP/1.1 302 Found\r\nLocation: https://other.invalid/\r\n\r\n", True)):
+            with self.network(headers) as (raw, secured, _, _, _, _):
+                with self.assertRaisesRegex(TransferError, "UNEXPECTED_RESPONSE"):
+                    https.open_https(APPROVED_URL, 4, authorize, lambda: None, {}, whole_range=range_requested)
+                self.assertTrue(raw.closed and secured.closed)
+
     def test_stalled_headers_and_body_poll_job_and_close(self):
         for headers_ready, outcome in ((False, "DEADLINE"), (True, "CANCELLED")):
             with self.network(HEADERS) as (raw, secured, _, _, _, _):

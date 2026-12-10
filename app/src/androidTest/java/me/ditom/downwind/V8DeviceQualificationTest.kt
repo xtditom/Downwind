@@ -2,16 +2,23 @@ package me.ditom.downwind
 
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.MediaExtractor
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.BaseColumns._ID
+import android.provider.MediaStore
+import android.provider.MediaStore.MediaColumns.DISPLAY_NAME
+import android.provider.MediaStore.MediaColumns.RELATIVE_PATH
+import android.provider.MediaStore.MediaColumns.SIZE
 import android.util.Log
 import android.view.ViewTreeObserver
 import android.view.WindowManager
@@ -407,19 +414,40 @@ class V8DeviceQualificationTest {
         val saved = finished.outcome as? DownloadOutcome.Saved
         check(saved != null) { "Reference download ended with ${finished.outcome}" }
         val file = saved.publication
-        val open: (MediaExtractor) -> Unit = { it.setDataSource(context, file.uri, null) }
+        verifyReferencePlayback(file.uri, file.displayName, file.bytes)
+    }
+
+    @Test
+    fun publishedReferencePlayback() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("referencePlayback") == "true")
+        val downloads = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val name = "Downwind-Reference-FaX-uawBMJw.mp4"
+        val columns = arrayOf(_ID, SIZE)
+        val match = "$DISPLAY_NAME = ? AND $RELATIVE_PATH = ?"
+        val (uri, bytes) = checkNotNull(context.contentResolver.query(downloads, columns, match,
+            arrayOf(name, "Download/Downwind/"), null)).use { rows ->
+            check(rows.moveToFirst())
+            val file = ContentUris.withAppendedId(downloads, rows.getLong(0)) to rows.getLong(1)
+            check(!rows.moveToNext())
+            file
+        }
+        verifyReferencePlayback(uri, name, bytes)
+    }
+
+    private fun verifyReferencePlayback(uri: Uri, name: String, bytes: Long) {
+        val open: (MediaExtractor) -> Unit = { it.setDataSource(context, uri, null) }
         check(PostprocessedMediaEvidence.tracks(open).keys == setOf("video/avc", "audio/mp4a-latm"))
-        val audio = PostprocessedMediaEvidence.audioLevel(open)
+        val audio = PostprocessedMediaEvidence.audioLevel(open, expectedChannels = 2, sampleLimit = 4 * 44_100 * 2L)
         check(audio.samples > 0 && audio.peak > 0)
         val retriever = MediaMetadataRetriever()
         try {
-            retriever.setDataSource(context, file.uri)
+            retriever.setDataSource(context, uri)
             val frame = checkNotNull(retriever.getFrameAtTime(1_000_000))
             frame.recycle()
         } finally {
             retriever.release()
         }
-        Log.i("DownwindCompare", "reference_download_playable name=${file.displayName} bytes=${file.bytes} audio_samples=${audio.samples}")
+        Log.i("DownwindCompare", "reference_download_playable name=$name bytes=$bytes audio_samples=${audio.samples}")
     }
 
     @Test

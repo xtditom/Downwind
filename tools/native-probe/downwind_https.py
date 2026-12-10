@@ -21,6 +21,7 @@ from downwind_transfer import TransferError
 DNS_SLOT = Lock()
 GLOBAL_V6 = ip_network("2000::/3")
 HEADER_LIMIT = 32768
+WHOLE_RANGE_LIMIT = 10 * 1024 * 1024
 
 
 def parse_destination(url, *, allow_query=False):
@@ -173,8 +174,11 @@ class ResponseStream(io.RawIOBase):
         return size
 
 
-def validate_headers(response, limit, content_type="video/mp4"):
-    if response.status != 200 or response.headers.get_all("Transfer-Encoding") or response.headers.defects:
+def validate_headers(response, limit, content_type="video/mp4", *, whole_range=False):
+    ranges = response.headers.get_all("Content-Range", [])
+    if (response.headers.get_all("Transfer-Encoding") or response.headers.defects
+            or not (response.status == 200 and not ranges
+                    or whole_range and response.status == 206 and ranges == [f"bytes 0-{limit - 1}/{limit}"])):
         raise TransferError("UNEXPECTED_RESPONSE")
     content = response.headers.get_all("Content-Type", [])
     encoding = response.headers.get_all("Content-Encoding", ["identity"])
@@ -186,7 +190,7 @@ def validate_headers(response, limit, content_type="video/mp4"):
     length = int(lengths[0])
     if length > limit:
         raise TransferError("SIZE_LIMIT")
-    if length <= 0:
+    if length <= 0 or response.status == 206 and length != limit:
         raise TransferError("UNEXPECTED_RESPONSE")
     return length
 
@@ -207,9 +211,11 @@ class HttpsBody(io.RawIOBase):
 
 
 def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False, content_type="video/mp4",
-               body_idle_seconds=5):
+               body_idle_seconds=5, whole_range=False):
     host, path = parse_destination(url, allow_query=allow_query)
     authorize(url)  # A caller-owned, fail-closed policy must approve before DNS.
+    if whole_range and not 0 < limit <= WHOLE_RANGE_LIMIT:
+        raise TransferError("POLICY_DENIED")
     tls = ssl.create_default_context(cafile=certifi.where())
     if tls.verify_mode != ssl.CERT_REQUIRED or not tls.check_hostname:
         raise TransferError("TLS")
@@ -235,7 +241,12 @@ def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False
             evidence.update(tls_ms=round((monotonic() - started) * 1000), tls=secured.version(),
                             hostname_verified=True, alpn=secured.selected_alpn_protocol())
 
-            pending = memoryview(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n".encode("ascii"))
+            if whole_range:
+                # Match the first upstream YouTube HttpFD request when one chunk can hold the entire object.
+                range_header = f"Range: bytes=0-{WHOLE_RANGE_LIMIT - 1}\r\n"
+            else:
+                range_header = ""
+            pending = memoryview(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nAccept-Encoding: identity\r\n{range_header}Connection: close\r\n\r\n".encode("ascii"))
             started = monotonic()
             evidence["phase"] = "request"
             time_left(started + 5, checkpoint)
@@ -252,7 +263,7 @@ def open_https(url, limit, authorize, checkpoint, evidence, *, allow_query=False
             cleanup.callback(response.close)
             response.begin()
             evidence.update(http_status=response.status, headers_ms=round((monotonic() - started) * 1000))
-            length = validate_headers(response, limit, content_type)
+            length = validate_headers(response, limit, content_type, whole_range=whole_range)
             evidence.update(content_type=content_type, content_length=length)
             evidence["phase"] = "body"
             stream.header_remaining = None

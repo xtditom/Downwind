@@ -46,7 +46,9 @@ internal object PostprocessedMediaEvidence {
         result
     }
 
-    fun audioLevel(open: (MediaExtractor) -> Unit): AudioLevel = withExtractor(open) { extractor ->
+    fun audioLevel(
+        open: (MediaExtractor) -> Unit, expectedChannels: Int = 1, sampleLimit: Long = Long.MAX_VALUE,
+    ): AudioLevel = withExtractor(open) { extractor ->
         val index = (0 until extractor.trackCount).single {
             extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm"
         }
@@ -64,7 +66,7 @@ internal object PostprocessedMediaEvidence {
             var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             val info = MediaCodec.BufferInfo()
             val deadline = SystemClock.elapsedRealtime() + 5_000
-            while (!outputEnded && SystemClock.elapsedRealtime() < deadline) {
+            while (!outputEnded && samples < sampleLimit && SystemClock.elapsedRealtime() < deadline) {
                 if (!inputEnded) {
                     val slot = codec.dequeueInputBuffer(5_000)
                     if (slot >= 0) {
@@ -84,7 +86,7 @@ internal object PostprocessedMediaEvidence {
                         val output = codec.outputFormat
                         check(output.getInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT) ==
                             AudioFormat.ENCODING_PCM_16BIT)
-                        check(output.getInteger(MediaFormat.KEY_CHANNEL_COUNT) == 1)
+                        check(output.getInteger(MediaFormat.KEY_CHANNEL_COUNT) == expectedChannels)
                         rate = output.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     }
                     in 0..Int.MAX_VALUE -> {
@@ -92,7 +94,7 @@ internal object PostprocessedMediaEvidence {
                             val output = checkNotNull(codec.getOutputBuffer(slot)).order(ByteOrder.nativeOrder())
                             output.position(info.offset)
                             output.limit(info.offset + info.size)
-                            while (output.remaining() >= 2) {
+                            while (output.remaining() >= 2 && samples < sampleLimit) {
                                 val sample = output.short.toInt()
                                 peak = maxOf(peak, abs(sample))
                                 sumSquares += sample.toDouble() * sample
@@ -104,7 +106,7 @@ internal object PostprocessedMediaEvidence {
                     }
                 }
             }
-            check(outputEnded && samples > 0)
+            check((outputEnded || samples == sampleLimit) && samples > 0)
             AudioLevel(samples, rate, peak, 20 * log10(sqrt(sumSquares / samples) / 32768))
         } finally {
             codec.release()
