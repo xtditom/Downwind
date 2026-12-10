@@ -1,6 +1,6 @@
 # Player compatibility and engine updates
 
-Phases 1.2E.21 and 1.2E.22, internal V8 build only. The ordinary launcher shows no downloader.
+Phases 1.2E.21 and 1.2E.22, updated in 1.2E.25 when the internal build moved to [JavaScriptSandbox](JAVASCRIPT_SANDBOX.md). The ordinary launcher shows no downloader.
 
 ## Player admission
 
@@ -12,9 +12,9 @@ A player revision no longer needs a reviewed catalog record. The evaluator admit
    - The argument must be strict `json.dumps` output with exactly `type: "player"`, the player string, bounded `n` and `sig` challenges and `output_preprocessed: false`. Nothing may follow the call.
    - Python also requires the player string to hash to a body this job received from `www.youtube.com` over verified TLS.
 
-The host and the isolated worker both apply the structural check ([SolverProgram](../app/src/debug/java/me/ditom/downwind/probe/SolverProgram.kt)). For rule 2 the worker uses the program hash that the host passes to it, so that check is independent of the host's decision but not of the host's registration.
+The host applies the structural check ([SolverProgram](../app/src/engine/kotlin/me/ditom/downwind/probe/SolverProgram.kt)) before anything reaches the runtime. The former V8 worker repeated it inside its own process; the sandbox is WebView code, so there is now one check.
 
-**What this changes.** Unreviewed player code from YouTube now runs. Admission limits the shape and origin of what runs; the existing isolated process is what contains it: separate UID, no network or app files, JIT-less V8 without WebAssembly or host APIs, and the same heap, stack, CPU, wall, memory, output and one-job limits. A V8 or kernel flaw reachable from this code remains a residual risk, and the XT-VM V8 build receives no security fixes until it is rebuilt.
+**What this changes.** Unreviewed player code from YouTube runs. Admission limits the shape and origin of what runs; the sandbox process is what contains it: separate UID, no network or app files, a heap limit and a wall-clock stop. JIT is no longer forced off and there is no CPU limit. A V8 or kernel flaw reachable from this code remains a residual risk. V8 fixes arrive with WebView updates. [Boundary comparison](JAVASCRIPT_SANDBOX.md#changes-to-the-security-boundary)
 
 ## Request policy changes
 
@@ -85,9 +85,9 @@ Not exercised end to end: the pointer rollback after a failed import in the runn
 
 ## Limitations
 
-- **A new release can still need an app change.** The app depends on private extractor hooks, the EJS provider, its request allowlist and the embedded Python version (2026.12.06 already requires Python 3.11). 2026.12.06 needed the request policy changes above. The check rejects what it can detect offline; it cannot prove that a release will solve a live challenge.
+- **A new release can still need an app change.** The app depends on private extractor hooks, the EJS provider, its request allowlist and the embedded Python version (2026.12.06 already requires Python 3.11). 2026.12.06 needed the request policy changes above. The check rejects what it can detect offline; it cannot prove that a release will solve a live challenge. In Phase 1.2E.25 it passed 2026.12.06 on a runtime that could not yet solve with it.
 - **Updated engine code is trusted code.** It runs in the main app process with the app's permissions. The Python request policy is not a boundary against it. Authenticity of the release is the protection.
 - The pinned key came from the upstream repository over TLS. Rotating it needs an app update. Nothing detects a withheld update.
-- Only yt-dlp and EJS update. CPython, certifi, OpenSSL, FFmpeg and V8 need a new APK.
+- Only yt-dlp and EJS update in the app. CPython, certifi, OpenSSL and FFmpeg need a new APK. V8 updates with WebView.
 - Not exercised on the device: the QuickJS debug probe. Live `sig` challenges, API 29 and 16 KB devices remain open. Other videos are covered in [Live compatibility](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e22-general-videos-and-recovery).
 - Google Play restricts downloading executable code. Review this before any Play distribution.

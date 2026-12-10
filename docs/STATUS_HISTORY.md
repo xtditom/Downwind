@@ -1,5 +1,25 @@
 # Development status history
 
+## Historical Phase 1.2E.24 checkpoint
+
+**Current milestone** — Phase 1.2E.24 makes internal-build downloads recoverable.
+
+*What happens now.* A job interrupted by process death, Android's time limit or a transient failure keeps its verified partial data in a private journal. When the app is reopened, it offers **Resume** or **Discard**.
+- Partial bytes are reused only when itag, size, `lmt`, the HTTP validator and a 64 KiB overlap all match; otherwise that stream restarts.
+- A user cancel is sticky and removes the job's data and its own pending entry.
+- Publication recovery never makes a second copy and touches only the job's own entries.
+- No signed URLs are stored.
+
+*Evidence.*
+- Offline: device tests passed for interruption, cancellation, a changed source, publication recovery and process death during transfer, processing and publication.
+- Live: on the Infinix, the approved 720p video was force-stopped at 18.3 MB through the internal build and resumed from that offset with fresh URLs. The saved file was byte-identical to the earlier export.
+
+*Release assessment.* `libnode` is not suitable for public release. Qualify JavaScriptSandbox next. The other engines are current. The release build lacks an ABI filter, signing and app-wide R8.
+
+Committed and pushed as `db9a124`. [Evidence](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e24-persistent-download-recovery) · [Release engine](RELEASE_ENGINE.md)
+
+**Next step** — Owner review of the uncommitted changes. Recommended next milestone, which needs approval to add the `androidx.javascriptengine` dependency: qualify JavaScriptSandbox as the release JavaScript runtime with offline fixture parity and one live challenge, then measure size without `libnode`. Still open: release path and signing, live `sig` challenges, Android 10 runtime, actual 16 KB runtime and Android 14+ foreground-service limits.
+
 ## Historical Phase 1.2E.23 checkpoint
 
 **Current milestone** — Phase 1.2E.23 built a separate internal test build (`:app:assembleInternal`, non-debuggable, no probes or fixtures, 74.7 MB ARM64 APK). It contains the qualified engine and yt-dlp updater. Media downloads now follow up to three redirects, each hop re-checked against the full destination, DNS and TLS policy; this was tested offline only, as no live redirect occurred. Downloads continue in a foreground service with notification progress and Cancel. On the Infinix, a live 720p download through the internal build kept running after Home and screen-off and saved a file byte-identical to the earlier export. The vendor freezer froze the instrumented test process with the screen off, so that device test is opt-in. Follow-up runs through the internal build also passed with a temporarily throttled network: 425 s with the screen off, and 297 s in forced deep Doze. Both saved files matched earlier exports byte for byte, and the freezer acted only after each job ended. [Evidence and limits](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e23-application-integration-and-background-downloads)

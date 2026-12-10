@@ -28,10 +28,8 @@ import me.ditom.downwind.transfer.TransferResult
 import org.json.JSONObject
 
 import me.ditom.downwind.probe.EvaluatorProtocol
-import me.ditom.downwind.probe.IsolatedEvaluator
 import me.ditom.downwind.probe.ReviewedReferencePlayers
 import me.ditom.downwind.probe.SolverProgram
-import me.ditom.downwind.probe.V8DeviceProbe
 
 /** Largest stream the range downloader accepts. Matches RANGE_STREAM_LIMIT in downwind_https.py. */
 internal const val RANGE_STREAM_BYTES = 96L * 1024 * 1024
@@ -114,47 +112,49 @@ internal class PythonEngine(
         }
     }
 
-    /** The caller selects the packaged entry point and runs this on the Python dispatcher. */
+    /**
+     * The caller selects the packaged entry point and runs this on the Python dispatcher. With
+     * [admitPlayers], only a reviewed player or the registered solver program reaches [runtime].
+     */
     fun readMetadata(
         context: Context,
         entryAsset: String,
         argument: String,
         cancellation: CancellationSignal,
-        reviewedV8: Boolean,
+        admitPlayers: Boolean,
         report: (String) -> Unit = {},
-        traceLifecycle: Boolean = false,
         engine: File? = null,
+        runtime: ((String) -> Unit) -> ChallengeRuntime = { SandboxRuntime(context, it) },
     ): String {
         if (cancellation.isCanceled) return "Metadata preflight CANCELLED"
-        if (reviewedV8 && !V8DeviceProbe.isPackaged(context)) {
-            return "Metadata preflight FAIL | runtime_unavailable"
-        }
-        val reviewed = if (reviewedV8) {
+        val reviewed = if (admitPlayers) {
             ReviewedReferencePlayers.load(context.assets)
                 ?: return "Metadata preflight FAIL | reviewed_profiles_unavailable"
         } else null
         val deadline = SystemClock.elapsedRealtime() + METADATA_MILLIS
         return try {
-            val home = prepareInterpreter(context, mutableListOf())
-            val script = File.createTempFile("youtube-metadata-", ".py", home)
-            try {
-                // The cached JNI bridge installs the evaluation callback in this script's scope.
-                script.outputStream().use { output ->
-                    val selected = engine?.absolutePath
-                    check(selected == null || enginePath.matches(selected))
-                    output.write("downwind_engine = ${selected?.let { "'$it'" } ?: "None"}\n".encodeToByteArray())
-                    context.assets.open("engine_select.py").use { it.copyTo(output) }
-                    output.write('\n'.code)
-                    context.assets.open("youtube_metadata.py").use { it.copyTo(output) }
-                    output.write('\n'.code)
-                    context.assets.open(entryAsset).use { it.copyTo(output) }
-                }
-                IsolatedEvaluator(context, traceLifecycle = traceLifecycle, report = report).use { evaluator ->
+            runtime(report).use { challenges ->
+                challenges.prepare(cancellation, deadline)
+                val home = prepareInterpreter(context, mutableListOf())
+                val script = File.createTempFile("youtube-metadata-", ".py", home)
+                try {
+                    // The cached JNI bridge installs the evaluation callback in this script's scope.
+                    script.outputStream().use { output ->
+                        val selected = engine?.absolutePath
+                        check(selected == null || enginePath.matches(selected))
+                        output.write("downwind_engine = ${selected?.let { "'$it'" } ?: "None"}\n".encodeToByteArray())
+                        context.assets.open("engine_select.py").use { it.copyTo(output) }
+                        output.write('\n'.code)
+                        context.assets.open("youtube_metadata.py").use { it.copyTo(output) }
+                        output.write('\n'.code)
+                        context.assets.open(entryAsset).use { it.copyTo(output) }
+                    }
                     var program: SolverProgram? = null
                     val transport = EvaluationTransport { source ->
                         when {
                             cancellation.isCanceled -> byteArrayOf(EvaluatorProtocol.Status.CANCELLED.ordinal.toByte())
-                            SystemClock.elapsedRealtime() >= deadline -> byteArrayOf(EvaluatorProtocol.Status.TIMEOUT.ordinal.toByte())
+                            SystemClock.elapsedRealtime() >= deadline ->
+                                byteArrayOf(EvaluatorProtocol.Status.TIMEOUT.ordinal.toByte())
                             source.isEmpty() -> byteArrayOf(0)
                             source.startsWith(programHeader) -> {
                                 // One registration per job, sent before the engine touches the network.
@@ -164,19 +164,18 @@ internal class PythonEngine(
                                 if (registered == null) byteArrayOf(EvaluatorProtocol.Status.BAD_INPUT.ordinal.toByte())
                                 else byteArrayOf(0) + "{}".encodeToByteArray()
                             }
-                            reviewed != null ->
-                                evaluateReference(source, reviewed, program, evaluator, cancellation, deadline, report)
-                            else -> {
-                                val outcome = evaluator.evaluate(source, cancellation = cancellation, operationDeadline = deadline)
-                                byteArrayOf(outcome.status.ordinal.toByte()) + outcome.bytes
-                            }
+                            reviewed != null && !admitted(source, reviewed, program, report) ->
+                                byteArrayOf(EvaluatorProtocol.Status.BAD_INPUT.ordinal.toByte())
+                            else -> challenges.evaluate(source, program, cancellation, deadline)
                         }
                     }
                     runScript(script.absolutePath, argument, transport)
+                } finally {
+                    Files.deleteIfExists(script.toPath())
                 }
-            } finally {
-                Files.deleteIfExists(script.toPath())
             }
+        } catch (_: UnsupportedRuntimeException) {
+            "Metadata preflight FAIL | webview_unsupported"
         } catch (_: Exception) {
             "Metadata preflight FAIL | internal_error"
         } catch (_: LinkageError) {
@@ -273,29 +272,21 @@ internal class PythonEngine(
         return engine.stage(request, job, onProgress, retained)
     }
 
-    private fun evaluateReference(
-        source: ByteArray, reviewed: ReviewedReferencePlayers, program: SolverProgram?,
-        evaluator: IsolatedEvaluator, cancellation: CancellationSignal, deadline: Long, report: (String) -> Unit,
-    ): ByteArray {
-        if (source.contentEquals(metadataReadySource)) {
-            val startup = evaluator.evaluate(V8DeviceProbe.STARTUP_SOURCE.encodeToByteArray(),
-                mode = EvaluatorProtocol.Mode.V8_BOUNDED_STARTUP, cancellation = cancellation, operationDeadline = deadline)
-            if (startup.status != EvaluatorProtocol.Status.OK) return byteArrayOf(startup.status.ordinal.toByte())
-            check(startup.bytes.contentEquals("{\"answer\":42}".encodeToByteArray()))
-            return byteArrayOf(0) + "{\"ready\":true}".encodeToByteArray()
-        }
+    /** The host's own readiness script, an exact reviewed record, or the registered solver program. */
+    private fun admitted(
+        source: ByteArray, reviewed: ReviewedReferencePlayers, program: SolverProgram?, report: (String) -> Unit,
+    ): Boolean {
+        if (source.contentEquals(metadataReadySource)) return true
         val digest = ReviewedReferencePlayers.executableDigest(source)
         val profile = reviewed.profile(digest)
         // A reviewed record is an exact match. Any other player must fit the registered program.
         if (profile == null && program?.admits(source) != true) {
             val reason = if (program == null) "no_program" else "program_schema"
-            report("Live V8 admission rejected reason=$reason size=${source.size} executable_sha256=${digest ?: "unavailable"}")
-            return byteArrayOf(EvaluatorProtocol.Status.BAD_INPUT.ordinal.toByte())
+            report("Player admission rejected reason=$reason size=${source.size} executable_sha256=${digest ?: "unavailable"}")
+            return false
         }
-        report("Live V8 admission accepted profile=${profile ?: "dynamic"} size=${source.size}")
-        val result = evaluator.evaluate(source, mode = EvaluatorProtocol.Mode.V8_LIVE_REFERENCE,
-            cancellation = cancellation, operationDeadline = deadline, program = program)
-        return byteArrayOf(result.status.ordinal.toByte()) + result.bytes
+        report("Player admission accepted profile=${profile ?: "dynamic"} size=${source.size}")
+        return true
     }
 
     fun prepareInterpreter(context: Context, lines: MutableList<String>): File {

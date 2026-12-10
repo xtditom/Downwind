@@ -18,13 +18,10 @@ import android.os.Process
 import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.Os
-import android.util.JsonReader
-import android.util.JsonToken
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
-import java.io.StringReader
 import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CompletableFuture
@@ -324,7 +321,7 @@ internal class IsolatedEvaluator(
                 val bytes = checkNotNull(reader).get(maxOf(1, deadline - SystemClock.elapsedRealtime()), MILLISECONDS)
                 check(bytes.size == resultLength)
                 val validateAt = SystemClock.elapsedRealtime()
-                status = if (validJson(bytes)) Status.OK else Status.BAD_JSON
+                status = if (EvaluatorProtocol.validJson(bytes)) Status.OK else Status.BAD_JSON
                 validation = SystemClock.elapsedRealtime() - validateAt
                 if (SystemClock.elapsedRealtime() >= deadline) status = Status.TIMEOUT
                 if (cancellation?.isCanceled == true) status = Status.CANCELLED
@@ -386,38 +383,5 @@ internal class IsolatedEvaluator(
         private val unsafeToRebind = AtomicBoolean()
         private val ids = AtomicInteger()
 
-        private fun validJson(bytes: ByteArray): Boolean = try {
-            JsonReader(StringReader(EvaluatorProtocol.utf8(bytes))).use { reader ->
-                reader.peek() == JsonToken.BEGIN_OBJECT && readValue(reader, 0) && reader.peek() == JsonToken.END_DOCUMENT
-            }
-        } catch (_: IOException) {
-            false
-        } catch (_: IllegalStateException) {
-            false
-        }
-
-        private fun readValue(reader: JsonReader, depth: Int): Boolean {
-            if (depth > 32) return false
-            when (reader.peek()) {
-                JsonToken.BEGIN_OBJECT -> {
-                    reader.beginObject()
-                    val keys = mutableSetOf<String>()
-                    while (reader.hasNext()) {
-                        if (!keys.add(reader.nextName()) || !readValue(reader, depth + 1)) return false
-                    }
-                    reader.endObject()
-                }
-                JsonToken.BEGIN_ARRAY -> {
-                    reader.beginArray()
-                    while (reader.hasNext()) if (!readValue(reader, depth + 1)) return false
-                    reader.endArray()
-                }
-                JsonToken.STRING, JsonToken.NUMBER -> reader.nextString()
-                JsonToken.BOOLEAN -> reader.nextBoolean()
-                JsonToken.NULL -> reader.nextNull()
-                else -> return false
-            }
-            return true
-        }
     }
 }

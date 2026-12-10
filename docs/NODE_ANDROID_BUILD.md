@@ -1,5 +1,7 @@
 # Node.js Android build foundation
 
+Since Phase 1.2E.25 the internal build no longer packages `libnode`; it is only a reference in the opt-in debug build. [JavaScriptSandbox runtime](JAVASCRIPT_SANDBOX.md)
+
 Phase 1.2E.9 prepared Node.js **24.24.0 LTS** from clean `main` at `c3f5eeb2526e913432980bb85fd44cc409615a5e`. The recipe landed at `fc78327da69fcf4ac282eee3a281cc2f49470939`. Phase 1.2E.10 verified the two resulting build #10 artifacts and requalified both JNI probes through host cross-link checks. Build #9's **24.23.0** trusted offline device results are historical. QuickJS-NG remains the ordinary app runtime. [Build #10 artifact qualification](NODE_ANDROID_QUALIFICATION.md#phase-12e10-build-10-qualification) · [Build #9 trusted offline results](V8_DEVICE_QUALIFICATION.md#phase-12e8-trusted-offline-comparison)
 
 ## Provenance and security

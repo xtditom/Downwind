@@ -74,7 +74,9 @@ internal data class RetainedDownload(val record: DownloadRecord, val keptBytes: 
 /** What reopening found: files committed by jobs that died before reporting, and a job kept for Resume. */
 internal data class DownloadRecovery(val saved: List<Recovered.Saved>, val retained: RetainedDownload?)
 
-internal enum class ListingFailure { UNSUPPORTED_URL, NETWORK, TIMEOUT, UNREVIEWED_PLAYER, ACCESS, RUNTIME, EXTRACTION }
+internal enum class ListingFailure {
+    UNSUPPORTED_URL, NETWORK, TIMEOUT, UNREVIEWED_PLAYER, ACCESS, WEBVIEW, RUNTIME, EXTRACTION,
+}
 
 internal sealed interface UpdateCheck {
     data class Available(val version: String) : UpdateCheck
@@ -145,6 +147,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         }
 
     private fun install(version: String, cancellation: CancellationSignal): UpdateInstall {
+        var runtimeUnsupported = false
         val outcome = engines.install(
             version,
             cancelled = { cancellation.isCanceled },
@@ -153,7 +156,8 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             },
             compatible = { file ->
                 val report = python.readMetadata(context, "internal_engine_check.py", version, cancellation,
-                    reviewedV8 = true, report = { Log.i(TAG, it) }, engine = file)
+                    admitPlayers = true, report = { Log.i(TAG, it) }, engine = file)
+                runtimeUnsupported = report.endsWith("| webview_unsupported")
                 if (report != "Engine check PASS") Log.w(TAG, report.substringBefore('\n'))
                 report == "Engine check PASS"
             },
@@ -164,8 +168,9 @@ internal class YouTubeEngine private constructor(private val context: Context) {
                 "The update was rejected (${outcome.reason.name.lowercase()}). Nothing changed.")
             InstallOutcome.Cancelled -> UpdateInstall.Failed("Update cancelled.")
             InstallOutcome.DownloadFailed -> UpdateInstall.Failed("Could not download the update. Nothing changed.")
-            InstallOutcome.Incompatible ->
-                UpdateInstall.Failed("This engine is not compatible with this app build. Nothing changed.")
+            InstallOutcome.Incompatible -> UpdateInstall.Failed(
+                if (runtimeUnsupported) "Update Android System WebView, then try again. Nothing changed."
+                else "This engine is not compatible with this app build. Nothing changed.")
             InstallOutcome.ActivationFailed ->
                 UpdateInstall.Failed("The update could not be activated. Nothing changed.")
         }
@@ -187,8 +192,8 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             val started = SystemClock.elapsedRealtime()
             val engine = engines.active()
             Log.i(TAG, "listing engine=${engine.version} bundled=${engine.bundled}")
-            val report = python.readMetadata(context, "internal_youtube.py", YouTubeUrl.canonical(videoId), cancellation, reviewedV8 = true, report = {
-                if (it.startsWith("Live V8 admission ") || it.startsWith("Evaluator job ")) Log.i(TAG, it)
+            val report = python.readMetadata(context, "internal_youtube.py", YouTubeUrl.canonical(videoId), cancellation, admitPlayers = true, report = {
+                if (it.startsWith("Player admission ") || it.startsWith("Sandbox ")) Log.i(TAG, it)
             }, engine = engine.file)
             if (!engine.bundled && report.lineSequence().any { it == "Engine load failed" }) {
                 val restored = engines.rollback()
@@ -453,6 +458,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         "deadline", "request_timeout", "evaluator_timeout" -> ListingFailure.TIMEOUT
         "evaluator_input_denied", "reference_player_denied" -> ListingFailure.UNREVIEWED_PLAYER
         "player_access_denied", "public_video_required" -> ListingFailure.ACCESS
+        "webview_unsupported" -> ListingFailure.WEBVIEW
         "runtime_unavailable", "reviewed_profiles_unavailable", "evaluator_init", "evaluator_unavailable",
         "evaluator_failed" -> ListingFailure.RUNTIME
         else -> ListingFailure.EXTRACTION

@@ -7,7 +7,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// Adds the experimental V8 runtime and its fixtures to the debug probe build. The internal build always has V8.
+// Adds the experimental V8 runtime and its fixtures to the debug probe build, as a development reference.
 val v8DeviceProbe = providers.gradleProperty("downwindV8DeviceProbe").orNull == "true"
 val allocationDiagnostics = providers.gradleProperty("downwindEvaluatorDiagnostics").map(String::toBoolean)
 if (v8DeviceProbe) {
@@ -224,6 +224,7 @@ abstract class PrepareV8DeviceProbe @Inject constructor(
 }
 
 fun configureEngine(variant: com.android.build.api.variant.ApplicationVariant, production: Boolean, v8: Boolean) {
+    // Production variants run JavaScript in the WebView sandbox and package no engine of their own.
     // Debug keeps its historical task and output names, so its verified inputs stay cached.
     val name = variant.name.replaceFirstChar(Char::uppercase)
     val output = if (production) "pythonEngine/${variant.name}" else "pythonProbe"
@@ -265,21 +266,21 @@ fun configureEngine(variant: com.android.build.api.variant.ApplicationVariant, p
     variant.packaging.jniLibs.useLegacyPackaging.set(true)
     variant.packaging.jniLibs.keepDebugSymbols.addAll(
         "**/libffmpeg.so", "**/libffprobe.so", "**/libav*.so", "**/libsw*.so", "**/libqjs.so",
-        "**/libcrypto_python.so", "**/libssl_python.so", "**/libdownwind_quickjs.so",
+        "**/libcrypto_python.so", "**/libssl_python.so",
     )
+    if (!production) variant.packaging.jniLibs.keepDebugSymbols.add("**/libdownwind_quickjs.so")
     variant.sources.jniLibs?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::jniLibs)
     variant.sources.assets?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::assets)
 
     if (v8) {
-        val v8Output = if (production) "v8Engine/${variant.name}" else "v8DeviceProbe"
         val prepareV8 = tasks.register<PrepareV8DeviceProbe>("prepare${name}V8DeviceProbe") {
             candidate.set(rootProject.layout.projectDirectory.dir(".native-work/v8-device-e11/xt"))
             ndk.set(androidComponents.sdkComponents.sdkDirectory.map { it.dir("ndk/28.2.13676358") })
             driver.set(rootProject.layout.projectDirectory.file("tools/native-build/Test-V8JniLink.ps1"))
             source.set(rootProject.layout.projectDirectory.file("tools/native-build/v8_device_probe.cpp"))
             fixtures.set(rootProject.layout.projectDirectory.dir(".native-work/v8-device-e7/fixtures"))
-            jniLibs.set(layout.buildDirectory.dir("generated/$v8Output/jniLibs"))
-            assets.set(layout.buildDirectory.dir("generated/$v8Output/assets"))
+            jniLibs.set(layout.buildDirectory.dir("generated/v8DeviceProbe/jniLibs"))
+            assets.set(layout.buildDirectory.dir("generated/v8DeviceProbe/assets"))
             this.production.set(production)
         }
         variant.packaging.jniLibs.keepDebugSymbols.addAll("**/libnode.so", "**/libdownwind_v8_device_probe.so")
@@ -292,7 +293,7 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
     configureEngine(variant, production = false, v8 = v8DeviceProbe)
 }
 androidComponents.onVariants(androidComponents.selector().withBuildType("internal")) { variant ->
-    configureEngine(variant, production = true, v8 = true)
+    configureEngine(variant, production = true, v8 = false)
 }
 
 dependencies {
@@ -304,6 +305,9 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    // Runs EJS challenges in the installed WebView's sandbox. Only the engine variants need it.
+    debugImplementation(libs.androidx.javascriptengine)
+    "internalImplementation"(libs.androidx.javascriptengine)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

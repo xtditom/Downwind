@@ -73,14 +73,17 @@ Get-ChildItem -LiteralPath (Join-Path $verifiedMedia 'lib/arm64-v8a') -File | Fo
 if (-not $Production) {
     Copy-Item -LiteralPath (Join-Path $verifiedQuickJs 'lib/arm64-v8a/libqjs.so') -Destination $arm64
 }
-$evaluator = Join-Path $arm64 'libdownwind_quickjs.so'
-$evaluatorFlags = @()
-if ($EvaluatorSource) {
-    & (Join-Path $PSScriptRoot 'Build-DiagnosticEvaluator.ps1') -SourceArchive $EvaluatorSource `
-        -ExportMap $EvaluatorExports -Toolchain $Toolchain -Scratch $Scratch -Library $evaluator
-    $evaluatorFlags += '-DDOWNWIND_ALLOCATION_DIAGNOSTICS'
-} else {
-    Copy-Item -LiteralPath (Join-Path $verifiedEvaluator 'lib/arm64-v8a/libdownwind_quickjs.so') -Destination $evaluator
+# The QuickJS-NG evaluator serves only the debug probes.
+if (-not $Production) {
+    $evaluator = Join-Path $arm64 'libdownwind_quickjs.so'
+    $evaluatorFlags = @()
+    if ($EvaluatorSource) {
+        & (Join-Path $PSScriptRoot 'Build-DiagnosticEvaluator.ps1') -SourceArchive $EvaluatorSource `
+            -ExportMap $EvaluatorExports -Toolchain $Toolchain -Scratch $Scratch -Library $evaluator
+        $evaluatorFlags += '-DDOWNWIND_ALLOCATION_DIAGNOSTICS'
+    } else {
+        Copy-Item -LiteralPath (Join-Path $verifiedEvaluator 'lib/arm64-v8a/libdownwind_quickjs.so') -Destination $evaluator
+    }
 }
 
 $pythonAssets = Join-Path $Assets 'python-probe'
@@ -124,9 +127,9 @@ if (-not $Production) {
         Copy-Item -LiteralPath (Join-Path $MediaFixtures $fixture) -Destination $fixtures
     }
     Copy-Item -LiteralPath (Join-Path $verifiedQuickJs 'licenses') -Destination (Join-Path $Assets 'quickjs-licenses') -Recurse
+    Copy-Item -LiteralPath (Join-Path $verifiedEvaluator 'licenses') -Destination (Join-Path $Assets 'quickjs-evaluator-licenses') -Recurse
 }
 Copy-Item -LiteralPath (Join-Path $verifiedMedia 'licenses') -Destination (Join-Path $Assets 'ffmpeg-licenses') -Recurse
-Copy-Item -LiteralPath (Join-Path $verifiedEvaluator 'licenses') -Destination (Join-Path $Assets 'quickjs-evaluator-licenses') -Recurse
 Copy-Item -LiteralPath (Join-Path $verifiedOpenSsl 'licenses') -Destination (Join-Path $Assets 'openssl-licenses') -Recurse
 
 $flags = @('--target=aarch64-linux-android29', '-O2', '-Wall', '-Wextra', '-Werror')
@@ -138,7 +141,9 @@ if (-not $Production) {
     & $clang @flags '-shared' '-fPIC' '-Wl,-z,max-page-size=16384,-z,relro,-z,now,-z,noexecstack' (Join-Path $PSScriptRoot 'isolation_probe.c') '-o' (Join-Path $arm64 'libdownwind_isolation_probe.so')
     if ($LASTEXITCODE -ne 0) { throw 'Isolation probe JNI compilation failed.' }
 }
-$hardening = @('-fvisibility=hidden', '-fstack-protector-strong', '-D_FORTIFY_SOURCE=2',
-    '-Wl,--no-undefined,-z,max-page-size=16384,-z,relro,-z,now,-z,noexecstack,-soname,libdownwind_evaluator_jni.so')
-& $clang @flags @hardening @evaluatorFlags '-shared' '-fPIC' '-I' (Join-Path $verifiedEvaluator 'include') (Join-Path $PSScriptRoot 'quickjs_evaluator_jni.c') $evaluator '-llog' '-o' (Join-Path $arm64 'libdownwind_evaluator_jni.so')
-if ($LASTEXITCODE -ne 0) { throw 'Evaluator JNI compilation failed.' }
+if (-not $Production) {
+    $hardening = @('-fvisibility=hidden', '-fstack-protector-strong', '-D_FORTIFY_SOURCE=2',
+        '-Wl,--no-undefined,-z,max-page-size=16384,-z,relro,-z,now,-z,noexecstack,-soname,libdownwind_evaluator_jni.so')
+    & $clang @flags @hardening @evaluatorFlags '-shared' '-fPIC' '-I' (Join-Path $verifiedEvaluator 'include') (Join-Path $PSScriptRoot 'quickjs_evaluator_jni.c') $evaluator '-llog' '-o' (Join-Path $arm64 'libdownwind_evaluator_jni.so')
+    if ($LASTEXITCODE -ne 0) { throw 'Evaluator JNI compilation failed.' }
+}

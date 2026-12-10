@@ -135,7 +135,8 @@ internal object PythonProbe {
                     else -> argument
                 }
                 val report = engine.readMetadata(context, "metadata_preflight.py", command, cancellation,
-                    reviewedV8 = liveReference, report = lines::add, traceLifecycle = liveReference)
+                    admitPlayers = liveReference, report = lines::add,
+                    runtime = { IsolatedRuntime(context, v8 = liveReference, traceLifecycle = liveReference, report = it) })
                 if (liveReference && onPlan != null && report.startsWith("{")) {
                     val metadata = JSONObject(report.substringBefore('\n'))
                     val pair = metadata.getJSONArray("private_pair")

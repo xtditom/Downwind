@@ -359,6 +359,8 @@ private fun ListingFailure.message() = when (this) {
     ListingFailure.UNREVIEWED_PLAYER ->
         "YouTube's player did not fit what this engine can run safely. Check for an engine update."
     ListingFailure.ACCESS -> "This video is not available here. Private, age-restricted and live videos are not supported."
+    ListingFailure.WEBVIEW ->
+        "Downwind needs an up-to-date Android System WebView. Update it, then try again."
     ListingFailure.RUNTIME -> "The isolated engine could not start or complete its work. Check available memory and retry."
     ListingFailure.EXTRACTION -> "Downwind could not read this video's information. An engine update may help."
 }

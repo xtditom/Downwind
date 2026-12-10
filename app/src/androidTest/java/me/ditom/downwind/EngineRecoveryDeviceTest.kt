@@ -48,7 +48,7 @@ class EngineRecoveryDeviceTest {
         }
         fun run(entry: String, argument: String, engine: File?) = PythonProbe.engine.worker.submit(Callable {
             PythonProbe.engine.readMetadata(context, entry, argument, CancellationSignal(),
-                reviewedV8 = true, engine = engine)
+                admitPlayers = true, engine = engine)
         }).get(60, TimeUnit.SECONDS)
         try {
             assertEquals("Engine check FAIL | engine_load_failed",

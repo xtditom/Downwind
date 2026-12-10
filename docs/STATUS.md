@@ -1,22 +1,19 @@
 # Development status
 
-**Current milestone** — Phase 1.2E.24 makes internal-build downloads recoverable.
+**Current milestone** — Phase 1.2E.25 replaced the internal build's `libnode` V8 runtime with AndroidX JavaScriptSandbox 1.1.1, which runs challenges in the installed WebView's isolated sandbox.
 
-*What happens now.* A job interrupted by process death, Android's time limit or a transient failure keeps its verified partial data in a private journal. When the app is reopened, it offers **Resume** or **Discard**.
-- Partial bytes are reused only when itag, size, `lmt`, the HTTP validator and a 64 KiB overlap all match; otherwise that stream restarts.
-- A user cancel is sticky and removes the job's data and its own pending entry.
-- Publication recovery never makes a second copy and touches only the job's own entries.
-- No signed URLs are stored.
+*Result.* Qualified on the Infinix X6837 (WebView 160). The internal ARM64 APK fell from 74.7 MB to 39.9 MB, and installed code from 195,095 to 57,955 KiB. Player evaluation fell from about 4.8 s to 1.2–1.4 s.
 
 *Evidence.*
-- Offline: device tests passed for interruption, cancellation, a changed source, publication recovery and process death during transfer, processing and publication.
-- Live: on the Infinix, the approved 720p video was force-stopped at 18.3 MB through the internal build and resumed from that offset with fresh URLs. The saved file was byte-identical to the earlier export.
+- Offline: eight fixtures, including three real-player replays, gave the same answers as the V8 worker. Timeout, cancellation and heap limit ended the sandbox and the next job recovered.
+- Live: listing, 720p download, force-stop and resume, signed update to yt-dlp 2026.12.06, 144p download and rollback passed. Saved files were byte-identical to earlier exports.
+- Fixed during the phase: the sandbox compiles in strict mode, which broke EJS 0.9.0 on the updated engine. Source now runs through an indirect `eval`.
 
-*Release assessment.* `libnode` is not suitable for public release. Qualify JavaScriptSandbox next. The other engines are current. The release build lacks an ABI filter, signing and app-wide R8.
+*Trade-offs.* The app no longer controls JIT or the V8 version, and there is no CPU limit or second admission check inside the runtime process. Devices without a capable WebView are refused; none was tested.
 
-Not committed. [Evidence](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e24-persistent-download-recovery) · [Release engine](RELEASE_ENGINE.md)
+Not committed. [Evidence](JAVASCRIPT_SANDBOX.md) · [Release engine](RELEASE_ENGINE.md)
 
-**Next step** — Owner review of the uncommitted changes. Recommended next milestone, which needs approval to add the `androidx.javascriptengine` dependency: qualify JavaScriptSandbox as the release JavaScript runtime with offline fixture parity and one live challenge, then measure size without `libnode`. Still open: release path and signing, live `sig` challenges, Android 10 runtime, actual 16 KB runtime and Android 14+ foreground-service limits.
+**Next step** — Owner review of the uncommitted changes, including the security trade-offs. Recommended next milestone, which needs approval: the release path. Give `release` the engine with an ARM64 filter and R8 rules, add an offline solve to the engine compatibility check, and test API 29 and an unsupported WebView. Still open: signing and license review, live `sig` challenges, actual 16 KB runtime and Android 14+ foreground-service limits.
 
 Earlier checkpoints are in the [status history](STATUS_HISTORY.md).
 
