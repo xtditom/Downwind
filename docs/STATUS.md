@@ -1,6 +1,16 @@
 # Development status
 
-**Current milestone** — Phase 1.2E.13, offline listing integration and EJS preprocessing research. Local `main` and `origin/main` point to `fbc751a`. The preceding Phase 1.2E.12 working-tree changes were present at the start and preserved.
+**Current milestone** — Phase 1.2E.14, runtime compatibility resolution. Local `main` and the locally recorded `origin/main` both pointed to `d447184` at the start. The owner's existing `AGENTS.md` edit was preserved.
+
+| Area | Phase 1.2E.14 checkpoint |
+| --- | --- |
+| Compatibility | Termux Node.js solved a real challenge on the same device with unrecorded limits and resource use. Build #10 uses a V8-only, JIT-less isolate with an 88 MiB managed heap. The mixed EJS fixture aborted after 3,591 ms end to end. Last sampled cumulative CPU was 3,247 ms and the RSS high-water sample was 257,004 KiB. Phase 1.2E.14 resolved the retained device crash frame to V8's `Reached heap limit` path in the verified binary. |
+| Evidence and blocker | Reverified the cached XT-VM `libnode.so` and mixed fixture hashes, the pinned yt-dlp provider, and 3,038,504 KiB `MemAvailable` on the device. The prior player bytes and matching challenge answers were unavailable in the approved evidence. Prior device tests cover retirement, guards, cancellation on arm and recovery under the existing profile. Phase 1.2E.14 ran no new evaluator jobs. |
+| Next approval | Keep build #10 experimental. Obtain an approved known-answer workload from the prior player or explicitly approve a bounded, capture-only reference after security review. The proposed debug-only profile adds a managed-heap allowance, finite CPU and wall budgets, and a sampled resident-memory stop. An approved run of the existing mixed fixture can diagnose the old failure under the new budget while actual-player compatibility stays open. [Assessment and proposed trial](LISTING_RUNTIME_ASSESSMENT.md#phase-12e14-runtime-compatibility-resolution) |
+
+## Historical Phase 1.2E.13 checkpoint
+
+Phase 1.2E.13 began with local `main` and `origin/main` at `fbc751a`. The preceding Phase 1.2E.12 working-tree changes were present at the start and preserved.
 
 | Area | Phase 1.2E.13 checkpoint |
 | --- | --- |
