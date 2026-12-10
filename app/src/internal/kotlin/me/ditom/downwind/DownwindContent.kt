@@ -116,6 +116,12 @@ internal fun DownwindContent(activity: ComponentActivity, modifier: Modifier) {
         if (model.busy) {
             OutlinedButton(enabled = !model.cancelling, onClick = model::cancel) { Text("Cancel") }
         }
+        if (model.interrupted && !model.busy) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = model::resume) { Text("Resume") }
+                OutlinedButton(onClick = model::discard) { Text("Discard") }
+            }
+        }
         model.saved?.let { saved ->
             Button(onClick = {
                 try {

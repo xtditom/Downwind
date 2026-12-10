@@ -13,6 +13,7 @@ import me.ditom.downwind.media.MediaPostprocessor
 import me.ditom.downwind.media.MediaProcessingProgress
 import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.storage.PublicationFailure
+import me.ditom.downwind.storage.PublicationListener
 import me.ditom.downwind.storage.PublicationName
 import me.ditom.downwind.storage.PublicationResult
 import me.ditom.downwind.storage.StagedMedia
@@ -40,16 +41,39 @@ internal sealed interface DownloadOutcome {
     data class TransferFailed(val reason: TransferFailure, val stream: TransferRole? = null) : DownloadOutcome
     data class PostprocessingFailed(val failure: MediaPostprocessResult.Failure) : DownloadOutcome
     data class PublicationFailed(val failure: PublicationResult.Failure) : DownloadOutcome
-    data class Cancelled(val pendingCleanupUnconfirmed: Uri? = null) : DownloadOutcome
+    /** [interrupted] when the stop came from [DownloadJob.interrupt], not from the user. */
+    data class Cancelled(val pendingCleanupUnconfirmed: Uri? = null, val interrupted: Boolean = false) : DownloadOutcome
 }
 
-internal data class DownloadResult(val outcome: DownloadOutcome, val stagingCleanupFailed: Boolean = false)
+/** [retainedForResume] marks a stopped job whose verified partial data was kept for a later Resume. */
+internal data class DownloadResult(
+    val outcome: DownloadOutcome,
+    val stagingCleanupFailed: Boolean = false,
+    val retainedForResume: Boolean = false,
+)
 
 internal class DownloadJob internal constructor(deadline: OperationDeadline) {
     internal val transfer = TransferJob(deadline)
     internal val publication = CancellationSignal()
 
+    /** Runs before a user cancellation takes effect, for example to record the user's intent. */
+    @Volatile internal var onCancel: (() -> Unit)? = null
+
+    @Volatile var interrupted = false
+        private set
+
     fun cancel() {
+        if (!interrupted) onCancel?.invoke()
+        stop()
+    }
+
+    /** Stops like [cancel], but the stop is not the user's choice: a retained job keeps its data. */
+    fun interrupt() {
+        interrupted = true
+        stop()
+    }
+
+    private fun stop() {
         transfer.cancel()
         publication.cancel()
     }
@@ -101,7 +125,20 @@ internal class DownloadCoordinator(
         timeoutMillis: Long = 30_000,
         onUpdate: (DownloadUpdate) -> Unit,
         onResult: (DownloadResult) -> Unit,
-    ): DownloadStart = startJob(displayName, onUpdate, onResult, timeoutMillis) { job, update ->
+    ): DownloadStart = start(displayName, plan, transfer, processor, timeoutMillis, PublicationListener.NONE,
+        onUpdate, onResult)
+
+    /** As above; [publication] observes each publication step of this job. */
+    fun start(
+        displayName: String,
+        plan: DownloadPlan,
+        transfer: DownloadTransfer,
+        processor: MediaPostprocessor,
+        timeoutMillis: Long,
+        publication: PublicationListener,
+        onUpdate: (DownloadUpdate) -> Unit,
+        onResult: (DownloadResult) -> Unit,
+    ): DownloadStart = startJob(displayName, onUpdate, onResult, timeoutMillis, publication) { job, update ->
         if (PublicationName.parse(displayName)?.mimeType != plan.outputMime) return@startJob invalidOutputName()
         val owned = mutableListOf<StagedMedia>()
         var prepared: Preparation? = null
@@ -229,6 +266,7 @@ internal class DownloadCoordinator(
         onUpdate: (DownloadUpdate) -> Unit,
         onResult: (DownloadResult) -> Unit,
         timeoutMillis: Long = 30_000,
+        publication: PublicationListener = PublicationListener.NONE,
         prepare: (DownloadJob, (DownloadUpdate) -> Unit) -> Preparation,
     ): DownloadStart {
         require(timeoutMillis in 1..minOf(maxTimeoutMillis, 2 * TransferRequest.MAX_TIMEOUT_MILLIS + 120_000))
@@ -241,17 +279,20 @@ internal class DownloadCoordinator(
         try {
             worker.execute {
                 val result = try {
-                    run(job, displayName, prepare) { update ->
+                    run(job, displayName, publication, prepare) { update ->
                         // An observer can disappear while the worker still owns the job.
                         try {
                             onUpdate(update)
                         } catch (_: RuntimeException) {
                             // The observer cannot change the transfer or publication result.
                         }
-                    }.also { result ->
+                    }.let { result ->
                         if ((result.outcome as? DownloadOutcome.PostprocessingFailed)?.failure?.inputReleaseUnconfirmed == true) {
                             unreapedChild.set(true)
                         }
+                        val cancelled = result.outcome as? DownloadOutcome.Cancelled
+                        if (cancelled != null && job.interrupted) result.copy(outcome = cancelled.copy(interrupted = true))
+                        else result
                     }
                 } finally {
                     active.set(false)
@@ -268,6 +309,7 @@ internal class DownloadCoordinator(
     private fun run(
         job: DownloadJob,
         displayName: String,
+        listener: PublicationListener,
         prepare: (DownloadJob, (DownloadUpdate) -> Unit) -> Preparation,
         update: (DownloadUpdate) -> Unit,
     ): DownloadResult {
@@ -281,9 +323,9 @@ internal class DownloadCoordinator(
         val publication = try {
             val total = source.media.bytes
             update(DownloadUpdate(DownloadStage.PUBLISHING, TransferProgress(0, total)))
-            publisher.publish(source, displayName, job.publication, deadlineExpired = job.transfer::isExpired) { bytes ->
-                update(DownloadUpdate(DownloadStage.PUBLISHING, TransferProgress(bytes, total)))
-            }
+            publisher.publish(source, displayName, job.publication, deadlineExpired = job.transfer::isExpired,
+                onProgress = { bytes -> update(DownloadUpdate(DownloadStage.PUBLISHING, TransferProgress(bytes, total))) },
+                listener = listener)
         } catch (_: Exception) {
             PublicationResult.Failure(PublicationFailure.COPY_FAILED)
         } finally {

@@ -6,11 +6,14 @@ import java.io.IOException
 import java.nio.file.Files
 import me.ditom.downwind.transfer.MediaInspection
 
-/** Owns one job directory. Closing a staged artifact removes only that directory. */
-internal class MediaStaging private constructor(private val directory: File) : Closeable {
+/**
+ * Owns one job directory. Closing a staged artifact removes only that directory. A borrowed directory
+ * belongs to someone else, such as a retained download, and closing it leaves it in place.
+ */
+internal class MediaStaging private constructor(private val directory: File, private val owned: Boolean) : Closeable {
     fun file(name: String) = File(directory, name)
 
-    fun discard(): Boolean = try {
+    fun discard(): Boolean = !owned || try {
         directory.deleteRecursively()
     } catch (_: SecurityException) {
         false
@@ -22,7 +25,9 @@ internal class MediaStaging private constructor(private val directory: File) : C
 
     companion object {
         fun create(privateCache: File, prefix: String) =
-            MediaStaging(Files.createTempDirectory(privateCache.toPath(), prefix).toFile())
+            MediaStaging(Files.createTempDirectory(privateCache.toPath(), prefix).toFile(), owned = true)
+
+        fun borrow(directory: File) = MediaStaging(directory, owned = false)
     }
 }
 

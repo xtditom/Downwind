@@ -1,5 +1,54 @@
 # Controlled live YouTube compatibility
 
+## Phase 1.2E.24 persistent download recovery
+
+Started at `5449ca0`. Device: Infinix X6837, Android 13 / API 33, ARM64, 4 KiB pages, December 11, 2026. Not committed. The design is described in [Architecture](ARCHITECTURE.md#download-flow-and-files) and the release assessment in [Release engine](RELEASE_ENGINE.md).
+
+### What changed
+
+| Area | Change |
+| --- | --- |
+| Journal | New [DownloadJournal](../app/src/main/java/me/ditom/downwind/download/DownloadJournal.kt): one job directory in `noBackupFilesDir/jobs/`, strict atomic properties, no signed URLs, 7-day expiry, one retained job. The retention rules and the sticky user cancel live there. |
+| Resumable streams | Ranged transfers write to `.part` with a `.state` sidecar (key `itag-lmt`, exact total, validator, fsynced checkpoint every 10 MiB, boot count). A continuation re-checks a 64 KiB overlap and sends `If-Range`. A full 200 reply or any mismatch restarts the stream from zero. A completed stream is reused only after its SHA-256 is re-hashed. [downwind_transfer.py](../tools/native-probe/downwind_transfer.py) |
+| Job wiring | [RetainedJob](../app/src/main/java/me/ditom/downwind/download/RetainedJob.kt) records each stage. `MediaPublisher` reports starting, pending and verified steps. [MediaStorePublications](../app/src/main/java/me/ditom/downwind/storage/MediaStorePublications.kt) checks and removes only this job's entries. The service's Android time limit now interrupts instead of cancelling. |
+| Internal UI | When the app reopens, it reports a kept job with **Resume** and **Discard**. A new download is blocked until one is chosen. Nothing resumes on its own. |
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| Host Python, yt-dlp stub | Passed: 6 resumable writer checks (same boot, other boot, changed validator/overlap, other key/size/malformed state, completed reuse, cancellation) and the continuation and offline HTTPS checks. |
+| JVM unit tests | 28 passed, including 6 new journal tests. |
+| `HttpsTransferDeviceTest#offlineTransportPolicy` | Passed in 24 s. The device's CPython ran the same resumable checks. |
+| `DownloadRecoveryDeviceTest`, V8 debug build | 6 passed: interruption kept 4,000+ B and resume produced a file identical to a fresh run; user cancel during transfer and publication left no data or pending entry; a changed validator restarted the stream; an interrupted publication was removed and published once; a committed entry was reported without a second copy; an unrecorded pending entry was matched only by this job's name and time. |
+| Process death (opt-in, two steps) | Killed during transfer (audio at 2,000 B or more), processing and publication (after the pending entry). Each recovered as `PROCESS_STOPPED` with no pending entry left and resumed to the same SHA-256 as a fresh run. |
+| Regression | `MultistreamDownloadDeviceTest` (6), `BackgroundDownloadDeviceTest#notificationCancelStopsTheJobAndCleansUp`, `MediaPublicationDeviceTest` and `MediaPostprocessingDeviceTest` passed. Their opt-in demonstration cases were skipped. |
+| Builds | `lintDebug` and `lintInternal` gave 0 errors and 19 warnings; the three new warnings in changed code were fixed. `assembleInternal` and `assembleRelease` passed. [16 KB static check](RELEASE_ENGINE.md#16-kb-page-size-static) passed. |
+
+The first device run failed on two test-harness errors: a coordinator with a 30 s cap was given a 90 s job, and a row assertion counted the baseline export. Only the test was changed.
+
+**Live, internal build, through the app.** The video was the approved `aqz-KE-bpKQ` at 720p AAC-LC.
+1. The listing took about 16 s.
+2. A temporary 256 KiB/s ingress limit was set and the download started. At about 70 s, with 17 MB shown, the app was force-stopped. The limit was then removed.
+3. On reopen, the app showed "This download stopped when Downwind closed… Resume to continue." with Resume and Discard. The log showed `retained=true kept_bytes=18349952 phase_reason=PROCESS_STOPPED`.
+4. Resume listed the video again with fresh URLs. The video stream logged `resume=continued`, `resumed_from=18349952`, 9 range requests, 76,472,680 B received, 0 retries and 0 redirects. The audio stream downloaded in full.
+
+Result: saved, 105,397,360 B, about 27 s of job time. The SHA-256 `db360702…34a3` is identical to the Phase 1.2E.22 export. For this video, the validator and `lmt` held across a new listing.
+
+### Limits
+
+- The live check is one video, one interruption and the same boot. A reboot is covered only by the offline checkpoint tests. A changed source is restart-tested only offline.
+- Android 14+ foreground-service time limits, other vendors and API 29 are unverified. Resume needs the same format to still be listed. Otherwise the job stays kept and the user can discard it.
+- One retained job only. A new download is blocked until it is resumed or discarded.
+
+### Restoration
+
+- The original app and test APKs were reinstalled and verified by SHA-256 (`c3f9cb4f…d810`, `7ff864dd…ce80`).
+- Notification permission was revoked. The original APK does not declare it, so the revoke ran under the internal build before the final reinstall.
+- The ingress limit is back to -1. `stay_on_while_plugged_in` (0) and the screen timeout were unchanged.
+- The app's `no_backup` holds only its two earlier entries, and test rows were removed.
+- The new export `Downwind-aqz-KE-bpKQ-720p-aac-lc (3).mp4` was kept. Existing downloads were not touched.
+
 ## Phase 1.2E.23 application integration and background downloads
 
 Started at `effa046`. Infinix X6837, Android 13 / API 33, ARM64, 4 KiB pages, December 10, 2026. Not committed.

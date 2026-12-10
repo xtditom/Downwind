@@ -44,6 +44,8 @@ internal class MediaPostprocessor(
     private val outputByteLimit: Long = MAX_OUTPUT_BYTES,
     private val stageTimeoutMillis: Int = 30_000,
     private val inputByteLimit: Long = MAX_INPUT_BYTES,
+    /** Private directories besides the cache that may hold inputs, such as retained downloads. */
+    private val inputRoots: List<File> = emptyList(),
 ) {
     private val active = AtomicBoolean()
 
@@ -70,10 +72,11 @@ internal class MediaPostprocessor(
             val staging = MediaStaging.create(cache, "postprocess-")
             directory = staging
 
+            val roots = listOf(cache.toPath()) + inputRoots.filter { it.isDirectory }.map { it.toPath().toRealPath() }
             fun input(file: File): File {
                 if (!Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) fail(MediaPostprocessFailure.MISSING_INPUT)
                 val resolved = file.toPath().toRealPath()
-                if (!resolved.startsWith(cache.toPath()) || Files.size(resolved) !in 1..inputByteLimit) {
+                if (roots.none { resolved.startsWith(it) } || Files.size(resolved) !in 1..inputByteLimit) {
                     fail(MediaPostprocessFailure.INCOMPATIBLE_INPUT)
                 }
                 return resolved.toFile()

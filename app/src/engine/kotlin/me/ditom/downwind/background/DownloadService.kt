@@ -67,7 +67,8 @@ class DownloadService : Service() {
     override fun onTimeout(startId: Int, fgsType: Int) {
         // Android 15+ limits data-sync services. Stop cleanly instead of being stopped with an error.
         Log.w(TAG, "foreground time limit reached")
-        BackgroundDownloads.cancel()
+        // Not the user's choice: keep the downloaded data so the job can be resumed.
+        BackgroundDownloads.interrupt()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -96,7 +97,12 @@ class DownloadService : Service() {
             }
             is DownloadState.Finished -> {
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                if (sawRunning) post(RESULT_ID, resultNotification(state))
+                if (sawRunning) post(RESULT_ID, resultNotification(state.title, state.message, state.saved))
+                stopSelf()
+            }
+            is DownloadState.Interrupted -> {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                if (sawRunning) post(RESULT_ID, resultNotification(state.title, state.message, null))
                 stopSelf()
             }
             DownloadState.Idle -> {
@@ -131,8 +137,7 @@ class DownloadService : Service() {
         return builder.build()
     }
 
-    private fun resultNotification(state: DownloadState.Finished): Notification {
-        val saved = state.saved
+    private fun resultNotification(title: String, message: String, saved: SavedDownload?): Notification {
         val open = if (saved == null) openApp() else PendingIntent.getActivity(
             this, 1,
             Intent(Intent.ACTION_VIEW).setDataAndType(saved.uri, saved.mimeType).addFlags(
@@ -142,9 +147,9 @@ class DownloadService : Service() {
         )
         return NotificationCompat.Builder(this, RESULT_CHANNEL)
             .setSmallIcon(if (saved != null) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)
-            .setContentTitle(state.title)
-            .setContentText(state.message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(state.message))
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()

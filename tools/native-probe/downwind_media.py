@@ -8,11 +8,31 @@ import json
 import re
 from urllib.parse import parse_qsl, urlsplit
 
-from downwind_transfer import TransferError, stage
+from downwind_transfer import TransferError, stage_resumable
 
 
 RANGE_VIDEO_HEIGHTS = {"160": 144, "133": 240, "134": 360, "135": 480, "136": 720, "137": 1080}
 RANGE_AUDIO_CODECS = {"140": "mp4a.40.2", "139": "mp4a.40.5"}
+
+
+def resumable_scenario(scenario):
+    """Split MODE:itag[:key=K][:boot=N]; None if malformed.
+
+    The key names the upstream representation (itag and lmt) and defaults to the itag. Retained bytes
+    are reused only under the same key. The boot count comes from Android.
+    """
+    parts = scenario.split(":")
+    if not 2 <= len(parts) <= 4 or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", parts[1]):
+        return None
+    options = {}
+    for part in parts[2:]:
+        name, _, value = part.partition("=")
+        if name in options or not (name == "key" and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value)
+                                   or name == "boot" and re.fullmatch(r"[0-9]{1,9}", value)):
+            return None
+        options[name] = value
+    boot = int(options["boot"]) if "boot" in options else None
+    return parts[0], parts[1], options.get("key", parts[1]), boot
 
 
 def authorize_reference(url, itag):
@@ -42,7 +62,7 @@ def run(native_dir, filename, url, limit, scenario, poll_job):
 
     from downwind_https import RangeBody
 
-    mode, _, itag = scenario.partition(":")
+    mode, itag, key, boot = resumable_scenario(scenario) or ("", "", "", None)
     if mode == "INTERNAL_RANGE_VIDEO" and itag in RANGE_VIDEO_HEIGHTS:
         content_type = "video/mp4"
     elif mode == "INTERNAL_RANGE_AUDIO" and itag in RANGE_AUDIO_CODECS:
@@ -51,12 +71,12 @@ def run(native_dir, filename, url, limit, scenario, poll_job):
         return json.dumps({"failure": "POLICY_DENIED"})
     evidence = {"itag": itag, "requests": 0, "redirects": 0, "expected_bytes": limit, "range_requested": True}
 
-    def open_ranges(request_url, checkpoint):
+    def open_from(offset, validator, checkpoint):
         authorize = lambda target: authorize_reference(target, itag)
-        return RangeBody(request_url, limit, authorize, checkpoint, evidence, content_type), limit
+        return RangeBody(url, limit, authorize, checkpoint, evidence, content_type, offset=offset, validator=validator)
 
     try:
-        result = stage(native_dir, filename, url, limit, open_ranges, poll_job, evidence=evidence)
+        result = stage_resumable(native_dir, filename, limit, key, open_from, poll_job, boot=boot, evidence=evidence)
     except TransferError as error:
         result = {"failure": error.args[0]}
     except OSError:

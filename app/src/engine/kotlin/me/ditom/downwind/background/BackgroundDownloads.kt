@@ -12,12 +12,15 @@ internal sealed interface DownloadState {
     data object Idle : DownloadState
     data class Running(val title: String, val update: DownloadUpdate?, val cancelling: Boolean) : DownloadState
     data class Finished(val title: String, val message: String, val saved: SavedDownload?) : DownloadState
+
+    /** Stopped before saving; the downloaded data is kept until the user resumes or discards it. */
+    data class Interrupted(val title: String, val message: String) : DownloadState
 }
 
 /**
  * Process-wide owner of the single active download, so the job outlives the activity that started it.
  * [DownloadService] keeps the process in the foreground while a job runs. Use from the main thread only.
- * A job does not survive process death.
+ * A job does not survive process death; a retained one is offered again as [DownloadState.Interrupted].
  */
 internal object BackgroundDownloads {
     private val main = Handler(Looper.getMainLooper())
@@ -69,6 +72,25 @@ internal object BackgroundDownloads {
         job?.cancel()
     }
 
+    /** Stops the job without the user's request, for example at Android's time limit. Kept data stays. */
+    fun interrupt() {
+        checkMain()
+        if (state !is DownloadState.Running) return
+        job?.interrupt()
+    }
+
+    /** Shows a state found on reopening, unless a job of this process is already running or reported. */
+    fun showRecovered(recovered: DownloadState) {
+        checkMain()
+        if (state is DownloadState.Idle) publish(recovered)
+    }
+
+    /** The kept job was resolved elsewhere, for example discarded. */
+    fun clearInterrupted() {
+        checkMain()
+        if (state is DownloadState.Interrupted) publish(DownloadState.Idle)
+    }
+
     private fun progress(update: DownloadUpdate) {
         val running = state as? DownloadState.Running ?: return
         if (!running.cancelling) publish(running.copy(update = update))
@@ -77,7 +99,8 @@ internal object BackgroundDownloads {
     private fun finish(title: String, mimeType: String, result: DownloadResult) {
         job = null
         val (message, saved) = result.describe(mimeType)
-        publish(DownloadState.Finished(title, message, saved))
+        publish(if (result.retainedForResume) DownloadState.Interrupted(title, message)
+        else DownloadState.Finished(title, message, saved))
     }
 
     private fun publish(next: DownloadState) {

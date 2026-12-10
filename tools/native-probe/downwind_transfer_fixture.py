@@ -39,7 +39,83 @@ class PacedBody(io.RawIOBase):
         return self.data.read(min(self.chunk, amount) if amount >= 0 else self.chunk)
 
 
+FIXTURE_VALIDATOR = ("ETag", '"downwind-fixture-1"')
+CHANGED_VALIDATOR = ("ETag", '"downwind-fixture-2"')
+
+
+class FixtureRanges(io.RawIOBase):
+    """Serve a fixture from an offset like a validated range stream, honoring If-Range semantics."""
+
+    def __init__(self, data, offset, validator, current, checkpoint, evidence, chunk, delay):
+        self.data = data
+        self.position = offset
+        self.expected = validator
+        self.validator = current
+        self.checkpoint = checkpoint
+        self.evidence = evidence
+        self.chunk = chunk
+        self.delay = delay
+        self.opened = False
+
+    def readable(self):
+        return True
+
+    def read(self, amount=-1):
+        self.checkpoint()
+        if not self.opened:
+            self.opened = True
+            self.evidence["requests"] = self.evidence.get("requests", 0) + 1
+            self.evidence["first_offset"] = self.position
+            if self.expected is not None and self.expected != self.validator:
+                raise TransferError("ARTIFACT_MISMATCH")
+        until = monotonic() + self.delay
+        while (remaining := until - monotonic()) > 0:
+            self.checkpoint()
+            sleep(min(remaining, 0.05))
+        size = self.chunk if amount < 0 else min(self.chunk, amount)
+        data = self.data[self.position:self.position + size]
+        self.position += len(data)
+        self.evidence["served_bytes"] = self.evidence.get("served_bytes", 0) + len(data)
+        return data
+
+
+def run_resumable(native_dir, filename, url, limit, scenario, poll_job):
+    from downwind_media import resumable_scenario
+    from downwind_transfer import stage_resumable
+
+    mode, _, key, boot = resumable_scenario(scenario) or ("", "", "", None)
+    fixture_name = FIXTURES.get(url)
+    if mode not in ("RESUMABLE", "RESUMABLE_PACED", "RESUMABLE_CHANGED") or fixture_name is None:
+        return json.dumps({"failure": "POLICY_DENIED"})
+    fixture = (Path(sys.prefix) / "media-fixtures" / fixture_name).read_bytes()
+    if len(fixture) > limit:
+        return json.dumps({"failure": "SIZE_LIMIT"})
+    current = CHANGED_VALIDATOR if mode == "RESUMABLE_CHANGED" else FIXTURE_VALIDATOR
+    evidence = {}
+
+    def open_from(offset, validator, checkpoint):
+        # Paced: about 0.25 s per 512 bytes, so a test can act mid-transfer. Changed: small reads, no delay.
+        chunk = 64 * 1024 if mode == "RESUMABLE" else 512
+        return FixtureRanges(fixture, offset, validator, current, checkpoint, evidence, chunk,
+                             0.25 if mode == "RESUMABLE_PACED" else 0)
+
+    try:
+        result = stage_resumable(native_dir, filename, len(fixture), key, open_from, poll_job, boot=boot,
+                                 evidence=evidence)
+    except TransferError as error:
+        result = {"failure": error.args[0]}
+    except OSError:
+        result = {"failure": "STORAGE"}
+    except Exception:
+        result = {"failure": "ENGINE"}
+    result["evidence"] = evidence
+    return json.dumps(result)
+
+
 def run(native_dir, filename, url, limit, scenario, poll_job):
+    if scenario.startswith("RESUMABLE"):
+        return run_resumable(native_dir, filename, url, limit, scenario, poll_job)
+
     def open_fixture(request_url, checkpoint):
         fixture_name = FIXTURES.get(request_url)
         if fixture_name is None:

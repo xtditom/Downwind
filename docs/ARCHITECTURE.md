@@ -17,7 +17,36 @@ The UI sends a request to the coordinator. The coordinator claims the active job
 
 Treat URLs and titles as untrusted input. Validate URL schemes and supported hosts, pass structured arguments if using a subprocess, and construct file paths within the job directory. Terminate engine work before deleting its files. Handle interrupted publication and stale temporary files without removing user exports.
 
-Output goes to Downloads/Downwind through `MediaStore.Downloads`. The publisher uses a pending entry during copy and verification, then commits it. Cancellation before commit cleans up the pending entry. The app grants temporary read access to the published URI when the user taps Open file. The screen keeps the URL in memory. The active job belongs to a process-wide controller: a `dataSync` foreground service with a partial wake lock keeps it running while the app is hidden or the screen is off, shows progress and Cancel in a notification and posts the result. Closing the screen does not cancel a download. A job does not survive process death; vendor app freezers can still pause it (see the Phase 1.2E.23 evidence). [Android shared media storage](https://developer.android.com/training/data-storage/shared/media)
+Output goes to Downloads/Downwind through `MediaStore.Downloads`. The publisher uses a pending entry during copy and verification, then commits it. Cancellation before commit cleans up the pending entry. The app grants temporary read access to the published URI when the user taps Open file. The screen keeps the URL in memory. The active job belongs to a process-wide controller: a `dataSync` foreground service with a partial wake lock keeps it running while the app is hidden or the screen is off, shows progress and Cancel in a notification and posts the result. Closing the screen does not cancel a download. Vendor app freezers can still pause it (see the Phase 1.2E.23 evidence). [Android shared media storage](https://developer.android.com/training/data-storage/shared/media)
+
+**Persistent recovery (internal build, since 1.2E.24).**
+
+*What is stored.* Each job has a journal in `noBackupFilesDir/jobs/<id>/`: a strictly parsed `job.properties` that is replaced atomically, plus one directory per stream.
+- The journal holds the video ID, format, title and output name.
+- For each stream it holds the itag, exact size, a resource identity (the media URL's `lmt`) and, once complete, the SHA-256, duration and codecs.
+- It also holds the phase, any pending MediaStore entry and the verified output hash.
+- Signed media URLs are never stored.
+
+*How a partial stream is resumed.* Next to each partial stream file (`.part`), the Python writer keeps a sidecar file holding its HTTP validator and a durable checkpoint. The checkpoint is fsynced every 10 MiB.
+- After the app is reopened, a resumed request re-fetches the last 64 KiB and compares it with the bytes on disk.
+- The request carries `If-Range` with the stored validator. If the reply is a full 200 instead of a range, or the validator or overlap differs, that stream restarts from zero.
+- Bytes are reused only for the same itag, size and `lmt`. When `lmt` is missing, the stream gets a random identity, so its bytes are never reused.
+- After a reboot, the stream is cut back to the durable checkpoint.
+
+*Interruption versus cancellation.*
+- Process death, Android's time limit (`interrupt()`) and transient network, TLS, storage or engine failures keep the job.
+- A user cancel is written to the journal before anything stops, so neither a later failure nor process death can revive the job. The job's data and its own pending entry are then deleted.
+
+*What the user sees.* On reopen, the app reports a kept job and offers **Resume** or **Discard**. Nothing restarts on its own.
+- Resume lists the video again and matches the same format.
+- If both streams are complete and their hashes still match, the merge and publication run without network.
+
+*Publication recovery.* Publication records each step in the journal: it is starting, the pending entry it created, and the verified hash.
+- On recovery, a committed entry is reported as saved and never copied again.
+- The job's own pending entry is deleted, guarded by `IS_PENDING=1`.
+- An entry created but not yet recorded is matched only by this app's pending rows in `Download/Downwind/` with the job's exact name, or its numbered variant, added after the job started.
+
+*Cleanup.* Kept jobs expire after 7 days. Stale `transfer-` and `postprocess-` cache directories are swept when no job is active. [DownloadJournal](../app/src/main/java/me/ditom/downwind/download/DownloadJournal.kt) · [RetainedJob](../app/src/main/java/me/ditom/downwind/download/RetainedJob.kt)
 
 ## Engine packaging and updates
 
@@ -25,7 +54,7 @@ The internal downloader is the `internal` build type: non-debuggable, signed wit
 
 The internal transport feeds sequential 10 MiB ranges to the existing staged file writer. It checks the exact range, body length and object total before delivering bytes. A continuation uses the same signed URL, an unchanged strong ETag or a sufficiently old, matching Last-Modified date, and the corresponding If-Range condition. It rejects changed or missing validators on continuation and inconsistent responses. It follows at most three redirects per request, to absolute HTTPS targets only, and every hop repeats URL validation, the per-itag `googlevideo.com` policy, public DNS, peer and TLS checks; metadata requests still refuse redirects. Up to four transient retries per stream start at the next byte and share the existing cancellation and transfer deadline. A small file can still complete with a single validated whole-object response. [HTTP validators and If-Range](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.5)
 
-The internal job caps each source at 96 MiB and the combined inputs at 112 MiB. The output budget derives from input size plus muxing headroom, capped at 128 MiB. Before staging, Android checks free space for the merge and verified publication copy with a 32 MiB reserve. Source deadlines scale with expected bytes and cap at 15 minutes per stream. The wall budget adds two minutes for finishing, including a one-minute FFmpeg stage cap. Staging remains private until commit and partial bytes are discarded on terminal failure or cancellation.
+The internal job caps each source at 96 MiB and the combined inputs at 112 MiB. The output budget derives from input size plus muxing headroom, capped at 128 MiB. Before staging, Android checks free space for the merge and verified publication copy with a 32 MiB reserve. Source deadlines scale with expected bytes and cap at 15 minutes per stream. The wall budget adds two minutes for finishing, including a one-minute FFmpeg stage cap. Staging remains private until commit. Partial bytes are kept only for a resumable interruption and are discarded on terminal failure or cancellation. The free-space check subtracts bytes already kept.
 
 The ordinary launcher and release use the standard source set. The ordinary debug probe retains its existing QuickJS-NG configuration and live approval lock. For a future release, qualify one runtime and review the selected engine set and distribution obligations. In the V8 opt-in build, the host and isolated service admit a player either from a bounded catalog authenticated by the installed APK or when the source is the active engine's solver program, registered by hash before any network request, followed by one strictly formatted data argument. The player must also be one that the job received from YouTube. Anything else fails closed. The reviewed records remain as the exact-match case and need no routine additions. [Admission and updates](ENGINE_UPDATES.md)
 

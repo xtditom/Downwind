@@ -1,8 +1,10 @@
 """Staging pipeline for one direct, progressive MP4 response."""
 
+import hashlib
 import json
 import math
 import os
+import re
 import selectors
 import subprocess
 import sys
@@ -145,11 +147,223 @@ def inspect_media(executable, target, checkpoint):
             "codecs": sorted(codecs), "m4a": m4a}
 
 
-def stage(native_dir, filename, url, limit, open_response, poll_job, *, verify=None, evidence=None):
+def job_checkpoint(poll_job):
     def checkpoint(downloaded=-1, total=-1):
         code = poll_job(downloaded, total)
         if code:
             raise TransferError({1: "CANCELLED", 2: "DEADLINE"}.get(code, "ENGINE"))
+    return checkpoint
+
+
+SYNC_BYTES = 10 * 1024 * 1024  # One range: fsync and record a durable checkpoint at each boundary.
+OVERLAP_BYTES = 64 * 1024  # Retained bytes fetched again and compared before a continuation is trusted.
+WRITE_CHUNK = 64 * 1024
+STATE_VERSION = 1
+STATE_KEYS = {"version", "key", "total", "validator", "checkpoint", "boot", "sha256"}
+VALIDATOR_KINDS = ("ETag", "Last-Modified")
+
+
+class ResumeMismatch(Exception):
+    """The retained bytes or their validator do not identify the current representation."""
+
+
+def sync_directory(path):
+    try:
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    except OSError:
+        return  # Directories cannot be opened on some hosts. Android and Linux support this.
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def write_state(path, state):
+    temporary = path.with_name(path.name + ".tmp")
+    with open(temporary, "w", encoding="ascii") as output:
+        json.dump(state, output, separators=(",", ":"), sort_keys=True)
+        output.flush()
+        os.fsync(output.fileno())
+    os.replace(temporary, path)
+    sync_directory(path.parent)
+
+
+def read_state(path, key, total):
+    """Return a strictly valid state for this stream, or None."""
+    try:
+        if path.stat().st_size > 4096:
+            return None
+        state = json.loads(path.read_text("ascii"))
+    except (OSError, ValueError):
+        return None
+
+    def integer(value, low, high):
+        return type(value) is int and low <= value <= high
+
+    if (not isinstance(state, dict) or set(state) != STATE_KEYS or state["version"] != STATE_VERSION
+            or state["key"] != key or state["total"] != total or not integer(state["checkpoint"], 0, total)
+            or not (state["boot"] is None or integer(state["boot"], 0, 2**31 - 1))
+            or not (state["sha256"] is None or isinstance(state["sha256"], str)
+                    and re.fullmatch(r"[0-9a-f]{64}", state["sha256"]))):
+        return None
+    validator = state["validator"]
+    if validator is not None:
+        if (not isinstance(validator, list) or len(validator) != 2 or validator[0] not in VALIDATOR_KINDS
+                or not isinstance(validator[1], str) or not re.fullmatch(r"[\x20-\x7e]{1,256}", validator[1])):
+            return None
+        state["validator"] = (validator[0], validator[1])
+    return state
+
+
+def file_sha256(path, checkpoint):
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        while chunk := source.read(1024 * 1024):
+            checkpoint()
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def remove(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
+def stage_resumable(native_dir, filename, limit, key, open_from, poll_job, *, boot=None, evidence=None):
+    """Stage one stream into a caller-owned directory and keep its bytes across interruptions.
+
+    filename.part holds received bytes and filename.state their identity: stream key, exact size and
+    the HTTP validator. A continuation reuses bytes only when the key and size match, the validator
+    holds through If-Range and the last retained bytes match a fresh copy. Without a reboot since the
+    last write, every written byte remains; otherwise the last fsynced checkpoint is used. Anything
+    else restarts the stream from zero. This function never deletes retained bytes on failure; the
+    caller decides whether the job is kept or discarded.
+
+    open_from(offset, validator, checkpoint) returns a readable body that exposes .validator.
+    """
+    checkpoint = job_checkpoint(poll_job)
+    evidence = {} if evidence is None else evidence
+    target = Path(filename)
+    part = Path(filename + ".part")
+    state_path = Path(filename + ".state")
+    state = read_state(state_path, key, limit)
+    evidence.update(resume="none", resumed_from=0)
+
+    if state is not None and state["sha256"] is not None:
+        # A completed stream is reused only if its bytes still hash to the recorded value.
+        if target.is_file() and target.stat().st_size == limit and file_sha256(target, checkpoint) == state["sha256"]:
+            evidence.update(resume="complete", resumed_from=limit)
+            checkpoint(limit, limit)
+            checkpoint(-2)
+            result = inspect_media(Path(native_dir) / "libffprobe.so", target, checkpoint)
+            result["sha256"] = state["sha256"]
+            return result
+        state = None
+    remove(target)
+
+    offset = 0
+    if state is not None and state["validator"] is not None and part.is_file():
+        length = part.stat().st_size
+        same_boot = boot is not None and state["boot"] == boot
+        offset = min(length, limit) if same_boot else state["checkpoint"]
+        if offset > length:
+            offset = 0
+    if offset == 0:
+        state = None
+
+    try:
+        digest = transfer_resumable(part, state_path, limit, key, offset, state, open_from, checkpoint, boot,
+                                    evidence)
+    except ResumeMismatch:
+        evidence["resume"] = "restarted"
+        digest = transfer_resumable(part, state_path, limit, key, 0, None, open_from, checkpoint, boot, evidence)
+
+    os.replace(part, target)
+    sync_directory(target.parent)
+    write_state(state_path, {"version": STATE_VERSION, "key": key, "total": limit, "validator": None,
+                             "checkpoint": limit, "boot": boot, "sha256": digest})
+    evidence["phase"] = "inspection"
+    result = inspect_media(Path(native_dir) / "libffprobe.so", target, checkpoint)
+    result["sha256"] = digest
+    return result
+
+
+def transfer_resumable(part, state_path, limit, key, offset, state, open_from, checkpoint, boot, evidence):
+    validator = state["validator"] if state is not None else None
+    if offset:
+        evidence.update(resume="continued", resumed_from=offset)
+    else:
+        remove(state_path)  # No earlier identity may describe the bytes written from here on.
+    started = monotonic()
+    received = 0
+    with open(part, "r+b" if offset else "wb") as output:
+        output.truncate(offset)
+        output.flush()
+        os.fsync(output.fileno())
+        durable = offset
+
+        def record(position):
+            write_state(state_path, {"version": STATE_VERSION, "key": key, "total": limit,
+                                     "validator": list(validator), "checkpoint": position, "boot": boot,
+                                     "sha256": None})
+
+        start = max(0, offset - OVERLAP_BYTES)
+        body = open_from(start, validator, checkpoint)
+        try:
+            if offset:
+                output.seek(start)
+                expected = output.read(offset - start)
+                fresh = bytearray()
+                try:
+                    while len(fresh) < len(expected):
+                        data = body.read(len(expected) - len(fresh))
+                        if not data:
+                            raise TransferError("INTERRUPTED")
+                        fresh.extend(data)
+                except TransferError as error:
+                    if error.args[0] == "ARTIFACT_MISMATCH":
+                        raise ResumeMismatch() from None
+                    raise
+                if bytes(fresh) != expected:
+                    raise ResumeMismatch()
+                # Same-boot bytes beyond the last checkpoint are now confirmed; make them durable.
+                record(offset)
+            output.seek(offset)
+            checkpoint(offset, limit)
+            while offset < limit:
+                data = body.read(min(WRITE_CHUNK, limit - offset))
+                if not data:
+                    raise TransferError("INTERRUPTED")
+                if len(data) > limit - offset:
+                    raise TransferError("UNEXPECTED_RESPONSE")
+                output.write(data)
+                offset += len(data)
+                received += len(data)
+                if validator is None:
+                    validator = getattr(body, "validator", None)
+                    if validator is not None:
+                        record(durable)  # The identity is stored before more bytes depend on it.
+                if validator is not None and (offset // SYNC_BYTES > durable // SYNC_BYTES or offset == limit):
+                    output.flush()
+                    os.fsync(output.fileno())
+                    durable = offset
+                    record(durable)
+                checkpoint(offset, limit)
+            output.flush()
+            os.fsync(output.fileno())
+        finally:
+            body.close()
+            elapsed = monotonic() - started
+            evidence.update(transfer_ms=round(elapsed * 1000), bytes_received=received,
+                            average_bytes_per_second=round(received / elapsed) if elapsed > 0 else 0)
+    checkpoint(-2)  # Validation marker, as in stage().
+    return file_sha256(part, checkpoint)
+
+
+def stage(native_dir, filename, url, limit, open_response, poll_job, *, verify=None, evidence=None):
+    checkpoint = job_checkpoint(poll_job)
 
     target = Path(filename)
     with ProgressiveDownloader(open_response, checkpoint, url, limit, evidence) as downloader:

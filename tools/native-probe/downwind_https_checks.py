@@ -16,6 +16,7 @@ from time import monotonic
 from unittest.mock import Mock, patch
 
 import downwind_https as https
+import downwind_transfer as transfer
 from downwind_media import authorize_reference
 from downwind_transfer import BoundedResponse, TransferError, stage
 from downwind_transfer_controlled import APPROVED_URL, authorize
@@ -526,6 +527,158 @@ class HttpsChecks(unittest.TestCase):
             self.assertIn(b"If-Range: Thu, 01 Jan 2026 00:00:00 GMT\r\n", wires[1].sent)
 
 
+    def test_continuation_from_a_retained_offset_sends_the_stored_validator(self):
+        stored = ("ETag", '"fixture"')
+        with self.ranges(self.partial(2, 3, 4, b"cd")) as wires:
+            with https.RangeBody(APPROVED_URL, 4, authorize, lambda: None, {}, "video/mp4",
+                                 offset=2, validator=stored) as body:
+                self.assertEqual(body.read(4), b"cd")
+            self.assertIn(b'Range: bytes=2-10485759\r\nIf-Range: "fixture"\r\n', wires[0].sent)
+        # A full response to If-Range, or a different validator, means the representation changed.
+        for response in (HEADERS + b"data", self.partial(2, 3, 4, b"cd", b'ETag: "changed"\r\n')):
+            with self.ranges(response):
+                with https.RangeBody(APPROVED_URL, 4, authorize, lambda: None, {}, "video/mp4",
+                                     offset=2, validator=stored) as body:
+                    with self.assertRaisesRegex(TransferError, "ARTIFACT_MISMATCH"):
+                        body.read(4)
+        for offset, validator in ((2, None), (4, stored), (-1, stored)):
+            with self.assertRaisesRegex(TransferError, "ARTIFACT_MISMATCH"):
+                https.RangeBody(APPROVED_URL, 4, authorize, lambda: None, {}, "video/mp4", offset=offset,
+                                validator=validator)
+
+
+class Representation(io.RawIOBase):
+    """An in-memory range source with If-Range behavior and an optional interruption point."""
+
+    def __init__(self, data, offset, validator, current, log, fail_at=None):
+        self.data, self.position, self.expected, self.current = data, offset, validator, current
+        self.validator = current
+        self.log, self.fail_at, self.opened = log, fail_at, False
+        log.append(offset)
+
+    def readable(self):
+        return True
+
+    def read(self, amount=-1):
+        if not self.opened:
+            self.opened = True
+            if self.expected is not None and self.expected != self.current:
+                raise TransferError("ARTIFACT_MISMATCH")
+        if self.fail_at is not None and self.position >= self.fail_at:
+            raise TransferError("INTERRUPTED")
+        end = len(self.data) if amount < 0 else self.position + amount
+        if self.fail_at is not None:
+            end = min(end, self.fail_at)
+        data = self.data[self.position:end]
+        self.position += len(data)
+        return data
+
+
+class ResumableChecks(unittest.TestCase):
+    DATA = bytes(range(256)) * 20  # 5,120 bytes
+    VALIDATOR = ("ETag", '"one"')
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory(dir=CONFIG["fixture_dir"])
+        self.target = str(Path(self.directory.name) / "media.mp4")
+        patches = (patch.object(transfer, "SYNC_BYTES", 1000), patch.object(transfer, "OVERLAP_BYTES", 100),
+                   patch.object(transfer, "WRITE_CHUNK", 300),
+                   patch.object(transfer, "inspect_media", side_effect=lambda _, path, __: {"bytes": path.stat().st_size}))
+        for item in patches:
+            item.start()
+            self.addCleanup(item.stop)
+        self.addCleanup(self.directory.cleanup)
+
+    def stage(self, data=DATA, current=VALIDATOR, fail_at=None, boot=7, key="136", poll=lambda *_: 0):
+        log, evidence = [], {}
+        opener = lambda offset, validator, _: Representation(data, offset, validator, current, log, fail_at)
+        result = transfer.stage_resumable("/unused", self.target, len(data), key, opener, poll, boot=boot,
+                                          evidence=evidence)
+        return result, log, evidence
+
+    def interrupted(self, fail_at=2500):
+        with self.assertRaisesRegex(TransferError, "INTERRUPTED"):
+            self.stage(fail_at=fail_at)
+        self.assertEqual(Path(self.target + ".part").stat().st_size, fail_at)
+        state = json.loads(Path(self.target + ".state").read_text())
+        # Checkpoints fall on the first write past each 1,000-byte boundary.
+        self.assertEqual((state["checkpoint"], state["validator"], state["sha256"]), (2100, list(self.VALIDATOR), None))
+
+    def finished(self, result, data=DATA):
+        self.assertEqual(Path(self.target).read_bytes(), data)
+        self.assertEqual(result["sha256"], hashlib.sha256(data).hexdigest())
+        self.assertFalse(Path(self.target + ".part").exists())
+
+    def test_same_boot_continues_after_the_last_written_byte(self):
+        self.interrupted()
+        result, log, evidence = self.stage()
+        self.finished(result)
+        self.assertEqual(log, [2400])  # Only the 100-byte overlap is fetched again.
+        self.assertEqual((evidence["resume"], evidence["resumed_from"]), ("continued", 2500))
+
+    def test_other_or_unknown_boot_continues_from_the_durable_checkpoint(self):
+        for boot in (8, None):
+            self.interrupted()
+            result, log, evidence = self.stage(boot=boot)
+            self.finished(result)
+            self.assertEqual((log, evidence["resumed_from"]), ([2000], 2100))
+            Path(self.target).unlink()
+            Path(self.target + ".state").unlink()
+
+    def test_changed_validator_or_overlap_restarts_the_stream(self):
+        self.interrupted()
+        changed = bytes(reversed(self.DATA))
+        result, log, evidence = self.stage(data=changed, current=("ETag", '"two"'))
+        self.finished(result, changed)
+        self.assertEqual((log, evidence["resume"]), ([2400, 0], "restarted"))
+        Path(self.target).unlink()
+        Path(self.target + ".state").unlink()
+        self.interrupted()
+        with open(self.target + ".part", "r+b") as part:
+            part.seek(2450)
+            part.write(b"\xff")
+        result, log, evidence = self.stage()
+        self.finished(result)
+        self.assertEqual((log, evidence["resume"]), ([2400, 0], "restarted"))
+
+    def test_other_stream_or_size_and_malformed_state_are_not_reused(self):
+        for change in ({"key": "137"}, {"total": 9}, {"checkpoint": True}, {"extra": 1}, {"validator": ["Weak", "x"]}):
+            self.interrupted()
+            path = Path(self.target + ".state")
+            state = json.loads(path.read_text())
+            state.update(change)
+            path.write_text(json.dumps(state))
+            result, log, _ = self.stage(boot=9)
+            self.finished(result)
+            self.assertEqual(log, [0])
+            Path(self.target).unlink()
+
+    def test_completed_stream_is_reused_only_with_matching_bytes(self):
+        result, log, _ = self.stage()
+        self.finished(result)
+        again, log, evidence = self.stage()
+        self.assertEqual((log, evidence["resume"], again["sha256"]), ([], "complete", result["sha256"]))
+        with open(self.target, "r+b") as media:
+            media.write(b"\xff")  # The first fixture byte is 0x00.
+        again, log, evidence = self.stage()
+        self.finished(again)
+        self.assertEqual((log, evidence["resume"]), ([0], "none"))
+
+    def test_cancellation_keeps_retained_bytes_and_identity(self):
+        def poll(downloaded, _):
+            return 1 if downloaded >= 1500 else 0
+
+        with self.assertRaisesRegex(TransferError, "CANCELLED"):
+            self.stage(poll=poll)
+        self.assertGreaterEqual(Path(self.target + ".part").stat().st_size, 1500)
+        self.assertEqual(json.loads(Path(self.target + ".state").read_text())["checkpoint"], 1200)
+        result, log, _ = self.stage()
+        self.finished(result)
+        self.assertEqual(len(log), 1)
+        self.assertGreater(log[0], 0)
+
+
 output = io.StringIO()
-result = unittest.TextTestRunner(stream=output, verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(HttpsChecks))
+suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(case) for case in (HttpsChecks, ResumableChecks))
+result = unittest.TextTestRunner(stream=output, verbosity=2).run(suite)
 probe_report = output.getvalue() + ("HTTPS policy checks PASS" if result.wasSuccessful() else "HTTPS policy checks FAIL")

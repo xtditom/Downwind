@@ -14,6 +14,7 @@ import me.ditom.downwind.download.DownloadStage
 import me.ditom.downwind.download.DownloadStager
 import me.ditom.downwind.download.DownloadTransfer
 import me.ditom.downwind.download.DownloadUpdate
+import me.ditom.downwind.download.RetainedStreamTransfer
 import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.transfer.MediaInspection
 import me.ditom.downwind.transfer.ProgressiveTransfer
@@ -88,6 +89,30 @@ internal class PythonEngine(
             }
             downloadStager(context, request, scenario).stage(job, update)
         }
+
+    /**
+     * Range transfers into retained stream directories. [keys] name each stream's upstream representation;
+     * kept bytes are reused only under the same key. [boot] is Android's boot count, which tells the
+     * transfer whether bytes written after the last fsync can still be trusted.
+     */
+    fun retainedRangeTransfer(
+        context: Context, sources: List<TransferRequest>, rangeItags: Map<TransferRole, String>,
+        keys: Map<TransferRole, String>, boot: Int?,
+    ) = RetainedStreamTransfer { request, directory, job, update ->
+        val stream = when (request.role) {
+            TransferRole.VIDEO_ONLY -> "VIDEO"
+            TransferRole.AUDIO_ONLY -> "AUDIO"
+            else -> null
+        }
+        val itag = rangeItags[request.role]
+        val key = keys[request.role]
+        if (request !in sources || stream == null || itag == null || key == null || !streamKey.matches(key)) {
+            TransferResult.Failure(TransferFailure.POLICY_DENIED)
+        } else {
+            val scenario = "INTERNAL_RANGE_$stream:$itag:key=$key" + (boot?.let { ":boot=$it" } ?: "")
+            downloadStager(context, request, scenario, retained = directory).stage(job, update)
+        }
+    }
 
     /** The caller selects the packaged entry point and runs this on the Python dispatcher. */
     fun readMetadata(
@@ -167,6 +192,8 @@ internal class PythonEngine(
         val metadataReadySource = "console.log(JSON.stringify({ready:true}));".encodeToByteArray()
         val programHeader = "//downwind-program\n".encodeToByteArray()
         val enginePath = Regex("[A-Za-z0-9_./=~-]+")
+        val sha256Pattern = Regex("[0-9a-f]{64}")
+        val streamKey = Regex("[A-Za-z0-9_-]{1,64}")
 
         fun ByteArray.startsWith(head: ByteArray) =
             size >= head.size && head.indices.all { this[it] == head[it] }
@@ -177,12 +204,14 @@ internal class PythonEngine(
         request: TransferRequest,
         scenario: String,
         claim: () -> Unit = {},
+        retained: File? = null,
     ) = DownloadStager { job, update ->
         stageProgressive(context, request, scenario, job,
             onProgress = { update(DownloadUpdate(DownloadStage.TRANSFERRING, it)) },
             onTransferStart = { update(DownloadUpdate(DownloadStage.TRANSFERRING)) },
             onValidation = { update(DownloadUpdate(DownloadStage.VALIDATING)) },
             claim = claim,
+            retained = retained,
         )
     }
 
@@ -195,6 +224,7 @@ internal class PythonEngine(
         onTransferStart: () -> Unit = {},
         onValidation: () -> Unit = {},
         claim: () -> Unit = {},
+        retained: File? = null,
     ): TransferResult {
         val ranged = scenario.startsWith("INTERNAL_RANGE_")
         val maxTimeout = if (ranged || scenario == "REFERENCE_VIDEO" || scenario == "REFERENCE_AUDIO") {
@@ -229,8 +259,9 @@ internal class PythonEngine(
                 }
                 if (report.has("failure")) throw TransferException(TransferFailure.valueOf(report.getString("failure")))
                 val codecs = report.getJSONArray("codecs")
+                val sha256 = report.optString("sha256").takeIf { sha256Pattern.matches(it) }
                 val media = MediaInspection(report.getLong("bytes"), report.getLong("duration_ms"),
-                    (0 until codecs.length()).map(codecs::getString).toSet(), report.optBoolean("m4a"))
+                    (0 until codecs.length()).map(codecs::getString).toSet(), report.optBoolean("m4a"), sha256)
                 if (scenario == "CONTROLLED_HTTPS") {
                     Log.i(TAG, "Controlled FFprobe bytes=${media.bytes} duration_ms=${media.durationMs} codecs=${media.codecs}")
                 }
@@ -239,7 +270,7 @@ internal class PythonEngine(
                 throw TransferException(TransferFailure.ENGINE)
             }
         }
-        return engine.stage(request, job, onProgress)
+        return engine.stage(request, job, onProgress, retained)
     }
 
     private fun evaluateReference(

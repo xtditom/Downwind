@@ -16,10 +16,10 @@ Source sets are swapped by Gradle properties in [app/build.gradle.kts](app/build
 
 | Path | Contents |
 | --- | --- |
-| `app/src/main/java/.../download/` | `DownloadCoordinator` (single active job, stages, outcomes, cancellation) and `DownloadPlan` (Progressive / Merge / SaveAudio / ExtractAudio). |
+| `app/src/main/java/.../download/` | `DownloadCoordinator` (single active job, stages, outcomes, cancellation), `DownloadPlan` (Progressive / Merge / SaveAudio / ExtractAudio), `DownloadJournal` (persisted resumable job, retention rules, publication recovery) and `RetainedJob` (wires a journaled job into the coordinator). |
 | `.../transfer/` | `ProgressiveTransfer` (staged HTTP writes, progress, validation), `OperationDeadline`. |
 | `.../media/` | `MediaPostprocessor` (FFmpeg merge/extract plus FFprobe checks), `NativeMediaTools` (runs `libffmpeg.so`/`libffprobe.so` from `nativeLibraryDir` as child processes). |
-| `.../storage/` | `MediaStaging` (private job dirs), `MediaPublisher` (pending MediaStore.Downloads entry, then verify and commit), `PublicationName`. |
+| `.../storage/` | `MediaStaging` (private job dirs), `MediaPublisher` (pending MediaStore.Downloads entry, then verify and commit), `PublicationName`, `MediaStorePublications` (checks and removes only a job's own entries). |
 | `.../ui/theme/` | Compose Material 3 theme. |
 | `app/src/standard/kotlin/` | `DownwindContent` for ordinary debug and all release builds (placeholder UI). |
 | `app/src/engine/` | Shared by debug and internal: `engine/PythonRuntime` (JNI holder) and `PythonEngine` (embedded CPython + yt-dlp), `YouTubeEngine` (listing, download, engine updates), engine release download, signature check and storage ([docs/ENGINE_UPDATES.md](docs/ENGINE_UPDATES.md)), `background/` (`BackgroundDownloads` controller, `DownloadService` foreground service, status text), the isolated evaluator and V8 bridge (package `probe`, bound by native symbols), and the extraction scripts and pinned yt-dlp key in `assets/`. |

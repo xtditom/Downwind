@@ -25,6 +25,19 @@ From the repository root in PowerShell, with the configured SDK and Gradle daemo
 
 The offline transport checks (`downwind_https_checks.py`, including redirects) run on the device through `HttpsTransferDeviceTest#offlineTransportPolicy`. `BackgroundDownloadDeviceTest` exercises the foreground service with paced offline fixtures; its screen-off case is opt-in with `-e backgroundScreenOff true` because the Infinix freezer hangs instrumented processes with the screen off. Verify background behavior of a real job through the internal build.
 
+**Download recovery.** `DownloadJournalTest` (JVM) covers the journal, retention rules and publication recovery. The offline transport checks include the resumable writer (`ResumableChecks`). `DownloadRecoveryDeviceTest` runs in the V8 debug build. Its interruption, cancellation, changed-source and seeded publication cases run by default.
+
+Process death is a two-step, opt-in run. The first step kills the instrumented process at a chosen point; the second recovers the job and resumes it:
+
+```powershell
+foreach ($p in 'kill-transfer','kill-processing','kill-publishing') {
+  adb shell am instrument -w -e recoveryPhase $p -e class me.ditom.downwind.DownloadRecoveryDeviceTest#processDeath me.ditom.downwind.test/androidx.test.runner.AndroidJUnitRunner        # reports "Process crashed"
+  adb shell am instrument -w -e recoveryPhase verify -e class me.ditom.downwind.DownloadRecoveryDeviceTest#recoveryAfterProcessDeath me.ditom.downwind.test/androidx.test.runner.AndroidJUnitRunner
+}
+```
+
+`tools/native-build/Test-ApkAlignment.ps1 <apk>` is a static 16 KB check: zipalign plus ELF LOAD alignment.
+
 Add focused unit tests as behavior is introduced. Cover supported URLs, state transitions, real and unknown progress, output naming, duplicate starts, cancellation and failures during file publication. Use controlled inputs and test doubles in unit tests. Test engine output parsing with redacted samples from real runs.
 
 ## Device verification

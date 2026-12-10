@@ -1,14 +1,26 @@
 package me.ditom.downwind.engine
 
 import android.content.Context
+import android.provider.Settings
 import android.os.CancellationSignal
 import android.os.Environment
 import android.os.StatFs
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.net.toUri
 import java.io.File
 import java.io.IOException
+import java.util.UUID
+import me.ditom.downwind.download.DownloadJournal
 import me.ditom.downwind.download.DownloadPlan
+import me.ditom.downwind.download.DownloadRecord
+import me.ditom.downwind.download.JobHandle
+import me.ditom.downwind.download.Recovered
+import me.ditom.downwind.download.RetainedJob
+import me.ditom.downwind.download.RetainedStreamTransfer
+import me.ditom.downwind.download.StreamRecord
+import me.ditom.downwind.download.discardDownload
+import me.ditom.downwind.download.recoverDownloads
 import me.ditom.downwind.download.DownloadOutcome
 import me.ditom.downwind.download.DownloadResult
 import me.ditom.downwind.download.DownloadStart
@@ -17,6 +29,7 @@ import me.ditom.downwind.download.DownloadUpdate
 import me.ditom.downwind.media.MediaPostprocessor
 import me.ditom.downwind.media.NativeMediaTools
 import me.ditom.downwind.storage.MediaPublisher
+import me.ditom.downwind.storage.MediaStorePublications
 import me.ditom.downwind.transfer.TransferRequest
 import me.ditom.downwind.transfer.TransferRole
 import me.ditom.downwind.transfer.TransferFailure
@@ -45,7 +58,21 @@ internal class YouTubeListing(
     fun planFor(format: YouTubeFormat) = plans[format]
 }
 
-internal data class YouTubePlan(val plan: DownloadPlan, val itags: Map<TransferRole, String>)
+/** [identities] hold each source's `lmt`, the upstream representation it names, or "" when absent. */
+internal data class YouTubePlan(
+    val plan: DownloadPlan,
+    val itags: Map<TransferRole, String>,
+    val identities: Map<TransferRole, String> = emptyMap(),
+)
+
+/** A download kept for Resume: [keptBytes] of [totalBytes] are already on the device. */
+internal data class RetainedDownload(val record: DownloadRecord, val keptBytes: Long, val totalBytes: Long) {
+    /** Every stream is complete, so Resume needs no network. */
+    val offline get() = record.complete
+}
+
+/** What reopening found: files committed by jobs that died before reporting, and a job kept for Resume. */
+internal data class DownloadRecovery(val saved: List<Recovered.Saved>, val retained: RetainedDownload?)
 
 internal enum class ListingFailure { UNSUPPORTED_URL, NETWORK, TIMEOUT, UNREVIEWED_PLAYER, ACCESS, RUNTIME, EXTRACTION }
 
@@ -70,6 +97,12 @@ internal class YouTubeEngine private constructor(private val context: Context) {
     private val python = PythonRuntime.engine
     private val coordinator = python.referenceDownloadCoordinator(MediaPublisher(context.contentResolver), FINALIZATION_MS)
     private val mediaTools = NativeMediaTools(File(context.applicationInfo.nativeLibraryDir))
+    private val journal = DownloadJournal(File(context.noBackupFilesDir, "jobs"))
+    private val publications = MediaStorePublications(context.contentResolver, context.packageName)
+
+    /** The job kept for Resume. Written on the Python dispatcher, which also runs every job. */
+    @Volatile var retained: RetainedDownload? = null
+        private set
 
     // Used only on the Python dispatcher, which also serializes engine changes with jobs.
     private val engines by lazy {
@@ -184,49 +217,166 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         }
     }
 
+    /**
+     * Starts a download of [format]. With [resume], the job continues the kept record of the same video and
+     * format: a stream keeps its bytes only when the new listing names the same itag, exact size and
+     * non-empty `lmt`; any other stream starts again from zero.
+     */
     fun download(
         listing: YouTubeListing,
         format: YouTubeFormat,
         onUpdate: (DownloadUpdate) -> Unit,
         onResult: (DownloadResult) -> Unit,
+        resume: DownloadRecord? = null,
     ): DownloadStart {
         val selection = listing.planFor(format) ?: return DownloadStart.Unavailable
+        val previous = resume?.takeIf { it.source == listing.videoId && it.format == format.filenameSuffix }
+        if (resume != null && previous == null) return DownloadStart.Unavailable
         val plan = selection.plan
+        val sources = plan.sources()
+        // Without an upstream identity, kept bytes cannot be matched later: a fresh key prevents reuse.
+        val nonce = UUID.randomUUID().toString().substring(0, 8)
+        val streams = sources.map { request ->
+            val itag = selection.itags.getValue(request.role)
+            val identity = selection.identities[request.role].orEmpty()
+            val bytes = checkNotNull(request.expectedBytes)
+            previous?.streams?.firstOrNull { it.role == request.role }
+                ?.takeIf { it.key == itag && it.bytes == bytes && identity.isNotEmpty() && it.identity == identity }
+                ?: StreamRecord(request.role, itag, bytes, identity)
+        }
+        val keys = streams.associate { it.role to if (it.identity.isEmpty()) "${it.key}-n$nonce" else "${it.key}-${it.identity}" }
+        val record = DownloadRecord(
+            id = previous?.id ?: UUID.randomUUID().toString(),
+            createdAtMillis = previous?.createdAtMillis ?: System.currentTimeMillis(),
+            source = listing.videoId,
+            format = format.filenameSuffix,
+            title = listing.metadata.title.filterNot { it.isISOControl() }.take(300).ifBlank { "YouTube video" },
+            displayName = "Downwind-${listing.videoId}-${format.filenameSuffix}",
+            mimeType = format.mimeType,
+            streams = streams,
+        )
+        val base = python.retainedRangeTransfer(context, sources, selection.itags, keys, bootCount())
+        return startRetained(record, plan, online = true, base, format.filenameSuffix, onUpdate, onResult)
+    }
+
+    /** Resumes a kept job whose streams are all complete: merge or save and publish, with no network. */
+    fun resumeOffline(
+        record: DownloadRecord,
+        onUpdate: (DownloadUpdate) -> Unit,
+        onResult: (DownloadResult) -> Unit,
+    ): DownloadStart {
+        if (!record.complete) return DownloadStart.Unavailable
+        fun source(role: TransferRole) = record.streams.firstOrNull { it.role == role }?.let {
+            TransferRequest("https://retained.invalid/${role.name.lowercase()}", it.bytes, 30_000, it.bytes, role)
+        }
+        val audio = source(TransferRole.AUDIO_ONLY) ?: return DownloadStart.Unavailable
+        val plan = source(TransferRole.VIDEO_ONLY)?.let { DownloadPlan.Merge(it, audio) } ?: DownloadPlan.SaveAudio(audio)
+        val never = RetainedStreamTransfer { _, _, _, _ -> TransferResult.Failure(TransferFailure.POLICY_DENIED) }
+        return startRetained(record, plan, online = false, never, record.format, onUpdate, onResult)
+    }
+
+    private fun startRetained(
+        record: DownloadRecord,
+        plan: DownloadPlan,
+        online: Boolean,
+        base: RetainedStreamTransfer,
+        label: String,
+        onUpdate: (DownloadUpdate) -> Unit,
+        onResult: (DownloadResult) -> Unit,
+    ): DownloadStart {
         val sources = plan.sources()
         val inputBytes = sources.sumOf { it.maxBytes }
         val outputLimit = minOf(MAX_OUTPUT, inputBytes + maxOf(4 * MIB, inputBytes / 10))
         val processor = MediaPostprocessor(context.cacheDir, mediaTools, outputLimit, stageTimeoutMillis = 60_000,
-            inputByteLimit = MAX_STREAM)
-        val rangeTransfer = python.referencePlanTransfer(context, sources, selection.itags)
-        val transfer = DownloadTransfer { request, job, update ->
-            if (request == sources.first() && !hasSpace(inputBytes, outputLimit)) {
+            inputByteLimit = MAX_STREAM, inputRoots = listOf(journal.root))
+        val job = RetainedJob(journal, JobHandle(journal, record), publications)
+        val retainedTransfer = job.transfer(online, base)
+        val transfer = DownloadTransfer { request, transferJob, update ->
+            // Kept bytes already occupy their share of the space the job needs.
+            if (request == sources.first() && !hasSpace(inputBytes - keptBytes(job.handle.record()), outputLimit)) {
                 TransferResult.Failure(TransferFailure.STORAGE)
             } else {
-                rangeTransfer.stage(request, job, update)
+                retainedTransfer.stage(request, transferJob, update)
             }
         }
         val started = SystemClock.elapsedRealtime()
-        return coordinator.start(
-            displayName = "Downwind-${listing.videoId}-${format.filenameSuffix}",
+        val start = coordinator.start(
+            displayName = record.displayName,
             plan = plan,
             transfer = transfer,
             processor = processor,
             timeoutMillis = sources.sumOf { it.timeoutMillis } + FINALIZATION_MS,
+            publication = job.publication,
             onUpdate = onUpdate,
-            onResult = { result ->
+            onResult = { raw ->
+                val result = job.finish(raw)
+                retained = if (result.retainedForResume) describe(job.handle.record()) else null
                 val bytes = when (val outcome = result.outcome) {
                     is DownloadOutcome.Saved -> outcome.publication.bytes
                     is DownloadOutcome.SavedWithoutMetadata -> outcome.publication.bytes
                     else -> 0L
                 }
                 val failed = result.outcome as? DownloadOutcome.TransferFailed
-                Log.i(TAG, "download format=${format.filenameSuffix} result=${result.outcome.javaClass.simpleName} " +
+                Log.i(TAG, "download format=$label online=$online result=${result.outcome.javaClass.simpleName} " +
                     (failed?.let { "reason=${it.reason} stream=${it.stream} " } ?: "") +
-                    "elapsed_ms=${SystemClock.elapsedRealtime() - started} published_bytes=$bytes")
+                    "retained=${result.retainedForResume} elapsed_ms=${SystemClock.elapsedRealtime() - started} " +
+                    "published_bytes=$bytes")
                 onResult(result)
             },
         )
+        if (start is DownloadStart.Accepted) {
+            // Recorded before the stop takes effect, so a cancelled job is never offered for Resume.
+            start.job.onCancel = { job.handle.markCancelling() }
+            retained = null
+        }
+        return start
     }
+
+    /**
+     * Brings kept jobs to a consistent state after process death or reopening and removes stale private
+     * staging. Runs on the dispatcher, so never alongside a job.
+     */
+    fun recover(onResult: (DownloadRecovery) -> Unit) = python.worker.execute {
+        context.cacheDir.listFiles().orEmpty().filter {
+            it.isDirectory && (it.name.startsWith("transfer-") || it.name.startsWith("postprocess-"))
+        }.forEach { it.deleteRecursively() }
+        val found = try {
+            recoverDownloads(journal, publications, System.currentTimeMillis())
+        } catch (error: Exception) {
+            Log.w(TAG, "download recovery failed: ${error.javaClass.simpleName}")
+            emptyList()
+        }
+        val kept = found.filterIsInstance<Recovered.Retained>().firstOrNull()?.let { describe(it.record) }
+        retained = kept
+        val saved = found.filterIsInstance<Recovered.Saved>()
+        Log.i(TAG, "download recovery retained=${kept != null} kept_bytes=${kept?.keptBytes ?: 0} " +
+            "phase_reason=${kept?.record?.reason ?: "none"} saved=${saved.size}")
+        onResult(DownloadRecovery(saved, kept))
+    }
+
+    /** Removes the kept job, its data and any pending entry it recorded. Committed files stay. */
+    fun discardRetained(onDone: () -> Unit) = python.worker.execute {
+        retained?.let {
+            val removed = discardDownload(journal, publications, it.record)
+            Log.i(TAG, "download discarded complete=$removed")
+        }
+        retained = null
+        onDone()
+    }
+
+    private fun describe(record: DownloadRecord): RetainedDownload {
+        val kept = keptBytes(record)
+        return RetainedDownload(record, kept, record.streams.sumOf { it.bytes })
+    }
+
+    private fun keptBytes(record: DownloadRecord) = record.streams.sumOf { stream ->
+        val directory = journal.streamDirectory(record.id, stream.role)
+        val file = if (stream.completed != null) File(directory, RetainedJob.MEDIA) else File(directory, RetainedJob.MEDIA + ".part")
+        if (file.isFile) minOf(file.length(), stream.bytes) else 0L
+    }
+
+    private fun bootCount(): Int? =
+        Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1).takeIf { it >= 0 }
 
     private fun hasSpace(input: Long, output: Long): Boolean = try {
         // Merge holds inputs and output. Publication holds the output and its pending copy.
@@ -251,7 +401,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             val height = row.optInt("height")
             val role = if (height > 0) TransferRole.VIDEO_ONLY else TransferRole.AUDIO_ONLY
             val request = referenceSource(row, itag, role, MAX_STREAM, budgetBytesPerSecond = 96 * 1024L)
-            val source = Source(itag, request)
+            val source = Source(itag, request, representation(request.url))
             when (role) {
                 TransferRole.VIDEO_ONLY -> {
                     check(VIDEO_HEIGHTS[itag] == height && video.put(height, source) == null)
@@ -269,12 +419,14 @@ internal class YouTubeEngine private constructor(private val context: Context) {
                     put(YouTubeFormat(height, heAac), YouTubePlan(
                         DownloadPlan.Merge(picture.request, sound.request),
                         mapOf(TransferRole.VIDEO_ONLY to picture.itag, TransferRole.AUDIO_ONLY to sound.itag),
+                        mapOf(TransferRole.VIDEO_ONLY to picture.identity, TransferRole.AUDIO_ONLY to sound.identity),
                     ))
                 }
             }
             for ((heAac, sound) in audio) {
                 put(YouTubeFormat(null, heAac), YouTubePlan(
                     DownloadPlan.SaveAudio(sound.request), mapOf(TransferRole.AUDIO_ONLY to sound.itag),
+                    mapOf(TransferRole.AUDIO_ONLY to sound.identity),
                 ))
             }
         }
@@ -289,7 +441,12 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         return YouTubeListing(videoId, metadata, plans)
     }
 
-    private data class Source(val itag: String, val request: TransferRequest)
+    private data class Source(val itag: String, val request: TransferRequest, val identity: String)
+
+    /** The source's `lmt` (last modification time) query value, or "" when absent or ambiguous. */
+    private fun representation(url: String): String = runCatching {
+        url.toUri().getQueryParameters("lmt").singleOrNull()?.takeIf { lmt.matches(it) }
+    }.getOrNull().orEmpty()
 
     private fun listingFailure(code: String) = when (code) {
         "dns_failed", "network_error", "tls_error", "network_busy", "upstream_http_error" -> ListingFailure.NETWORK
@@ -304,6 +461,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
     companion object {
         private const val TAG = "DownwindInternal"
         private val failureCode = Regex("[A-Za-z0-9_]{1,64}")
+        private val lmt = Regex("[0-9]{1,20}")
         private const val MIB = 1024L * 1024
         private const val MAX_STREAM = RANGE_STREAM_BYTES
         private const val MAX_INPUT = 112 * MIB

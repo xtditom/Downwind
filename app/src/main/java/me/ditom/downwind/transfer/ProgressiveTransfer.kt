@@ -34,7 +34,10 @@ internal data class TransferRequest(
     }
 }
 internal data class TransferProgress(val downloadedBytes: Long, val totalBytes: Long?)
-internal data class MediaInspection(val bytes: Long, val durationMs: Long, val codecs: Set<String>, val m4a: Boolean = false)
+/** [sha256] is the lowercase hex digest of the staged file when the transfer reported one. */
+internal data class MediaInspection(
+    val bytes: Long, val durationMs: Long, val codecs: Set<String>, val m4a: Boolean = false, val sha256: String? = null,
+)
 
 internal enum class TransferFailure {
     INVALID_INPUT, BUSY, POLICY_DENIED, INTERRUPTED, CANCELLED, DEADLINE, SIZE_LIMIT,
@@ -78,10 +81,15 @@ internal class ProgressiveTransfer(
 ) {
     private val active = AtomicBoolean()
 
+    /**
+     * [retained], when given, is a caller-owned directory whose partial bytes survive failures and later
+     * attempts; the caller discards it. Otherwise a private directory is created and removed on failure.
+     */
     fun stage(
         request: TransferRequest,
         job: TransferJob = TransferJob(),
         onProgress: (TransferProgress) -> Unit = {},
+        retained: File? = null,
     ): TransferResult {
         if (!valid(request)) return TransferResult.Failure(TransferFailure.INVALID_INPUT)
         if (!active.compareAndSet(false, true)) return TransferResult.Failure(TransferFailure.BUSY)
@@ -102,7 +110,10 @@ internal class ProgressiveTransfer(
         var directory: MediaStaging? = null
         try {
             checkpoint(null)
-            val staging = MediaStaging.create(privateCache, "transfer-")
+            val staging = if (retained == null) MediaStaging.create(privateCache, "transfer-") else {
+                if (!retained.isDirectory && !retained.mkdirs()) throw IOException("Could not create retained staging")
+                MediaStaging.borrow(retained)
+            }
             directory = staging
             val file = staging.file("media.mp4")
             val media = transferAndInspect(request, file, ::checkpoint)

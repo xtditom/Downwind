@@ -31,6 +31,25 @@ internal sealed interface PublicationResult {
     data class Failure(val reason: PublicationFailure, val cleanupUnconfirmed: Uri? = null) : PublicationResult
 }
 
+/**
+ * Lets a retained job record each publication step before the next one starts, so recovery after process
+ * death can find this job's own entry. A listener that throws aborts the publication and its pending entry.
+ */
+internal interface PublicationListener {
+    /** Before the pending entry is created. */
+    fun starting() {}
+
+    /** The pending entry exists. Nothing has been copied yet. */
+    fun pending(uri: Uri) {}
+
+    /** The pending copy matched the source. [sha256] and [bytes] identify what is about to be committed. */
+    fun verified(sha256: ByteArray, bytes: Long) {}
+
+    companion object {
+        val NONE = object : PublicationListener {}
+    }
+}
+
 internal class MediaPublisher(
     private val resolver: ContentResolver,
     private val openOutput: (Uri) -> OutputStream? = { resolver.openOutputStream(it, "wt") },
@@ -43,6 +62,7 @@ internal class MediaPublisher(
         requestedName: String,
         cancellation: CancellationSignal = CancellationSignal(),
         deadlineExpired: () -> Boolean = { false },
+        listener: PublicationListener = PublicationListener.NONE,
         onProgress: (Long) -> Unit = {},
     ): PublicationResult {
         val name = PublicationName.parse(requestedName) ?: return PublicationResult.Failure(PublicationFailure.INVALID_NAME)
@@ -61,6 +81,7 @@ internal class MediaPublisher(
             }
 
             failure = PublicationFailure.CREATE_FAILED
+            listener.starting()
             // MediaStore assigns a unique on-disk name when inserting a new row.
             val uri = resolver.insert(downloads, ContentValues().apply {
                 put(DISPLAY_NAME, name.displayName)
@@ -73,6 +94,7 @@ internal class MediaPublisher(
             if (!entry.pending || entry.path != DESTINATION || entry.mimeType != name.mimeType ||
                 entry.displayName.isBlank()
             ) throw IOException("Unexpected pending entry metadata")
+            listener.pending(uri)
 
             failure = PublicationFailure.COPY_FAILED
             checkpoint()
@@ -85,6 +107,7 @@ internal class MediaPublisher(
             checkpoint()
             val copy = resolver.openInputStream(uri)?.use { fingerprint(it, bytes, ::checkpoint) }
             if (copy == null || !MessageDigest.isEqual(original, copy)) throw IOException("Pending file differs from source")
+            listener.verified(original, bytes)
 
             failure = PublicationFailure.COMMIT_FAILED
             checkpoint()

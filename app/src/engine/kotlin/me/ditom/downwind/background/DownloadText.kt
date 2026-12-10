@@ -47,6 +47,7 @@ internal fun DownloadUpdate.describe(context: Context): ProgressText {
 
 /** The message for a finished job and, when a file was committed, how to open it. */
 internal fun DownloadResult.describe(mimeType: String): Pair<String, SavedDownload?> {
+    if (retainedForResume) return "Download interrupted: ${interruption()} The downloaded data is kept. Resume to continue." to null
     var saved: SavedDownload? = null
     val message = when (val outcome = outcome) {
         is DownloadOutcome.Saved -> {
@@ -75,6 +76,23 @@ internal fun DownloadResult.describe(mimeType: String): Pair<String, SavedDownlo
     }
     return (if (stagingCleanupFailed) "$message Temporary file cleanup could not be confirmed." else message) to saved
 }
+
+private fun DownloadResult.interruption() = when (val outcome = outcome) {
+    is DownloadOutcome.Cancelled -> "Android stopped the background download."
+    is DownloadOutcome.TransferFailed -> when (outcome.reason) {
+        TransferFailure.DEADLINE -> "the transfer timed out."
+        TransferFailure.STORAGE -> "a file could not be written. Check available storage."
+        TransferFailure.UNEXPECTED_RESPONSE -> "YouTube refused or changed the media request."
+        else -> "the media connection failed."
+    }
+    is DownloadOutcome.PostprocessingFailed -> "the playback file could not be prepared. Check available storage."
+    is DownloadOutcome.PublicationFailed -> "the file could not be saved to Downloads. Check available storage."
+    else -> "the download stopped."
+}
+
+/** Shown when reopening finds a job that stopped with the app. */
+internal const val RECOVERED_MESSAGE =
+    "This download stopped when Downwind closed. The downloaded data is kept. Resume to continue."
 
 private fun TransferFailure.message() = when (this) {
     TransferFailure.DEADLINE -> "The transfer timed out. Fetch video information again to retry."

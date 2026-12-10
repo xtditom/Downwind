@@ -341,6 +341,9 @@ def open_once(url, limit, authorize, checkpoint, evidence, *, follow=False, allo
             evidence.update(http_status=response.status, headers_ms=round((monotonic() - started) * 1000))
             if follow and response.status in REDIRECT_STATUSES:
                 return None, None, redirect_location(response)  # Closes this connection unread.
+            if validator is not None and response.status == 200:
+                # RFC 9110 If-Range: a full response means the stored representation no longer matches.
+                raise TransferError("ARTIFACT_MISMATCH")
             if (byte_range is not None and response.status in (408, 500, 502, 503, 504)
                     and not response.headers.get_all("Retry-After")):
                 raise TransferError("INTERRUPTED")
@@ -364,18 +367,21 @@ def open_once(url, limit, authorize, checkpoint, evidence, *, follow=False, allo
 class RangeBody(io.RawIOBase):
     """Expose one contiguous, validated stream to the existing private-file writer."""
 
-    def __init__(self, url, total, authorize, checkpoint, evidence, content_type):
+    def __init__(self, url, total, authorize, checkpoint, evidence, content_type, *, offset=0, validator=None):
+        """A non-zero offset continues a retained representation and requires its stored validator."""
         if not 0 < total <= RANGE_STREAM_LIMIT:
             raise TransferError("SIZE_LIMIT")
+        if not 0 <= offset < total or offset and validator is None:
+            raise TransferError("ARTIFACT_MISMATCH")
         self.url = url
         self.total = total
         self.authorize = authorize
         self.checkpoint = checkpoint
         self.evidence = evidence
         self.content_type = content_type
-        self.offset = 0
+        self.offset = offset
         self.remaining = 0
-        self.validator = None
+        self.validator = validator
         self.body = None
         self.retries = 0
         evidence.update(completed_ranges=0, retries=0)
