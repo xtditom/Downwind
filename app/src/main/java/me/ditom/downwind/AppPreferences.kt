@@ -47,6 +47,7 @@ internal class AppPreferences(private val stored: SharedPreferences) {
     private var motionState by mutableStateOf(MotionChoice.parse(stored.getString(MOTION, null)))
     private var tipsState by mutableStateOf(stored.getBoolean(TIPS, true))
     private var hapticsState by mutableStateOf(readFlag(HAPTICS, true))
+    private var thumbnailsState by mutableStateOf(readFlag(THUMBNAILS, true))
 
     /** Theme, accent, typography and density. Change it with [changeAppearance]; [resetAppearance] restores defaults. */
     val appearance: Appearance get() = appearanceState
@@ -117,6 +118,17 @@ internal class AppPreferences(private val stored: SharedPreferences) {
             stored.edit { putBoolean(HAPTICS, value) }
         }
 
+    /**
+     * Show each video's picture, fetched from YouTube's image server. On by default, in every profile. It is an
+     * experience setting, so Reset appearance leaves it alone.
+     */
+    var thumbnails: Boolean
+        get() = thumbnailsState
+        set(value) {
+            thumbnailsState = value
+            stored.edit { putBoolean(THUMBNAILS, value) }
+        }
+
     private fun readFlag(key: String, default: Boolean) = Reader(stored).flag(key, default)
 
     private class Reader(private val stored: SharedPreferences) : PreferenceReader {
@@ -140,6 +152,7 @@ internal class AppPreferences(private val stored: SharedPreferences) {
         private const val MOTION = "motion"
         private const val TIPS = "tips"
         private const val HAPTICS = "haptics"
+        private const val THUMBNAILS = "thumbnails"
         private var instance: AppPreferences? = null
 
         fun get(context: Context) = instance ?: AppPreferences(

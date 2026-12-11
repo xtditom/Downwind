@@ -244,6 +244,8 @@ private fun ExperienceSettings(preferences: AppPreferences) {
     SwitchRow(stringResource(R.string.settings_haptics), preferences.haptics) { preferences.haptics = it }
     Hint(stringResource(R.string.settings_haptics_hint))
     SwitchRow(stringResource(R.string.settings_tips), preferences.tips) { preferences.tips = it }
+    SwitchRow(stringResource(R.string.settings_thumbnails), preferences.thumbnails) { preferences.thumbnails = it }
+    Hint(stringResource(R.string.settings_thumbnails_hint))
 }
 
 @Composable

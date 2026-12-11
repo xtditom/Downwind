@@ -19,10 +19,19 @@
     <string name="tab_history">History</string>
 
     <!-- Experience profiles -->
-    <string name="welcome_title">How much detail do you want?</string>
-    <string name="welcome_intro">All three have the same features. Pick how they are shown.</string>
-    <string name="welcome_recommended">Recommended for most people</string>
-    <string name="welcome_change">You can change this at any time in Extras or Settings.</string>
+    <string name="welcome_title">Choose your experience profile</string>
+    <string name="welcome_intro">All three profiles have the same features and share one queue, history and set of settings. They differ only in how much detail you see. Your downloads are never affected.</string>
+    <string name="welcome_continue">Continue</string>
+    <string name="profile_simple_1">Plain quality names and file sizes</string>
+    <string name="profile_simple_2">A sensible format picked for you</string>
+    <string name="profile_simple_3">Other formats stay one tap away</string>
+    <string name="profile_advanced_1">Resolution, frame rate, codec and container</string>
+    <string name="profile_advanced_2">Every format can be chosen</string>
+    <string name="profile_advanced_3">Friendly or technical quality names</string>
+    <string name="profile_full_1">Everything in Advanced</string>
+    <string name="profile_full_2">Stream identifiers and average bitrate</string>
+    <string name="profile_full_3">Media type and source details in the queue and history</string>
+    <string name="welcome_change">You can change this at any time in Extras.</string>
     <string name="profile_title">Experience profile</string>
     <string name="profile_simple">Simple</string>
     <string name="profile_simple_detail">Plain quality names, file sizes and a sensible choice picked for you. Other formats stay one tap away.</string>
@@ -38,15 +47,25 @@
     <string name="home_check">Check URL</string>
     <string name="home_hint">Paste a video link, or share it to Downwind from another app. Download only videos you are allowed to.</string>
     <string name="home_checking">Checking the link…</string>
+    <string name="home_checking_button">Checking…</string>
     <string name="home_cancel">Cancel</string>
     <string name="home_retry">Retry</string>
     <string name="home_no_formats">This video has no formats supported by this build.</string>
-    <string name="home_selected">Selected: %1$s · %2$s</string>
+    <string name="home_added">Added to queue</string>
+    <string name="home_view">View</string>
+    <string name="home_review">Review download</string>
+    <string name="size_about">About %1$s</string>
+    <string name="size_unknown">Size not known</string>
+    <string name="review_title">Review download</string>
+    <string name="review_quality">Quality</string>
+    <string name="review_format">Format</string>
+    <string name="review_size">Size</string>
+    <string name="review_saved">Saved to</string>
+    <string name="review_saved_value">Downloads/Downwind</string>
+    <string name="review_codecs">Codecs</string>
+    <string name="format_recommended">Recommended</string>
     <string name="home_download">Download</string>
     <string name="home_add">Add to queue</string>
-    <string name="home_confirm_download">Download?</string>
-    <string name="home_confirm_add">Add to queue?</string>
-    <string name="home_saved_to">Saved to Downloads/Downwind.</string>
     <string name="home_replace_title">Replace the link you entered?</string>
     <string name="home_replace_text">Current: %1$s\n\nShared: %2$s</string>
     <string name="home_replace">Replace</string>
@@ -87,11 +106,6 @@
     </plurals>
 
     <!-- Tips -->
-    <string name="tips_title">Tip</string>
-    <string name="tips_position">%1$d of %2$d</string>
-    <string name="tips_previous">Previous tip</string>
-    <string name="tips_next">Next tip</string>
-    <string name="tips_hide">Hide tips</string>
     <string name="tip_share">In another app, use Share and choose Downwind to fill in a video link.</string>
     <string name="tip_paste">Paste reads the clipboard only when you press it.</string>
     <string name="tip_check">Check URL only looks up the video. Nothing downloads until you confirm.</string>
@@ -100,7 +114,7 @@
     <string name="tip_more_options">After checking a link, More options for this download shows other formats without changing your profile.</string>
     <string name="tip_alternatives">Other formats under a quality lists the codecs and audio you can pick instead.</string>
     <string name="tip_terminology">Settings lets you choose friendly or technical quality names.</string>
-    <string name="tip_streams">Technical details under the selected format show its stream IDs and average bitrate.</string>
+    <string name="tip_streams">The review before a download shows its stream IDs and average bitrate.</string>
     <string name="tip_queue">In Downloads, you can pause, resume, cancel and reorder queued jobs.</string>
     <string name="tip_history">History opens and shares saved files. Removing an entry keeps the file.</string>
     <string name="tip_engine">If a link stops working, check for an engine update under Settings.</string>
@@ -162,6 +176,8 @@
     <string name="terminology_technical">Technical, such as 1080p and codec names</string>
     <string name="settings_terminology_hint">Used by Advanced and Full. Simple always uses friendly names.</string>
     <string name="settings_tips">Show tips on Home</string>
+    <string name="settings_thumbnails">Show thumbnails</string>
+    <string name="settings_thumbnails_hint">Shows each video\'s picture. It is loaded from YouTube\'s image server, i.ytimg.com, and cached on this device. Off, no picture is requested.</string>
     <string name="settings_haptics">Haptic feedback</string>
     <string name="settings_haptics_hint">A small tap when you choose an option or switch. Android\'s touch feedback setting still applies, and it does not depend on motion.</string>
     <string name="settings_accent">Accent</string>

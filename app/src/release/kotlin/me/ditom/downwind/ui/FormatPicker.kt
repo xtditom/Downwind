@@ -1,5 +1,11 @@
 package me.ditom.downwind.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,8 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
 import me.ditom.downwind.ExperienceProfile
 import me.ditom.downwind.HomeViewModel
 import me.ditom.downwind.R
@@ -29,27 +34,57 @@ import me.ditom.downwind.engine.YouTubeFormat
 import me.ditom.downwind.engine.YouTubeListing
 import me.ditom.downwind.presentation.Details
 import me.ditom.downwind.presentation.FormatGroup
+import me.ditom.downwind.presentation.MotionLevel
+import me.ditom.downwind.presentation.SizeKind
 import me.ditom.downwind.presentation.averageKbps
 import me.ditom.downwind.presentation.details
 import me.ditom.downwind.presentation.formatGroups
+import me.ditom.downwind.presentation.motionMillis
+import me.ditom.downwind.presentation.sizeKind
+import me.ditom.downwind.ui.components.LocalHaptics
+import me.ditom.downwind.ui.components.SegmentedControl
+import me.ditom.downwind.ui.components.SelectionMark
+import me.ditom.downwind.ui.components.choiceRow
+import me.ditom.downwind.ui.theme.Downwind
+import me.ditom.downwind.ui.theme.MotionTokens
 
-/** The choices of one listing, grouped by quality. How much each row says follows the profile. */
+private enum class Kind { VIDEO, AUDIO }
+
+/**
+ * The choices of one listing, grouped by quality, with Video and Audio only kept apart. How much each row says
+ * follows the profile; the choices and their order are the same in all three.
+ */
 @Composable
 internal fun FormatPicker(model: HomeViewModel, listing: YouTubeListing) {
     val experience = LocalExperience.current
+    val spacing = Downwind.spacing
     val shown = details(experience.profile, model.temporaryAdvanced)
     val formats = listing.metadata.formats
     val groups = formatGroups(formats)
-    Column(Modifier.selectableGroup()) {
-        val (video, audio) = groups.partition { it.height != null }
-        if (video.isNotEmpty()) SectionTitle(stringResource(R.string.format_video), Modifier.padding(top = 8.dp))
-        video.forEach { Group(model, it, shown) }
-        if (audio.isNotEmpty()) SectionTitle(stringResource(R.string.format_audio), Modifier.padding(top = 8.dp))
-        audio.forEach { Group(model, it, shown) }
+    val (video, audio) = groups.partition { it.height != null }
+    // Opens on the kind of the preselected choice, and remembers where the user went.
+    var kind by rememberSaveable(listing.videoId) {
+        mutableStateOf(if (model.selected != null && model.selected?.videoCodec == null) Kind.AUDIO else Kind.VIDEO)
     }
-    if (experience.profile == ExperienceProfile.SIMPLE && formats.any { !it.recommended }) {
-        TextButton(onClick = model::toggleTemporaryAdvanced) {
-            Text(stringResource(if (model.temporaryAdvanced) R.string.format_fewer else R.string.format_more))
+    if (video.isEmpty()) kind = Kind.AUDIO
+    if (audio.isEmpty()) kind = Kind.VIDEO
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.s)) {
+        if (video.isNotEmpty() && audio.isNotEmpty()) {
+            SegmentedControl(
+                options = Kind.entries,
+                selected = kind,
+                label = { stringResource(if (it == Kind.VIDEO) R.string.format_video else R.string.format_audio) },
+                onSelect = { kind = it },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(spacing.s)) {
+            (if (kind == Kind.VIDEO) video else audio).forEach { Group(model, it, shown) }
+        }
+        if (experience.profile == ExperienceProfile.SIMPLE && formats.any { !it.recommended }) {
+            TextButton(onClick = model::toggleTemporaryAdvanced) {
+                Text(stringResource(if (model.temporaryAdvanced) R.string.format_fewer else R.string.format_more))
+            }
         }
     }
 }
@@ -60,41 +95,72 @@ private fun Group(model: HomeViewModel, group: FormatGroup, shown: Details) {
     val key = "${group.height}-${group.highFrameRate}"
     val expanded = shown.alternatives && key in model.expandedGroups
     val closed = group.collapsed(model.selected)
-    (if (expanded) group.choices else closed).forEach { FormatRow(model, it, shown) }
-    val others = group.choices.size - closed.size
-    if (shown.alternatives && others > 0) {
-        val height = group.height
-        val name = if (height == null) stringResource(R.string.format_audio_group)
-        else qualityName(height, group.highFrameRate, group.choices.first().fps, experience.terminology)
+    val spacing = Downwind.spacing
+    val several = group.choices.size > 1
+    closed.forEach { FormatRow(model, it, shown, several) }
+    val others = group.choices - closed.toSet()
+    if (shown.alternatives && others.isNotEmpty()) {
+        val motion = experience.motion
+        val millis = motionMillis(MotionTokens.EXPANDABLE, motion)
+        val animates = motion != MotionLevel.NONE
+        AnimatedVisibility(
+            expanded,
+            enter = if (animates) expandVertically(tween(millis)) + fadeIn(tween(millis)) else expandVertically(tween(0)),
+            exit = if (animates) shrinkVertically(tween(millis)) + fadeOut(tween(millis)) else shrinkVertically(tween(0)),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.s)) { others.forEach { FormatRow(model, it, shown, several) } }
+        }
+        val name = if (group.height == null) stringResource(R.string.format_audio_group)
+        else qualityName(group.height, group.highFrameRate, group.choices.first().fps, experience.terminology)
         TextButton(onClick = { model.toggleGroup(key) }) {
             Text(
                 if (expanded) stringResource(R.string.format_hide_other, name)
-                else stringResource(R.string.format_other, name, others),
+                else stringResource(R.string.format_other, name, others.size),
             )
         }
     }
 }
 
 @Composable
-private fun FormatRow(model: HomeViewModel, format: YouTubeFormat, shown: Details) {
+private fun FormatRow(model: HomeViewModel, format: YouTubeFormat, shown: Details, markRecommended: Boolean) {
     val selected = model.selected == format
     val terminology = LocalExperience.current.terminology
+    val haptics = LocalHaptics.current
+    val spacing = Downwind.spacing
     Row(
         Modifier.fillMaxWidth()
-            .selectable(selected = selected, role = Role.RadioButton, onClick = { model.select(format) })
-            .heightIn(min = 48.dp)
-            .padding(vertical = 8.dp),
+            .choiceRow(selected)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = { haptics.tick(); model.select(format) })
+            .heightIn(min = 56.dp)
+            .padding(horizontal = spacing.m, vertical = spacing.s),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(spacing.m),
     ) {
-        RadioButton(selected = selected, onClick = null)
-        Column {
-            Text("${formatTitle(format, terminology)} · ${fileSize(format.bytes)}")
+        SelectionMark(selected)
+        Column(Modifier.weight(1f)) {
+            Text(formatTitle(format, terminology), style = MaterialTheme.typography.titleSmall)
+            Hint(sizeText(format))
             // A choice that is not the recommended one needs its codecs to be told apart from it.
             if (shown.codecs || !format.recommended) Hint(codecLine(format))
             if (!format.playable) Unplayable(stringResource(R.string.format_unplayable))
         }
+        // Only where there is something to choose between; a lone choice is not "recommended" over anything.
+        if (format.recommended && markRecommended) {
+            Text(
+                stringResource(R.string.format_recommended),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
+}
+
+/** "About 145 MB" for a merged or rewrapped file, the plain size only when it is exactly known. */
+@Composable
+internal fun sizeText(format: YouTubeFormat): String = when (sizeKind(format)) {
+    SizeKind.EXACT -> fileSize(format.bytes)
+    SizeKind.ABOUT -> stringResource(R.string.size_about, fileSize(format.bytes))
+    SizeKind.UNKNOWN -> stringResource(R.string.size_unknown)
 }
 
 @Composable
@@ -104,10 +170,10 @@ internal fun Unplayable(text: String) {
 
 /** Full's grouped technical information about the selected choice. */
 @Composable
-internal fun TechnicalDetails(listing: YouTubeListing, format: YouTubeFormat) {
+internal fun TechnicalDetails(listing: YouTubeListing, format: YouTubeFormat, showCodecs: Boolean = true) {
     var open by rememberSaveable { mutableStateOf(false) }
     ExpandableSection(stringResource(R.string.format_technical), open, { open = !open }) {
-        Hint(codecLine(format))
+        if (showCodecs) Hint(codecLine(format))
         val ids = listing.streamIds(format)
         if (ids.isNotEmpty()) Hint(stringResource(R.string.format_stream_ids, ids.joinToString(" + ")))
         averageKbps(format.bytes, listing.metadata.durationSeconds)?.let {

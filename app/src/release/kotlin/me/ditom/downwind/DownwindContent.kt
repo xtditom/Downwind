@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -29,7 +30,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -41,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -62,6 +67,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.launch
 import me.ditom.downwind.engine.SharedLink
 import me.ditom.downwind.presentation.DownloadsTab
 import me.ditom.downwind.presentation.MotionLevel
@@ -84,9 +90,12 @@ import me.ditom.downwind.ui.StatusButton
 import me.ditom.downwind.ui.StatusDialog
 import me.ditom.downwind.ui.WelcomeScreen
 import me.ditom.downwind.ui.components.LocalHaptics
+import me.ditom.downwind.ui.components.LocalThumbnailsEnabled
 import me.ditom.downwind.ui.components.rememberHaptics
 import me.ditom.downwind.ui.rememberExperience
+import me.ditom.downwind.ui.theme.Downwind
 import me.ditom.downwind.ui.theme.MotionTokens
+import me.ditom.downwind.ui.theme.Radii
 
 private val models = viewModelFactory {
     initializer { ShellViewModel(createSavedStateHandle()) }
@@ -124,15 +133,13 @@ internal fun DownwindContent(activity: ComponentActivity) {
         }
     }
 
-    if (preferences.profile == null) {
-        WelcomeScreen { preferences.profile = it }
-        return
-    }
     CompositionLocalProvider(
         LocalExperience provides rememberExperience(activity, preferences),
         LocalHaptics provides rememberHaptics(preferences.haptics),
+        LocalThumbnailsEnabled provides preferences.thumbnails,
     ) {
-        Shell(activity, shell, home, library, preferences)
+        if (preferences.profile == null) WelcomeScreen { preferences.profile = it }
+        else Shell(activity, shell, home, library, preferences)
     }
 }
 
@@ -172,6 +179,20 @@ private fun Shell(
         }
     }
     LaunchedEffect(shell.extrasOpen) { if (shell.extrasOpen) focus.clearFocus() }
+    // The picture store follows the setting at once (a switch-off cancels fetches in flight) and rests while away.
+    val thumbnails = remember(activity) { me.ditom.downwind.thumbnails.Thumbnails.get(activity) }
+    LaunchedEffect(preferences.thumbnails) { thumbnails.setEnabled(preferences.thumbnails) }
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> thumbnails.resume()
+                Lifecycle.Event.ON_STOP -> thumbnails.trimMemory()
+                else -> Unit
+            }
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
+    }
     // Settings and About start complete each time they are opened, not as they were last left.
     LaunchedEffect(shell.overlay) {
         if (shell.overlay == Overlay.NONE) {
@@ -196,6 +217,18 @@ private fun Shell(
     val jobs = activeJobCount(library.queue)
     val active = library.queue.active
     val openQueue = { shell.openDownloads(DownloadsTab.QUEUE) }
+    // After Start the app stays on Home and says so; View opens the queue.
+    val scope = rememberCoroutineScope()
+    val addedText = stringResource(R.string.home_added)
+    val viewText = stringResource(R.string.home_view)
+    val added: () -> Unit = {
+        scope.launch {
+            snackbars.currentSnackbarData?.dismiss()
+            if (snackbars.showSnackbar(addedText, actionLabel = viewText, duration = SnackbarDuration.Short) ==
+                SnackbarResult.ActionPerformed
+            ) openQueue()
+        }
+    }
     val extrasFocus = remember { FocusRequester() }
     val dock = DockActions(shell::openHome, { shell.openDownloads() }, shell::openExtras, extrasFocus)
     // The strip points at the queue, so it is hidden while the queue itself is what is on screen.
@@ -244,7 +277,18 @@ private fun Shell(
                     )
                 }
             },
-            snackbarHost = { SnackbarHost(snackbars) },
+            snackbarHost = {
+                SnackbarHost(snackbars) { data ->
+                    Snackbar(
+                        data,
+                        shape = RoundedCornerShape(Radii.medium),
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        actionColor = Downwind.colors.accentStrong,
+                        dismissActionContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
             contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout),
             bottomBar = {
                 if (!rail && primaryShown && !keyboard) Column(
@@ -279,7 +323,7 @@ private fun Shell(
                                     SettingsScreen(engine, preferences, shell.category, shell::categoryShown)
                                 Overlay.ABOUT.name -> AboutScreen(activity, shell.section, shell::sectionShown)
                                 Primary.HOME.name ->
-                                    HomeScreen(activity, home, preferences, onAdded = openQueue)
+                                    HomeScreen(activity, home, preferences, onAdded = added)
                                 else -> DownloadsScreen(
                                     activity, library, shell.tab, shell::selectTab, onHome = shell::openHome,
                                 )

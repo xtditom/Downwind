@@ -53,3 +53,20 @@ internal fun codecLine(format: YouTubeFormat): String {
 @Composable
 internal fun storedTitle(suffix: String, terminology: Terminology): String =
     YouTubeFormat.fromSuffix(suffix)?.let { formatTitle(it, terminology) } ?: suffix
+
+/** "FHD 1080p" or "AAC-LC audio": the choice named without its file type. */
+@Composable
+internal fun formatQuality(format: YouTubeFormat, terminology: Terminology): String {
+    val height = format.height
+    if (format.videoCodec != null && height != null) return qualityName(height, format.fps > 30, format.fps, terminology)
+    return if (terminology == Terminology.TECHNICAL) format.audio.label else stringResource(R.string.format_audio_friendly, container(format))
+}
+
+@Composable
+internal fun formatContainer(format: YouTubeFormat): String = container(format)
+
+/** "3:07" or "1:02:03"; null when the length is not known. */
+internal fun durationText(seconds: Long?): String? = seconds?.let {
+    if (it >= 3600) java.lang.String.format(java.util.Locale.ROOT, "%d:%02d:%02d", it / 3600, (it / 60) % 60, it % 60)
+    else java.lang.String.format(java.util.Locale.ROOT, "%d:%02d", it / 60, it % 60)
+}

@@ -71,3 +71,15 @@ internal const val DEFAULT_HEIGHT = 1080
 internal fun averageKbps(bytes: Long, durationSeconds: Long?): Long? =
     if (durationSeconds == null || durationSeconds <= 0 || bytes <= 0) null
     else (bytes * 8 / 1000.0 / durationSeconds).toLong()
+
+/**
+ * How far a shown size can be trusted. The listed sizes are exact sums of source streams, but the saved file is built
+ * from them: pictures and sound are merged and audio is rewrapped, so the real file differs a little. A size is
+ * [EXACT] only for a stream saved as it arrived, which this app does not offer today.
+ */
+internal enum class SizeKind { EXACT, ABOUT, UNKNOWN }
+
+internal fun sizeKind(format: YouTubeFormat) = when {
+    format.bytes <= 0 -> SizeKind.UNKNOWN
+    else -> SizeKind.ABOUT
+}

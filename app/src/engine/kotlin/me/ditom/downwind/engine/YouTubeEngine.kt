@@ -107,6 +107,8 @@ internal data class YouTubeFormat(
 
 internal data class YouTubeMetadata(
     val title: String,
+    /** The uploader's display name, when the extractor read one. For people to read; never used in a path or address. */
+    val channel: String?,
     val durationSeconds: Long?,
     val formatCount: Int,
     val formats: List<YouTubeFormat>,
@@ -562,6 +564,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         }
         val metadata = YouTubeMetadata(
             title = report.getString("title"),
+            channel = cleanChannel(report.optString("channel")),
             durationSeconds = report.optLong("duration").takeIf { it > 0 },
             formatCount = report.getInt("format_count"),
             formats = plans.keys.toList(),
@@ -631,3 +634,8 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             instance ?: YouTubeEngine(context.applicationContext).also { instance = it }
     }
 }
+
+/** A channel name safe to show: control characters become spaces, whitespace collapses, 100 characters at most, null when empty. */
+internal fun cleanChannel(raw: String?): String? = raw
+    ?.map { if (it.isISOControl() || it in "\u200B\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069") ' ' else it }
+    ?.joinToString("")?.trim()?.replace(Regex("\\s+"), " ")?.take(100)?.trim()?.takeIf { it.isNotEmpty() }

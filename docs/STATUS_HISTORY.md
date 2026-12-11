@@ -2,6 +2,58 @@
 
 Completed checkpoints, newest first, as they were recorded. Statements about limitations, approvals, uncommitted work and next steps are historical; the [current checkpoint](STATUS.md) supersedes them. Phases before 1.2E.11 are in the [earlier timeline](#earlier-phases).
 
+## Historical Phase 1.2E.30C Stage 2 checkpoint
+
+**Milestone** — Phase 1.2E.30C, public branding, AeroFlow Fusion identity and interface refinement, **Stage 2 of 5: components and infrastructure**, December 12, 2026. Approved by the owner after review (with the corrections listed below) and committed locally as `c245ae5` (not pushed). Stage 1 is committed locally as `1371342` ([its checkpoint](STATUS_HISTORY.md#historical-phase-12e30c-stage-1-checkpoint)); the baseline before the phase is `f3c4906` (1.2E.30A).
+
+**The app today** — public single YouTube videos, typed, pasted or shared in; video or audio formats up to 2160p; a sequential queue with pause, resume and recovery; a History of completed downloads; engine updates with rollback; Simple, Advanced and Full experience profiles; System, Light, Dark and OLED themes with accent, gradient, typography, density, motion and haptic settings. `arm64-v8a`, Android 10+. Unpublished; the `release` APK is unsigned.
+
+**Approved scope** — Phase 1.2E.30C in five stages, one at a time with a review after each ([stages and decisions](DESIGN_SYSTEM.md#visual-identity-aeroflow-fusion-phase-12e30c)). Stages 1 and 2 are done. Stage 3 started after this review.
+
+*What changed in Stage 2.* Details and provisional values: [design system](DESIGN_SYSTEM.md#implemented-in-stage-2).
+- **Dock.** A custom AeroFlow dock and rail replace the stock bar: a neutral lifted marker with a thin accent edge that stretches toward the new destination and settles, an icon lift, a Downloads nudge when a job is added, a custom badge, labels hidden at font scale 1.5 or more. The dock hides while the keyboard is open. The active-download strip is restyled, hidden on the Queue tab and sits at the bottom of the content in landscape.
+- **Extras.** A translucent panel (at most 360 dp wide, also in landscape) with the logo, wordmark, version, prototype status, a segmented profile control and two connected trees, Settings (Appearance, Experience, Engine & Updates) and About (Privacy, License, Source code), always open, no arrows. Keyboard focus stays inside the panel and returns to the dock's Extras item on close.
+- **Settings.** One scrolling page. Appearance: theme, accent (six presets, Monochrome, Custom with a hex field and hue slider), dynamic colours (Android 12+, accent only, off by default), gradients, typography, density, a live preview and **Reset appearance** (scoped to those settings). Experience: profile, quality names, motion, **haptic feedback** (new, on by default, independent of motion) and tips. Choosing a category from Extras scrolls to it and moves accessibility focus to its heading.
+- **Manrope** (headings, wordmark and labels; body text stays on the system font) is bundled as a Latin subset, 57,292 bytes. Source, hashes and licence terms: [release engine](RELEASE_ENGINE.md#manrope-font). The notice ships in the APK assets.
+- **Thumbnails** infrastructure only, shown nowhere yet: a bounded generic store (memory by bytes, 10 MiB disk cache, de-duplicated requests, backoff and a store-wide pause on repeated failures, cancellation when switched off) and the YouTube address rule from the 11-character video ID. The **Show thumbnails** control arrives with the first screen that shows a thumbnail (Stage 3).
+- No dependency, permission, engine, queue, storage or notification change. The logo licence requirement stays open ([release engine](RELEASE_ENGINE.md#open-blockers)).
+
+*Evidence.*
+- JVM: 135 tests pass (96 before, 39 new: motion levels and the strip rule, thumbnail policy, failure tracking, disk cache and store). `assembleDebug`, `assembleRelease`, `assembleInternal` and the three lint tasks (15 warnings each, same as Stage 1) pass. The release APK check and the 16 KB check pass for `release` and `internal`; the font and the licence text are in the APK, no `branding/` entry, permissions unchanged.
+- Sizes, Stage 1 to Stage 2 (bytes): `release` 18,624,210 to 18,751,723 (+127,513); `internal` 18,632,470 to 18,759,431 (+126,961); `debug` 62,805,169 to 62,713,164 (−92,005, not investigated). Installed `internal` code directory on the Infinix 37,143 to 37,267 KiB (+124), libraries unchanged.
+- **Performance.** Infinix X6837, Android 13, unlocked and USB powered, font scale 0.85, animations on, in-place installs of the owner's installation (signer digest matched, no `DownloadService` before any install or force-stop). Three Stage 2 runs and one A/B; they do not agree, and the reason is the phone's code-optimisation state, not the app:
+
+| | E30A | Stage 1 | Stage 2, first run (10 min after install) | Stage 2, second run (20 min after another install) |
+| --- | --- | --- | --- | --- |
+| Cold start, median (range) of 10, ms | 250 (244 to 286) | 252 (247 to 291) | 269.5 (253 to 336) | 411 (385 to 449) |
+| Warm start, median (range) of 10, ms | 60.5 (53 to 82) | 65.5 (58 to 203) | 72.5 (59 to 80) | 61 (55 to 82) |
+| Idle PSS on Home, KB | 133,940 | 127,122 | 129,926 | 120,076 |
+| Frames over one navigation pass | 742, 4 janky (0.54 %), p50/p90/p95/p99 8/10/10/17 ms | 739, 4 janky (0.54 %), 8/10/11/19 ms | 833, 7 janky (0.84 %), 9/13/14/23 ms | 820, 11 janky (1.34 %), 9/13/14/18 ms |
+| PSS after that pass, KB | 188,139 | 182,527 | 174,059 | 164,085 |
+
+  - **Equal-condition A/B.** E30A and Stage 2 were each installed in place, left 60 s, then measured (10 cold starts, 10 warm). Cold start, E30A median about 370 ms (340 to 414), Stage 2 about 460 ms (456 to 486): Stage 2 was roughly 90 ms slower from a freshly installed state. Warm start, E30A 62.5 ms, Stage 2 58 ms: no difference.
+  - **After more launches.** Later, Stage 2 cold starts fell to 267 to 283 ms and stayed about 272 ms after switching the typography to System and back, so the font is not the cause. E30A after 40 cold starts still read about 335 ms (327 to 403). The two builds were not measured at the same time since install, so this does not settle the comparison.
+  - **Reading.** The owner's earlier 250 ms median came from a build that had run for hours. A forced `cmd package compile -m speed-profile -f` left the app at `verify` (it found no profile) and was slower still (321 to 376 ms), so it was not repeated. Cold start on this phone swings by more than 100 ms with the optimisation state, so a difference under that cannot be claimed either way. Warm start, idle memory and the frame percentiles (p99 17, 19, 23, 18 ms) show no steady regression; the janky-frame count is 4, 4, 7 and 11 of about 800, too few to separate from noise. A Macrobenchmark with a baseline profile (Stage 5) would make cold start repeatable.
+  - Limits: one device, no macrobenchmark, USB powered, an empty Queue and History, active-download memory not measured, and the order of runs after an install matters.
+- Device checks (owner's installation): Home dock, Extras, Settings Appearance and the reset dialog in Light, Dark and OLED; Extras at font scale 2.0 (dock icon only, stacked profile control, no mid-word break), in landscape (panel 360 dp) and with the keyboard open (dock hidden, Check URL visible); dock marker stretch and settle at 8× animation time; custom accent (yellow, black labels), invalid hex rejected; dynamic colours on; Tab-key focus staying inside Extras; **Reset appearance** returned theme, accent, typography and density to the defaults while profile (Full), motion (Follow system) and tips (off) stayed. Screenshots: `.native-work/phase-1.2E.30C/stage2/shots/` (final set in `final/`; the files named `appearance-preview-*` show the Experience section, because the scroll went past the preview).
+
+*Not verified.* Haptics (nothing felt or measured); the active-download strip rule and the badge or nudge while a job runs (no download was run without approval; only a pure-function test); the Reduced-motion fade of the dock and segmented markers (implemented, not seen); TalkBack; thumbnails on a device (store logic is JVM-tested; the Android fetch and decode were not run, and nothing shows them yet); the Welcome screen and the Realme C25s (not connected); instrumented tests (they would replace the owner's installation). Initial focus on the close button shows only after the first Tab (the keyboard focus highlight is not drawn before a key press).
+
+*Corrections after review.* The primary button was the one saturated element on graphite screens: its fill keeps 82 % of the seed's saturation now and the gradient shifts 6 degrees (was 10) and 3 % lightness (was 4), with contrast unchanged (tests cover every theme and accent). It is still the strongest colour on a screen, as intended for the main action; judge it on the screenshots (`appearance-preview-*`, `final/`). The screenshots named `appearance-preview-*` showed the Experience section by mistake; they are now `experience-*`, and the new `appearance-preview-*` files show the live preview.
+
+*Known gaps.*
+- Density changes only the screens that use the spacing tokens (Settings, Extras, dock); Home, Downloads, Queue and History still use fixed values until Stages 3 and 4.
+- Privacy, License and Source code keep their E30A destinations until Stage 4; Home, Downloads, Queue, History and the Status Center are otherwise as Stage 1 left them.
+- The primary button's gradient reads as fairly saturated blue next to the graphite surfaces in the preview; check it on review ([provisional](DESIGN_SYSTEM.md#provisional)).
+- All limitations of 1.2E.30A stand except the Extras focus trap, which is now implemented.
+
+*Device state.* The `internal` build of Stage 2 is installed in place on the Infinix. The theme is Follow system, profile Full, motion Follow system, tips off, default accent, typography and density; font scale 0.85, rotation portrait, animation scale 1 and stay-awake restored. Nothing was downloaded; `Download/Downwind` was not touched. While capturing screenshots the app once left the foreground, so a first set of captures showed the phone's launcher (private, local only). I deleted those files and recaptured with a foreground check. The scripted taps that ran in that window match visible text only, and none of the labels used appeared on the launcher page, but I did not check their output at the time. The Realme still holds 1.2E.29.
+
+*Local records.* Baseline method and numbers: `.native-work/phase-1.2E.30C/baseline/README.md`. The font sources are in `.native-work/phase-1.2E.30C/manrope/`.
+
+*Found later, in Stage 3.* The Stage 2 navigation pass did not exercise the Extras panel enough to show its cost: opening it dropped about 45 % of frames on the Infinix (a rounded clip on the tall panel). It was fixed in Stage 3 ([checkpoint](STATUS.md)); the Stage 2 frame figures above are not evidence about that panel.
+
+
 ## Historical Phase 1.2E.30C Stage 1 checkpoint
 
 **Milestone** — Phase 1.2E.30C, public branding, AeroFlow Fusion identity and interface refinement, **Stage 1 of 5: branding and foundations**, December 12, 2026. Approved by the owner after review and committed locally as `1371342` (not pushed). The baseline is `f3c4906` (1.2E.30A, approved by the owner and committed).

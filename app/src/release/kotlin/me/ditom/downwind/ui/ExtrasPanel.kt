@@ -136,7 +136,7 @@ private fun Panel(
     Column(
         Modifier.fillMaxHeight().width(panelWidth)
             .semantics { paneTitle = title }
-            .frosted(shape, opacity = 0.985f)
+            .frosted(shape, opacity = 0.985f, clipped = false)
             // Focus can move around inside the panel, never out to the screen behind it.
             .focusProperties { onExit = { cancelFocusChange() } }
             .focusGroup()

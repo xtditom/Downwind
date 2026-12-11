@@ -40,3 +40,13 @@ internal enum class Tip(val profiles: Set<ExperienceProfile> = ExperienceProfile
 }
 
 internal fun tipsFor(profile: ExperienceProfile) = Tip.entries.filter { profile in it.profiles }
+
+/**
+ * Whether the tip on Home may move to the next one. It never moves while the user is typing or has a lookup or a
+ * listing in front of them, while the screen is not in front, while the tip is pressed, when motion is off, or while
+ * a screen reader is exploring (then nothing on screen changes by itself).
+ */
+internal fun tipMayRotate(
+    typing: Boolean, lookupActive: Boolean, listingShown: Boolean, resumed: Boolean, pressed: Boolean,
+    motionOff: Boolean, touchExploration: Boolean,
+) = !typing && !lookupActive && !listingShown && resumed && !pressed && !motionOff && !touchExploration

@@ -657,9 +657,13 @@ def read_metadata(url, transport, evaluate, diagnostics=None, *,
         projected = format_summary(info.get("formats"))
         if diagnostics is not None:
             diagnostics.projected_formats = projected["format_count"]
+        # The uploader's display name, read from the same extracted record. It is text for people only.
+        channel = info.get("channel") or info.get("uploader")
+        channel = re.sub(r"(?i)(?:(?:[a-z][a-z0-9+.-]*:)?//|www\.)\S+", "", channel) if isinstance(channel, str) else ""
         return {
             "video_id": video_id,
             "title": " ".join(title.split())[:256],
+            "channel": " ".join(channel.split())[:100],
             "duration": positive_number(info.get("duration"), 2**31 - 1),
             **projected,
             **({"private_pair": reference_pair(info.get("formats") or [], qualified_only=qualified_only)}

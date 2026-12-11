@@ -1,18 +1,25 @@
 package me.ditom.downwind.ui
 
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,35 +27,51 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import me.ditom.downwind.R
 import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.Tip
+import me.ditom.downwind.presentation.tipMayRotate
 import me.ditom.downwind.presentation.tipsFor
+import me.ditom.downwind.ui.theme.Downwind
+import me.ditom.downwind.ui.theme.MotionTokens
 
 private const val ROTATE_MILLIS = 8_000L
 
 /**
- * One local tip at a time. It moves on by itself only while Home is in front, the user is not typing and has
- * not stepped through the tips by hand, and motion is allowed. Changes are not announced.
+ * One quiet tip at the bottom of Home. It wraps, keeps the height of the longest tip so nothing moves when it changes,
+ * and has no controls: whether tips show at all is a setting. It changes by itself only while [tipMayRotate] allows,
+ * and is not announced. With a screen reader exploring, it does not change on its own.
  */
 @Composable
-internal fun TipsCard(activity: ComponentActivity, interacting: Boolean, onHide: () -> Unit) {
+internal fun HomeTip(
+    activity: ComponentActivity, typing: Boolean, lookupActive: Boolean, listingShown: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val experience = LocalExperience.current
+    val spacing = Downwind.spacing
     val tips = tipsFor(experience.profile)
+    val texts = tips.map { stringResource(it.text) }
     var index by rememberSaveable { mutableIntStateOf(0) }
-    var manual by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf(false) }
+    val exploring = rememberTouchExploration()
     val shown = index.mod(tips.size)
-    val rotating = !interacting && !manual && experience.motion != MotionLevel.NONE
+    val rotating = tipMayRotate(
+        typing, lookupActive, listingShown, resumed = true, pressed = pressed,
+        motionOff = experience.motion == MotionLevel.NONE, touchExploration = exploring,
+    )
     LaunchedEffect(rotating, tips.size) {
         if (!rotating) return@LaunchedEffect
+        // Only while Home is in front; the loop is cancelled when the app stops and starts over when it is back.
         activity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 delay(ROTATE_MILLIS)
@@ -56,33 +79,42 @@ internal fun TipsCard(activity: ComponentActivity, interacting: Boolean, onHide:
             }
         }
     }
-    val step = { by: Int ->
-        manual = true
-        index = (shown + by).mod(tips.size)
-    }
-    ItemCard {
-        SectionTitle(stringResource(R.string.tips_title))
-        Crossfade(
-            targetState = tips[shown],
-            animationSpec = if (experience.motion == MotionLevel.FULL) tween(300) else snap(),
-            label = "tip",
-        ) { Text(stringResource(it.text)) }
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End,
-        ) {
-            TextButton(onClick = onHide) { Text(stringResource(R.string.tips_hide)) }
-            Spacer(Modifier.weight(1f))
-            Hint(stringResource(R.string.tips_position, shown + 1, tips.size))
-            IconButton(onClick = { step(-1) }) {
-                Icon(painterResource(R.drawable.ic_expand), stringResource(R.string.tips_previous), Modifier.rotate(90f))
-            }
-            IconButton(onClick = { step(1) }) {
-                Icon(painterResource(R.drawable.ic_expand), stringResource(R.string.tips_next), Modifier.rotate(-90f))
+    val bar = MaterialTheme.colorScheme.outlineVariant
+    Row(
+        modifier.fillMaxWidth().height(IntrinsicSize.Min)
+            .pointerInput(Unit) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }) },
+        horizontalArrangement = Arrangement.spacedBy(spacing.m),
+    ) {
+        Box(Modifier.width(2.dp).fillMaxHeight().background(bar))
+        Box(Modifier.padding(vertical = spacing.xs)) {
+            // The longest tip, invisible, fixes the height for all of them.
+            Text(
+                texts.maxBy { it.length }, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.alpha(0f).clearAndSetSemantics {},
+            )
+            Crossfade(
+                targetState = shown,
+                animationSpec = if (experience.motion == MotionLevel.NONE) snap() else tween(
+                    me.ditom.downwind.presentation.motionMillis(MotionTokens.TIP_CROSSFADE, experience.motion),
+                ),
+                label = "tip",
+            ) {
+                Text(texts[it], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
+}
+
+@Composable
+private fun rememberTouchExploration(): Boolean {
+    val manager = LocalContext.current.getSystemService(AccessibilityManager::class.java)
+    var on by remember { mutableStateOf(manager.isTouchExplorationEnabled) }
+    DisposableEffect(manager) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { on = it }
+        manager.addTouchExplorationStateChangeListener(listener)
+        onDispose { manager.removeTouchExplorationStateChangeListener(listener) }
+    }
+    return on
 }
 
 private val Tip.text

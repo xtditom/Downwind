@@ -4,12 +4,40 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import me.ditom.downwind.presentation.MotionLevel
+import me.ditom.downwind.presentation.motionMillis
+import me.ditom.downwind.presentation.travels
+import me.ditom.downwind.ui.components.frosted
+import me.ditom.downwind.ui.theme.Downwind
+import me.ditom.downwind.ui.theme.MotionTokens
+import me.ditom.downwind.ui.theme.Radii
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,21 +69,26 @@ private val StatusLevel.label
         StatusLevel.READY -> R.string.status_ready
     }
 
-/** Each state has its own shape, so colour is never the only difference. */
+/**
+ * Each state has its own shape and its own colour, so neither is the only cue. The colours are the theme's status
+ * colours and never follow the accent: ready is green, attention amber, problem red, unknown grey and checking blue.
+ */
 @Composable
 internal fun StatusGlyph(level: StatusLevel, description: String?) {
+    val colors = Downwind.colors
     if (level == StatusLevel.CHECKING) {
         CircularProgressIndicator(
             Modifier.size(22.dp).semantics { if (description != null) contentDescription = description },
+            color = colors.info,
             strokeWidth = 2.dp,
         )
         return
     }
     val (icon, color) = when (level) {
-        StatusLevel.READY -> R.drawable.ic_status_ready to MaterialTheme.colorScheme.onSurface
-        StatusLevel.ATTENTION -> R.drawable.ic_status_attention to MaterialTheme.colorScheme.tertiary
-        StatusLevel.PROBLEM -> R.drawable.ic_status_problem to MaterialTheme.colorScheme.error
-        else -> R.drawable.ic_status_unknown to MaterialTheme.colorScheme.onSurfaceVariant
+        StatusLevel.READY -> R.drawable.ic_status_ready to colors.success
+        StatusLevel.ATTENTION -> R.drawable.ic_status_attention to colors.warning
+        StatusLevel.PROBLEM -> R.drawable.ic_status_problem to colors.error
+        else -> R.drawable.ic_status_unknown to colors.unknown
     }
     Icon(painterResource(icon), description, tint = color)
 }
@@ -67,8 +100,8 @@ internal fun StatusButton(level: StatusLevel, onClick: () -> Unit) {
 }
 
 /**
- * What is currently known, without starting the engine or making a request. Only "Check engine updates" uses
- * the network, through the same verified check as Settings.
+ * What is currently known, in a small translucent popup that opens from the status glyph. It does not start the
+ * engine or make a request; only "Check engine updates" uses the network, through the same verified check as Settings.
  */
 @Composable
 internal fun StatusDialog(
@@ -79,16 +112,42 @@ internal fun StatusDialog(
         onRefresh()
         model.refresh()
     }
-    AlertDialog(
+    val motion = LocalExperience.current.motion
+    val spacing = Downwind.spacing
+    val density = LocalDensity.current
+    val top = with(density) { WindowInsets.statusBars.getTop(density) + 52.dp.roundToPx() }
+    val inset = with(density) { spacing.l.roundToPx() }
+    val visible = remember { MutableTransitionState(false).apply { targetState = true } }
+    val millis = motionMillis(MotionTokens.STATUS_CENTER, motion)
+    Popup(
+        alignment = Alignment.TopEnd,
+        offset = IntOffset(-inset, top),
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.status_title)) },
-        icon = { StatusGlyph(level, null) },
-        text = {
+        properties = PopupProperties(focusable = true),
+    ) {
+        AnimatedVisibility(
+            visibleState = visible,
+            enter = if (motion == MotionLevel.NONE) EnterTransition.None
+            else fadeIn(tween(millis)) + if (motion.travels) scaleIn(tween(millis), 0.92f, TransformOrigin(1f, 0f)) else EnterTransition.None,
+            exit = ExitTransition.None,
+        ) {
             Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.widthIn(max = 320.dp).heightIn(max = 520.dp)
+                    .frosted(RoundedCornerShape(Radii.large), opacity = 0.97f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(spacing.l),
+                verticalArrangement = Arrangement.spacedBy(spacing.m),
             ) {
-                Text(stringResource(level.label), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.m)) {
+                    StatusGlyph(level, null)
+                    Column {
+                        Text(stringResource(R.string.status_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                        Text(
+                            stringResource(level.label), style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                }
                 Entry(
                     stringResource(R.string.status_network),
                     stringResource(
@@ -106,22 +165,18 @@ internal fun StatusDialog(
                 Entry(stringResource(R.string.brand_wordmark), stringResource(R.string.extras_version, version))
                 model.message?.let { Hint(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                 Column {
-                    TextButton(onClick = { openConnectivity(activity) }) {
-                        Text(stringResource(R.string.status_connectivity))
-                    }
-                    TextButton(enabled = !model.busy, onClick = model::checkForUpdate) {
-                        Text(stringResource(R.string.status_check_now))
-                    }
+                    TextButton(onClick = { openConnectivity(activity) }) { Text(stringResource(R.string.status_connectivity)) }
+                    TextButton(enabled = !model.busy, onClick = model::checkForUpdate) { Text(stringResource(R.string.status_check_now)) }
                     TextButton(onClick = onManage) { Text(stringResource(R.string.status_manage)) }
                     TextButton(onClick = {
                         onRefresh()
                         model.refresh()
                     }) { Text(stringResource(R.string.status_refresh)) }
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.status_close)) }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.status_close)) } },
-    )
+        }
+    }
 }
 
 @Composable
