@@ -206,7 +206,7 @@ private fun Shell(
                         },
                     )
                     shell.primary == Primary.HOME -> CenterAlignedTopAppBar(
-                        title = { Text(stringResource(R.string.status_app)) },
+                        title = { Text(stringResource(R.string.brand_wordmark)) },
                         actions = { StatusButton(level) { status = true } },
                     )
                     else -> TopAppBar(title = { Text(stringResource(R.string.nav_downloads)) })

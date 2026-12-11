@@ -1,50 +1,50 @@
 # Development status
 
-**Current checkpoint** — Phase 1.2E.30A, experience architecture and adaptive interface foundation, December 11, 2026. Implemented and checked; **awaiting owner review, not committed**. The baseline is `e402a5b` (1.2E.29).
+**Current checkpoint** — Phase 1.2E.30C, public branding, AeroFlow Fusion identity and interface refinement, **Stage 1 of 5: branding and foundations**, December 12, 2026. Implemented and checked; **awaiting owner review, not committed**. The baseline is `f3c4906` (1.2E.30A, approved by the owner and committed).
 
-**The app today** — public single YouTube videos, typed, pasted or shared in; video or audio formats up to 2160p; a sequential queue with pause, resume and recovery; a History of completed downloads; engine updates with rollback; Simple, Advanced and Full experience profiles; System, Light and Dark themes. `arm64-v8a`, Android 10+. Unpublished; the `release` APK is unsigned.
+**The app today** — public single YouTube videos, typed, pasted or shared in; video or audio formats up to 2160p; a sequential queue with pause, resume and recovery; a History of completed downloads; engine updates with rollback; Simple, Advanced and Full experience profiles; System, Light, Dark and OLED themes. `arm64-v8a`, Android 10+. Unpublished; the `release` APK is unsigned.
 
-**Approved scope** — nothing further. Each milestone below needs approval before it starts.
+**Approved scope** — Phase 1.2E.30C in five stages, one at a time with a review after each ([stages and decisions](DESIGN_SYSTEM.md#visual-identity-aeroflow-fusion-phase-12e30c)). Stage 1 is done. Stages 2 to 5 start only after this review.
 
-*What changed.* Behaviour and its approval state are in the [design system](DESIGN_SYSTEM.md).
-- Three profiles with a first-launch welcome; a floating dock Home | Downloads | Extras; Home with a Status Center and local tips; Downloads with Queue and History tabs; an Extras panel leading to categorized Settings and About.
-- Presentation rules moved into a Compose-free `presentation` package. `SettingsViewModel` is now `EngineViewModel`. New text is in string resources.
-- Owner decisions: add `ACCESS_NETWORK_STATE`; preselect the best playable recommended video up to 1080p; test in place on the owner's installation; keep the selected format across profile switches, obey system motion settings and never hide compatibility warnings.
-- No new dependency, engine, native, queue or recovery change. The only engine edit is a read-only accessor for stream IDs.
+*What changed in Stage 1.*
+- **Name.** Public name Downwind Media Downloader, app label and wordmark Downwind ([decision](REQUIREMENTS.md#product-identity)); README and About updated.
+- **Logo.** The untouched originals are in `branding/source/`. [tools/branding](../tools/branding/README.md) derives the adaptive launcher icon (black background, logo inside the safe circle, monochrome layer) and the Extras logo, byte for byte reproducibly. The Extras header shows the logo and the wordmark; nothing else in the app does. The template robot icons and colours are gone.
+- **Foundations.** Light, Dark (graphite) and OLED (true black) palettes, derived accent roles with tested contrast, tokens, motion durations, the Material 3 mapping and the window and splash background. New stored settings (accent, custom colour, dynamic colour, gradients, typography, density) are read safely; only **OLED black** has a control so far. Details: [design system](DESIGN_SYSTEM.md#implemented-in-stage-1).
+- No dependency, permission, engine, queue, storage or notification change.
 
-*Evidence (Infinix X6837, Android 13).*
-- 72 JVM tests passed, 14 of them new. `lintDebug`, `lintRelease` and `lintInternal` each report 21 findings, as before. The release APK check and static 16 KB check passed for the `release` and `internal` APKs.
-- APK: `release` 18,512,185 B (+197,164 B), `internal` 18,520,445 B, `debug` 62,790,536 B. Installed `internal` code directory 37,035 KiB, of which libraries 18,923 KiB (`du -sk`; `oat` is not readable). Startup and memory were not measured.
-- `internal` build, live: welcome once, with a shared link kept through rotation and process death; the three profiles, **More options** and a selected alternative kept across switches; profile switching during a download, which continued in the same process; both Downloads tabs, defaults, badge, strip and both notification taps; History open and share choosers; Extras, shortcuts, Settings and About; Status Center ready, attention, offline and not-yet-checked, and a real update check that found yt-dlp 2026.12.06 (not installed); tips, their controls, and no rotation with motion off or Android animations off; Paste; input and tab restored after process death; Back; rail in landscape; font scale 1.3 and a 720×1280 display.
-- Downloads saved: 360p, 240p and a queued 144p.
-- Most live checks ran before two small UI fixes: a shape behind the selected dock item, and Settings and About opening complete again. The installed APK is the final build; Paste, state restoration, Back, the profile settings and About were checked on it.
+*Evidence.*
+- JVM: 96 tests pass (72 before, 24 new: appearance parsing and reset scope, colour maths, contrast of every theme and accent pair including extreme custom colours, accent precedence, density). The device-test sources compile.
+- `lintDebug`, `lintRelease`, `lintInternal`: 15 warnings each, down from 21 (the baseline's rule list was not saved; removing the template resources is the likely cause, not verified). The release APK check and the 16 KB check pass for `release` and `internal`; the APKs hold 11 small WebP files (largest 37 KB) and none of the 2048 px originals.
+- Sizes, E30A to Stage 1 (bytes): `release` 18,512,185 to 18,624,210 (+112,025); `internal` 18,520,445 to 18,632,470 (+112,025); `debug` 62,790,536 to 62,805,169 (+14,633). Installed `internal` code directory on the Infinix 37,035 to 37,143 KiB (+108), libraries unchanged at 18,923.
+- Infinix X6837, Android 13, same conditions both times (unlocked, USB powered, font scale 0.85, animations on), E30A first, then Stage 1 installed in place:
 
-*Not verified.* Instrumented tests were not run, because the debug build would have replaced the owner's installation. Also not exercised: screen reader and keyboard use; queue pause, reorder, cancel and remove and the notification actions; engine install and rollback; the replace-link dialog and cancelling a lookup; a share from the YouTube app; the **Open the repository** button; the Checking and Unknown status states on a device; the panel and screen transitions with motion reduced or off by eye; the Realme C25s. Earlier gaps stand: screen-off with a queue, 1.2E.27 record upgrade, low storage, Android 15 limit, live `sig` challenge, over 1.5 GB.
+| | E30A | Stage 1 |
+| --- | --- | --- |
+| Cold start, median (range) of 10, ms | 250 (244 to 286) | 252 (247 to 291) once settled; 407 (324 to 515) for the first ten after the install |
+| Warm start, median of 10, ms | 60.5 (53 to 82) | 65.5 (58 to 203; two outliers, measured right after the install, not repeated) |
+| Idle PSS on Home, KB | 133,940 | 127,122 settled (128,322 first) |
+| Frames over one navigation pass | 742, 4 janky (0.54 %), p50/p90/p95/p99 8/10/10/17 ms | 739, 4 janky (0.54 %), 8/10/11/19 ms settled (first: 8 janky, 1.08 %) |
+| PSS after that pass, KB | 188,139 | 182,527 |
 
-*Known limitations.*
-- Queue and History labels, view-model messages and notifications are still hard-coded in Kotlin.
-- The Extras panel does not trap keyboard focus.
-- Until the engine status has been read in a run, the status icon treats a newer version found earlier as pending.
-- In landscape the running-job strip sits above the Downloads tabs.
-- Some code is still YouTube-specific ([list](ARCHITECTURE.md#application-layer-and-platform-boundary)).
-- A lookup and a queued job's own listing take turns, so **Pause** can wait for the lookup.
-- Kept partial data expires after 7 days; there is no total cap across stopped jobs.
-- Opening the app icon again closes a file viewer opened from History, because the activity is `singleTask`.
-- The Infinix opens a share from YouTube in a floating window.
+  The first Stage 1 cold starts were slower only because the app had just been installed; the settled run matches E30A. No improvement is claimed. Limits: one device, no macrobenchmark, the Queue and History were empty so the "scroll" covered an empty list, and active-download memory was not measured.
+- Device, owner's installation, in place (signer digest matched, nothing running): Home, Downloads, Extras and Settings in Dark, OLED and Light, the app info page with the new icon and the system splash (logo on neutral graphite, no coloured flash). The profile (Full) and the empty queue and History were kept. Screenshots: `.native-work/phase-1.2E.30C/stage1/shots/` and the launcher-mask preview `.native-work/phase-1.2E.30C/stage1/icon-masks.png`, the logo inside the safe circle under circle, squircle, rounded-square and teardrop masks.
 
-*Device state.* The `internal` build of this checkpoint was installed in place on the Infinix and left there. The owner's History entry, empty queue, theme and earlier files are as before; the run's three History entries were removed, and system settings were restored. Different from before: the welcome screen has been used and the profile is Simple; the update check is recorded, so the status icon shows Attention. New test exports, about 16 MB: `Downwind-jNQXAC9IVRw-360p-aac-lc.mp4`, `Downwind-jNQXAC9IVRw-240p-aac-lc.mp4` and `Downwind-aqz-KE-bpKQ-144p-aac-lc.mp4`. Screenshots of the welcome screen are kept locally in `.native-work/phase-1.2E.30A/welcome/`.
+*Not verified.* The Realme C25s (not connected), the Welcome screen (never tested on the owner's installations by design), a download during a theme change, TalkBack and keyboard use, Android 12+ dynamic colour (no control yet), themed-icon rendering in a launcher, instrumented tests (they would replace the owner's installation) and everything the earlier checkpoint lists as unverified ([history](STATUS_HISTORY.md#historical-phase-12e30a-checkpoint)).
 
-*Owner's installation.* Both phones hold an `internal` build for the owner's personal use: this checkpoint on the Infinix, 1.2E.29 on the Realme C25s. Treat their queue, history and settings as the owner's data: save and restore them around any device run, and do not uninstall without asking. The old debug test APK is still on the Infinix.
+*Known gaps (Stage 1 is foundations, not the redesign).*
+- Screens keep E30A's structure and spacing. The Home top bar uses the surface colour and shows as a lighter band above the background; the dock still has the stock look. Stages 2 and 3 replace them.
+- Accent, dynamic colour, gradients, typography, density and **Reset appearance** have no screen until Stage 2; the accent derives for them but the Manrope face is not bundled yet.
+- The status icon's amber state now follows the palette's warning colour; the Status Center is redone in Stage 3.
+- All limitations of 1.2E.30A stand, including the Extras panel not trapping keyboard focus.
+
+*Device state.* The `internal` build of Stage 1 is installed in place on the Infinix and left there; the owner's theme (Follow system), profile (Full) and settings are as found, stay-awake was restored and the phone's `Download/Downwind` files were not touched. Nothing was downloaded. The Realme still holds 1.2E.29.
+
+*Local records.* Baseline method and numbers: `.native-work/phase-1.2E.30C/baseline/README.md`.
 
 **Standing limitations** — [downloads](DOWNLOAD_CAPABILITIES.md), [engine updates](ENGINE_UPDATES.md#limitations), [JavaScript sandbox](JAVASCRIPT_SANDBOX.md), [release items](RELEASE_ENGINE.md#open-blockers).
 
 **Open release blockers** — signing key; license and notice review; no ARM64 run on Android 10; no 16 KB or Android 14+ device; unfinished UI design; build inputs only on the owner's machine. [Full list](RELEASE_ENGINE.md#open-blockers) · [Open owner decisions](RELEASE_ENGINE.md#open-decisions-for-the-owner)
 
-**Next step** — Owner review of this milestone, including the welcome screenshots, and the commit decision. Then, in the owner's intended order ([roadmap](ROADMAP.md)):
-1. **Professional UI/UX design and visual identity**, the next intended milestone.
-2. **Fresh-clone build preparation and reproducibility verification**, before public release.
-3. **First release readiness** (1.5): signing-key custody, license review and in-app notices, and the release APK on ARM64 Android 10, a 16 KB environment and Android 17.
-
-Other media platforms follow the initial YouTube release.
+**Next step** — Owner review of Stage 1, including the screenshots, and the commit decision. Then Stage 2 (components, Manrope, the AeroFlow dock, the Extras trees and focus containment, Appearance settings, motion and haptics, the thumbnail store), and in the owner's intended order after 1.2E.30C ([roadmap](ROADMAP.md)): reproducible fresh-clone builds, then first release readiness (1.5). Other media platforms follow the initial YouTube release.
 
 Earlier checkpoints are in the [status history](STATUS_HISTORY.md). Keep this file to the current one ([how](../AGENTS.md#source-of-truth)).

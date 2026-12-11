@@ -103,7 +103,7 @@ internal fun StatusDialog(
                 Engine(model)
                 LastCheck(model)
                 val version = rememberVersion(activity)
-                Entry(stringResource(R.string.status_app), stringResource(R.string.extras_version, version))
+                Entry(stringResource(R.string.brand_wordmark), stringResource(R.string.extras_version, version))
                 model.message?.let { Hint(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                 Column {
                     TextButton(onClick = { openConnectivity(activity) }) {

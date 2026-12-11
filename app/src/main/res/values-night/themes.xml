@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The window shown before the first frame, when the system is dark. -->
-    <style name="Theme.Downwind" parent="android:Theme.Material.NoActionBar" />
+    <style name="Theme.Downwind" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
 </resources>

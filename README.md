@@ -1,6 +1,8 @@
-# Downwind
+# Downwind Media Downloader
 
-Downwind is a privacy-focused native Android media downloader in early development by **xtditom**. The goal is a lightweight, non-commercial, open-source app that downloads permitted media from YouTube and processes it entirely on the device. The app will have no ads, accounts, backend, analytics or hidden telemetry.
+**Downwind Media Downloader**, Downwind for short, is a privacy-focused native Android media downloader in early development by **xtditom**. The goal is a lightweight, non-commercial, open-source app that downloads permitted media from YouTube and processes it entirely on the device. The app will have no ads, accounts, backend, analytics or hidden telemetry.
+
+The public name is longer than the app label because an unrelated application already uses the name Downwind. The Android label and in-app wordmark, the repository, the application ID `me.ditom.downwind` and the storage paths stay `Downwind` ([identity decision](docs/REQUIREMENTS.md#product-identity)).
 
 > **Not ready to use.** Downwind is an internal prototype. The ordinary debug build shows only a placeholder screen. The release build contains the downloader, but it is unsigned and there is no release to download.
 
@@ -10,7 +12,7 @@ The release build downloads public single YouTube videos as video or audio, with
 
 ## Plans
 
-Next comes a professional Material 3 interface and visual identity with true-black OLED, dark and light themes, then reproducible builds from a fresh clone, then a first YouTube release through GitHub Releases with in-app update checks and user-approved installation. Other media platforms follow that release ([vision](docs/REQUIREMENTS.md#product-vision), [roadmap](docs/ROADMAP.md)). The minimum is Android 10 (API 29) and the first release targets `arm64-v8a`.
+Phase 1.2E.30C gives the app its own visual identity, AeroFlow Fusion: neutral black, white and graphite surfaces with a restrained accent, light, dark and true-black OLED themes ([design system](docs/DESIGN_SYSTEM.md)). Then come reproducible builds from a fresh clone, then a first YouTube release through GitHub Releases with in-app update checks and user-approved installation. Other media platforms follow that release ([vision](docs/REQUIREMENTS.md#product-vision), [roadmap](docs/ROADMAP.md)). The minimum is Android 10 (API 29) and the first release targets `arm64-v8a`.
 
 ## Building
 

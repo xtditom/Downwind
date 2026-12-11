@@ -129,7 +129,8 @@
     <string name="status_check_newer">%1$s: yt-dlp %2$s was available.</string>
     <string name="status_check_none">%1$s: no newer version was found.</string>
     <string name="status_check_failed">%1$s: the check did not finish.</string>
-    <string name="status_app">Downwind</string>
+    <string name="brand_wordmark">Downwind</string>
+    <string name="product_name">Downwind Media Downloader</string>
     <string name="status_connectivity">Connectivity settings</string>
     <string name="status_check_now">Check engine updates</string>
     <string name="status_manage">Manage engine</string>
@@ -151,6 +152,7 @@
     <string name="theme_system">Follow system</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
+    <string name="theme_oled">OLED black</string>
     <string name="settings_motion">Motion</string>
     <string name="motion_system">Follow system</string>
     <string name="motion_reduced">Reduced</string>

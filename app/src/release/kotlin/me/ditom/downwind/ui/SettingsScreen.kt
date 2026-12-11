@@ -84,6 +84,7 @@ private fun Appearance(preferences: AppPreferences) {
                     ThemeChoice.SYSTEM -> R.string.theme_system
                     ThemeChoice.LIGHT -> R.string.theme_light
                     ThemeChoice.DARK -> R.string.theme_dark
+                    ThemeChoice.OLED -> R.string.theme_oled
                 },
             )
         },

@@ -1,6 +1,6 @@
 # Design system
 
-How the app is organised and how it behaves, as of Phase 1.2E.30A. This is the experience architecture, not the visual identity. Boundaries between UI and engine are in [architecture](ARCHITECTURE.md#application-layer-and-platform-boundary).
+How the app is organised and how it behaves, as of Phase 1.2E.30A, and the visual identity of Phase 1.2E.30C as it is built. Boundaries between UI and engine are in [architecture](ARCHITECTURE.md#application-layer-and-platform-boundary).
 
 Each section is labelled:
 
@@ -39,6 +39,49 @@ Approved by the owner on December 11, 2026, after Phase 1.2E.30A. Recording them
 | Home tips | A card in the Home content with previous and next arrows, a counter and **Hide tips**. | A subtle presentation near the bottom, above the dock, with none of those controls. |
 | Tip settings | Hidden from Home or Settings; re-enabled in Settings. | Configured only in Settings. Tips still obey the motion and accessibility preferences. |
 | Pausing tips | Rotation stops while typing, during a lookup, after previous or next, and with motion off. Touching or focusing a tip does not pause it. | Rotation pauses while the tip is touched or has accessibility focus. |
+
+## Visual identity: AeroFlow Fusion (Phase 1.2E.30C)
+
+Approved by the owner and built in stages, each reviewed before the next. **Stage 1 (branding and foundations) is implemented; Stages 2 to 5 are approved but not built.** A passing build is not visual approval: screenshots are reviewed on a device after each visual stage.
+
+### Approved
+
+| Area | Decision |
+| --- | --- |
+| Language | AeroFlow Fusion: a custom identity on Compose and Material 3 foundations. Material 3 components may stay underneath; their default look does not define the identity. Neutral black, white and graphite dominate, blue is a restrained accent, airflow curves are used selectively, hierarchy comes from typography. |
+| Avoid | Heavy or neon gradients, glow, decorative wind lines on every screen, nested cards, oversized rounded containers, glossy effects, heavy shadows, clutter, constant decorative motion, generic AI-dashboard styling. The generated concept images show layout ideas, not specifications. |
+| Name | Public name **Downwind Media Downloader**; app label and in-app wordmark **Downwind** ([identity](REQUIREMENTS.md#product-identity)). |
+| Logo | The pictorial logo appears in the app only in the Extras panel, untinted, in its original colours. Home shows the text wordmark "Downwind". Not on Home, Welcome, Settings or About. |
+| Themes | System, Light, Dark (graphite) and OLED (true black background). Appearance settings are available to every profile. |
+| Accent | Aero Blue `#2583F8` (default), Cyan `#06B6D4`, Emerald `#10B981`, Violet `#8B5CF6`, Amber `#F59E0B`, Monochrome and Custom. These are seeds: the app derives theme-aware roles from them. Status colours (success, warning, error, information, unknown) never follow the accent. |
+| Dynamic colour | Optional on Android 12+, off by default, accent roles only: the neutrals stay AeroFlow's. Precedence: dynamic colour, then the chosen accent or custom colour, then Aero Blue. Stored choices are never discarded. |
+| Gradients | An independent switch, on by default, limited to primary actions and the selected navigation indicator. |
+| Typography | **Downwind** (Manrope for the wordmark and headings, system font for body text) or **System**. Font scaling is respected. |
+| Density | Compact, Balanced (default) and Spacious change gaps only; targets stay at least 48 dp. |
+| Surfaces | Lightly translucent static surfaces for the dock, panels and popups. No blur is implemented, and a translucent surface is never described as blur. |
+| Motion | AeroFlow Motion with System, Reduced and Off, bound by Android's animation setting, plus an independent haptic switch (on by default, subject to Android's own setting). Targets: [Motion.kt](../app/src/main/java/me/ditom/downwind/ui/theme/Motion.kt). |
+| Flow | After **Start download** the app stays on Home: the Downloads icon nudges, the badge updates, the strip appears and "Added to queue · View" opens the Queue. |
+| Thumbnails | Shown on Home, in the review sheet, Queue and History, with a **Show thumbnails** switch in Experience (on by default, all profiles). The image address is built from the video ID; the host would be YouTube's image server (`i.ytimg.com`), a new destination to be stated in the privacy text before it is used. |
+| Sizes | Merged or remuxed outputs are labelled "about"; "exact" only for a genuinely known, unmodified size. |
+
+### Implemented in Stage 1
+
+- **Branding.** The About heading reads "Downwind Media Downloader"; Home, Extras and the Status Center use the wordmark. The adaptive launcher icon has a black background and the original logo scaled into the 66 dp safe circle (about 60 % of the canvas), with a monochrome layer for themed icons. The Extras header shows the logo at 64 dp with the wordmark and version. The originals are in [branding/source](../branding/source); [tools/branding](../tools/branding/README.md) derives the resources.
+- **Theme layer** in [ui/theme](../app/src/main/java/me/ditom/downwind/ui/theme): `Palette` (Light, Dark, OLED neutrals and status colours), `Accent` (seeds, precedence and derived roles that keep 4.5:1 for text, 3:1 for fills and a readable label on the whole gradient), `ColorMath` (pure contrast maths), `Tokens` (spacing by density, radii, borders, elevation), `Motion` (durations, definitions only), `Typography` (system scale) and `DownwindTheme`, which maps all of it onto Material 3 roles. Surfaces are flat: no tonal tint.
+- **Preferences** ([Appearance.kt](../app/src/main/java/me/ditom/downwind/Appearance.kt)): `theme` now accepts OLED; `accent`, `accentCustom`, `dynamicColor`, `gradients`, `typography` and `density` are stored in the same backed-up file. Missing or unknown values become defaults, nothing is migrated, and **Reset appearance** (`resetAppearance`) removes only these seven keys. OLED is selectable in Settings now; the other controls have no screen until Stage 2, so none is shown.
+- **Window.** The window background and the Android 12+ splash background are neutral, and the activity paints the exact theme background before the first frame.
+
+### Still to build
+
+Stage 2: components, Manrope, the AeroFlow dock, the Extras trees and focus containment, Appearance settings, motion and haptics, the thumbnail store. Stage 3: Welcome, Home, Status Center, format selection and the review sheet. Stage 4: Queue, History, Settings, About, Privacy Policy and Licenses pages. Stage 5: consistency, accessibility, performance and device verification.
+
+### Provisional
+
+Every colour value except the approved accent seeds, plus spacing, radii, elevations, translucency, durations and type weights. They change freely after device review; the tests pin only the contrast each pair must keep.
+
+### Deferred
+
+Two more visual styles, more fonts, coordinated colour profiles and independent colour properties, cookie management, backup and restore, download presets, filename templates, more yt-dlp options, other platforms, advanced command configuration, a possible Full-profile command console (it needs its own design and security discussion; no shell execution), and better battery guidance.
 
 ## Profiles (implemented)
 
@@ -106,14 +149,14 @@ Targets are at least 48 dp, the selected dock item has a shape behind its icon a
 
 ## Provisional
 
-Everything visual: the default Material 3 colour scheme and type, system fonts, card, button and dock shapes and elevation, spacing, transition durations, the status, Extras, back and expand glyphs drawn for this milestone, the "Downwind" text used as branding, the wording of tips and profile descriptions, the 8 second tip interval, the 600 dp rail threshold and the 1080p preselection limit.
+Until Stages 2 to 4 replace them: card, button and dock shapes and elevation, spacing in the screens, transition durations, the status, Extras, back and expand glyphs drawn for 1.2E.30A, the wording of tips and profile descriptions, the 8 second tip interval, the 600 dp rail threshold and the 1080p preselection limit. The 1.2E.30C values are listed [above](#visual-identity-aeroflow-fusion-phase-12e30c).
 
 Text shown by the new and rewritten composables is in [strings.xml](../app/src/release/res/values/strings.xml). Queue and History labels, view-model messages and notifications are still in Kotlin.
 
 ## Deferred
 
-OLED theme, translations, an app update check, Downloads and Advanced tools settings, and anything the [roadmap](ROADMAP.md#later-milestones) lists as later.
+Translations, an app update check, Downloads and Advanced tools settings, and anything the [roadmap](ROADMAP.md#later-milestones) lists as later.
 
 ## Undecided
 
-Colour palette, typography, logo and app icon, icon style, final card, button and dock styling, motion language and the OLED treatment belong to the [UI/UX design milestone](REQUIREMENTS.md#design-intentions).
+Decided in 1.2E.30C: palette, typography, logo and app icon, motion language and the OLED treatment. Icon style and the final card, button and dock styling are settled by Stages 2 to 4 ([design intentions](REQUIREMENTS.md#design-intentions)).

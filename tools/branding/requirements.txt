@@ -1,0 +1,8 @@
+# Development-only tooling for logo and font preparation. Never shipped, never run by Gradle.
+# Hashes are for the CPython 3.10 Windows (win_amd64) wheels used on the owner's machine.
+# Install: python -m venv .native-work\branding-venv
+#          .native-work\branding-venv\Scripts\python.exe -m pip install --require-hashes -r tools\branding\requirements.txt
+pillow==12.3.0 \
+    --hash=sha256:300557495eb45ebb8aec96c2da9c4be642fbf7cd937278b4013ba894ea8eb0eb
+fonttools==4.65.0 \
+    --hash=sha256:5c1700a60e4ff23a0425d5a64abf43d092e6b55071354825781faf255904dcb4

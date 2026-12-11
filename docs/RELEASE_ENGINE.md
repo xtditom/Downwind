@@ -31,6 +31,8 @@ Smaller known items:
 
 Material Symbols, outlined, 24 px: `home`, `download`, `content_paste` and `close`. Source: `symbols/android/` in [google/material-design-icons](https://github.com/google/material-design-icons) at `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7`, Copyright Google LLC, Apache License 2.0. The only change is the removed `android:tint` attribute. They are in [app/src/release/res/drawable](../app/src/release/res/drawable) and were added in 1.2E.29; 1.2E.30A removed `history` and `settings`.
 
+The logo is supplied by the project owner; the originals are kept untouched in [branding/source](../branding/source) and the derived launcher and Extras resources, with digests, come from [tools/branding](../tools/branding/README.md). The artwork is not redrawn. Its authorship and license are not recorded in the repository, so the owner confirms them with the license and notice review before release.
+
 The other drawables there (`ic_back`, `ic_expand`, `ic_extras` and the four `ic_status_*`) are provisional shapes drawn for Downwind in 1.2E.30A.
 
 ## Size

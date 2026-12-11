@@ -4,6 +4,13 @@
 
 A lightweight, privacy-focused, non-commercial and open-source Android media downloader that does all its work on the device: no ads, accounts, backend, analytics or hidden telemetry. It starts with YouTube. A professional interface and visual identity of its own come before the first public release. After that release is ready it grows to other media platforms behind the same link, queue and history experience. Downwind Lite and Downwind Full are a possible later split.
 
+## Product identity
+
+- The public product name is **Downwind Media Downloader**, chosen because an unrelated application already uses the name Downwind. The README heading, a future website, release announcements and distribution use it.
+- The Android application label, the in-app wordmark and the GitHub repository name stay **Downwind**.
+- Unchanged: the application ID `me.ditom.downwind`, repository URLs, namespaces, technical identifiers and storage paths (for example `Downloads/Downwind` and export file names).
+- This is a branding decision by the owner, not a verified legal or trademark conclusion.
+
 ## Confirmed scope
 
 Downwind is a native Android app (`me.ditom.downwind`) with a Kotlin and Compose interface. Support starts at Android 10 (API 29) and the initial engine and release APK target is `arm64-v8a`. YouTube is the first supported source and the only one in the initial release. Other media platforms follow once that release is ready. Processing takes place on the user's device, with network requests needed to fetch media and, later, check for or download updates.
@@ -31,8 +38,8 @@ Downwind is a native Android app (`me.ditom.downwind`) with a Kotlin and Compose
 
 ## Design intentions
 
-- The application structure and interaction design of 1.2E.30A are approved ([design system](DESIGN_SYSTEM.md)). The visual design is not: default Material 3 styling and generic or provisional icons are placeholders. System, light and standard dark exist; OLED does not.
-- The next intended milestone, subject to owner approval, is professional UI/UX design and visual identity: customized Material 3, the project's own identity, true-black OLED, the remaining text moved into resources and an accessibility pass including screen readers and small screens.
+- The application structure and interaction design of 1.2E.30A are approved ([design system](DESIGN_SYSTEM.md)). The owner approved the AeroFlow Fusion visual identity for Phase 1.2E.30C, which is implemented in stages; exact colours, spacing and timings stay provisional until reviewed on a device ([status](DESIGN_SYSTEM.md#visual-identity-aeroflow-fusion-phase-12e30c)).
+- 1.2E.30C covers customized Material 3, the project's own identity, true-black OLED, the remaining text moved into resources and an accessibility pass including screen readers and small screens.
 - Do not imitate another application's proprietary interface.
 - Preserve readability, usable touch targets and accessible labels across themes. Offer only settings that work.
 - The redesign replaces screens without substantial changes to the engine or download management ([boundaries](ARCHITECTURE.md#application-layer-and-platform-boundary)).

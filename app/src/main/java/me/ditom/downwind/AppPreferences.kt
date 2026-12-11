@@ -6,15 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
-
-internal enum class ThemeChoice {
-    SYSTEM, LIGHT, DARK;
-
-    companion object {
-        /** A missing or unknown value follows the system. */
-        fun parse(value: String?) = entries.firstOrNull { it.name == value } ?: SYSTEM
-    }
-}
+import me.ditom.downwind.ui.theme.ColorMath
 
 /** How much detail the screens show. Every profile has the same features. */
 internal enum class ExperienceProfile {
@@ -49,18 +41,43 @@ internal enum class MotionChoice {
  * backup rules include, so nothing private may be stored here. Use from the main thread.
  */
 internal class AppPreferences(private val stored: SharedPreferences) {
-    private var themeState by mutableStateOf(ThemeChoice.parse(stored.getString(THEME, null)))
+    private var appearanceState by mutableStateOf(Appearance.read(Reader(stored)))
     private var profileState by mutableStateOf(ExperienceProfile.parse(stored.getString(PROFILE, null)))
     private var terminologyState by mutableStateOf(Terminology.parse(stored.getString(TERMINOLOGY, null)))
     private var motionState by mutableStateOf(MotionChoice.parse(stored.getString(MOTION, null)))
     private var tipsState by mutableStateOf(stored.getBoolean(TIPS, true))
 
-    var theme: ThemeChoice
-        get() = themeState
-        set(value) {
-            themeState = value
-            stored.edit { putString(THEME, value.name) }
+    /** Theme, accent, typography and density. Change it with [changeAppearance]; [resetAppearance] restores defaults. */
+    val appearance: Appearance get() = appearanceState
+
+    fun changeAppearance(change: (Appearance) -> Appearance) {
+        val old = appearanceState
+        val new = change(old)
+        if (new == old) return
+        appearanceState = new
+        stored.edit {
+            if (new.theme != old.theme) putString(Appearance.THEME, new.theme.name)
+            if (new.accent != old.accent) putString(Appearance.ACCENT, new.accent.name)
+            if (new.customAccent != old.customAccent) {
+                val custom = new.customAccent
+                if (custom == null) remove(Appearance.ACCENT_CUSTOM) else putString(Appearance.ACCENT_CUSTOM, ColorMath.toHex(custom))
+            }
+            if (new.dynamicColor != old.dynamicColor) putBoolean(Appearance.DYNAMIC_COLOR, new.dynamicColor)
+            if (new.gradients != old.gradients) putBoolean(Appearance.GRADIENTS, new.gradients)
+            if (new.typography != old.typography) putString(Appearance.TYPOGRAPHY, new.typography.name)
+            if (new.density != old.density) putString(Appearance.DENSITY, new.density.name)
         }
+    }
+
+    /** Removes only the appearance keys. The profile, terminology, motion, tips, queue and history are untouched. */
+    fun resetAppearance() {
+        appearanceState = Appearance()
+        stored.edit { Appearance.KEYS.forEach { remove(it) } }
+    }
+
+    var theme: ThemeChoice
+        get() = appearanceState.theme
+        set(value) = changeAppearance { it.copy(theme = value) }
 
     /** Null until the user picks one on the welcome screen. */
     var profile: ExperienceProfile?
@@ -91,9 +108,22 @@ internal class AppPreferences(private val stored: SharedPreferences) {
             stored.edit { putBoolean(TIPS, value) }
         }
 
+    private class Reader(private val stored: SharedPreferences) : PreferenceReader {
+        override fun string(key: String) = try {
+            stored.getString(key, null)
+        } catch (_: ClassCastException) {
+            null
+        }
+
+        override fun flag(key: String, default: Boolean) = try {
+            stored.getBoolean(key, default)
+        } catch (_: ClassCastException) {
+            default
+        }
+    }
+
     companion object {
         const val FILE = "preferences"
-        private const val THEME = "theme"
         private const val PROFILE = "profile"
         private const val TERMINOLOGY = "terminology"
         private const val MOTION = "motion"

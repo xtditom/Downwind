@@ -47,7 +47,7 @@ internal fun AboutScreen(activity: ComponentActivity, requested: AboutSection?, 
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SectionTitle(stringResource(R.string.status_app))
+        SectionTitle(stringResource(R.string.product_name))
         Text(stringResource(R.string.extras_version, rememberVersion(activity)))
         Text(stringResource(R.string.about_status))
         Hint(stringResource(R.string.about_summary))

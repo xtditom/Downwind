@@ -100,7 +100,9 @@ class IntakeTest {
     fun unknownThemeFollowsTheSystem() {
         assertEquals(ThemeChoice.DARK, ThemeChoice.parse("DARK"))
         assertEquals(ThemeChoice.LIGHT, ThemeChoice.parse("LIGHT"))
+        assertEquals(ThemeChoice.OLED, ThemeChoice.parse("OLED"))
         assertEquals(ThemeChoice.SYSTEM, ThemeChoice.parse(null))
-        assertEquals(ThemeChoice.SYSTEM, ThemeChoice.parse("OLED"))
+        assertEquals(ThemeChoice.SYSTEM, ThemeChoice.parse("ULTRA"))
+        assertEquals(ThemeChoice.SYSTEM, ThemeChoice.parse("oled"))
     }
 }
