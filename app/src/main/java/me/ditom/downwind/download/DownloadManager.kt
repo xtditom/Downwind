@@ -42,6 +42,8 @@ internal data class QueueState(
     val items: List<QueueItem> = emptyList(),
     val active: ActiveDownload? = null,
     val history: List<HistoryEntry> = emptyList(),
+    /** An engine change is in progress; no job starts until it ends. */
+    val changingEngine: Boolean = false,
 ) {
     val waiting get() = items.count { it.record.phase == JobPhase.QUEUED }
 }
@@ -67,7 +69,6 @@ internal class DownloadManager(
     private var control: JobControl? = null
     private var run = 0
     private var rate = TransferRate(nanoTime)
-    private var changingEngine = false
 
     var state = QueueState()
         private set
@@ -149,14 +150,12 @@ internal class DownloadManager(
 
     /** An engine change excludes every job. False while one runs or another change is in progress. */
     fun beginEngineChange(): Boolean {
-        if (state.active != null || changingEngine) return false
-        changingEngine = true
+        if (state.active != null || state.changingEngine) return false
+        publish(state.copy(changingEngine = true))
         return true
     }
 
-    fun endEngineChange() {
-        changingEngine = false
-    }
+    fun endEngineChange() = publish(state.copy(changingEngine = false))
 
     private fun stopActive(id: String, kind: StopKind): Boolean {
         val active = state.active?.takeIf { it.id == id } ?: return false
@@ -169,7 +168,7 @@ internal class DownloadManager(
 
     /** [following] the job that just ended: the app is already marked active. */
     private fun advance(preferred: String? = null, following: Boolean = false) {
-        if (!state.ready || state.active != null || changingEngine) return
+        if (!state.ready || state.active != null || state.changingEngine) return
         val record = guard(null) {
             val next = preferred?.let(queue::find)?.takeIf { it.phase == JobPhase.QUEUED }
                 ?: queue.items().firstOrNull { it.phase == JobPhase.QUEUED }

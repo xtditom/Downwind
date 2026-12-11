@@ -1,6 +1,6 @@
-# Proposed architecture
+# Architecture
 
-Keep one Gradle module, `:app`. Start with Kotlin packages inside it. Package boundaries are enough to keep the code understandable while the app is small.
+Keep one Gradle module, `:app`, with Kotlin packages inside it. Package boundaries are enough to keep the code understandable while the app is small.
 
 | Area | Responsibility |
 | --- | --- |
@@ -9,7 +9,49 @@ Keep one Gradle module, `:app`. Start with Kotlin packages inside it. Package bo
 | Engine management | Initialize the bundled stack on first use. Own version and capability checks, execution, engine-specific output parsing and the stop mechanism. Expose progress, results and failures to the coordinator. |
 | Storage | Own private job directories, safe filenames, final export and cleanup. Keep Android storage APIs out of the engine integration. |
 
-Use simple constructor wiring for these components. Introduce persistent job state only once the product needs it. Start the proof of concept without a background service. Before promising that downloads survive leaving the app or process termination, test the chosen Android background mechanism, notifications and recovery behavior across supported versions. [Android data transfer options](https://developer.android.com/develop/background-work/background-tasks/data-transfer-options)
+Components are wired with simple constructors. Background and recovery behavior has been tested on Android 13 only; test it across supported versions before promising more. [Android data transfer options](https://developer.android.com/develop/background-work/background-tasks/data-transfer-options)
+
+## Decisions and reasons
+
+| Decision | Why | Detail |
+| --- | --- | --- |
+| All processing on the device; no backend | Privacy, and no service to run or fund for a non-commercial app. | [Requirements](REQUIREMENTS.md#product-vision) |
+| Embedded official CPython running pinned yt-dlp and EJS, behind a small C bridge | Follows upstream extraction instead of rewriting it. | [Engine research](ENGINE_RESEARCH.md) |
+| Own FFmpeg and OpenSSL builds | Control over the native files, features and licenses. | [Native build](NATIVE_BUILD.md) |
+| Stream copy only | No quality loss, and little time or battery. | [Capabilities](DOWNLOAD_CAPABILITIES.md) |
+| Executables shipped as extracted `lib*.so` | Android blocks execution from the app's writable storage. | [Python probe](PYTHON_PROBE.md) |
+| Challenges run in AndroidX JavaScriptSandbox; no packaged JavaScript engine. Downloads are refused without a capable WebView | Isolated and updated with WebView. The bundled V8 build could not be kept patched or reproduced and was half the APK. | [Sandbox](JAVASCRIPT_SANDBOX.md), [release engine](RELEASE_ENGINE.md#javascript-runtime) |
+| Players are admitted by shape and origin and anything else fails closed | Removes per-revision review; the sandbox is what contains the code. | [Engine updates](ENGINE_UPDATES.md) |
+| Engine updates need the upstream signature and an offline known-answer check, and keep a rollback | A checksum alone does not authenticate, and a release can be incompatible. | [Engine updates](ENGINE_UPDATES.md) |
+| One job at a time, owned by one process-wide manager, stored in property files | Simple recovery rules; no database is needed for 50 jobs and 500 entries. | [Queue](#queue-history-and-recovery) |
+| Nothing starts by itself after a restart; a cancel is recorded before anything stops | A download never resumes without the user, and a cancelled one cannot come back. | [Queue](#queue-history-and-recovery) |
+| Publish through a pending MediaStore entry | No partial file appears as finished, without storage permissions. | [Publication](MEDIA_PUBLICATION.md) |
+| `release` is the downloader; `internal` is it with the debug key; `debug` keeps the probes | Probes and fixtures cannot leak into the shipped build. | [Release engine](RELEASE_ENGINE.md) |
+| Shares and notification taps only change what is shown; backups hold preferences only | No action without review, and no private state leaves the device. | [Application layer](#application-layer-and-platform-boundary) |
+| Hand-rolled navigation and vector icons | Four destinations do not justify a new dependency. | [Application layer](#application-layer-and-platform-boundary) |
+
+*Superseded.* QuickJS-NG was first chosen as the evaluator; it could not finish the larger workloads within its limits. Bellard QuickJS failed a security review. A source-built Node/V8 replaced them in the internal build until 1.2E.25. The QuickJS-NG and V8 code that remains is debug reference only. Player-by-player review gave way to bounded admission in 1.2E.21, and the single resumable job to the queue in 1.2E.28.
+
+## Application layer and platform boundary
+
+*Shell (since 1.2E.29, `app/src/release`).* Four destinations: Home, Queue, History and Settings, with a bottom bar, or a rail in wide and landscape windows. Back returns to Home, then leaves. Each screen has an activity-scoped view model; the destination and the link text are saved across process death. A listing is not, because it holds signed media addresses. Navigation and icons use existing dependencies and vector drawables.
+
+*Intake.* [SharedLink](../app/src/engine/kotlin/me/ditom/downwind/engine/SharedLink.kt) is the one recognizer for pasted and shared text. It accepts one supported video link, rebuilt from its ID. [LaunchRequests](../app/src/main/java/me/ditom/downwind/LaunchRequests.kt) takes each share or notification intent once, and such an intent only changes what is shown. A shared link never replaces other input without asking. `MainActivity` is `singleTask`.
+
+*Stale results.* `LookupGate` drops the result of a superseded lookup. A listing carries the `EngineGeneration` it was read under and cannot be queued after the engine changed or while it is changing.
+
+*Preferences and backup.* `AppPreferences` stores the theme in `shared_prefs/preferences.xml`. The backup and data-extraction rules include that file alone. Never store private data in it.
+
+*What must stay true.*
+- `DownloadManager`, queue, history, transfer, media and storage code (`src/main`) has no engine or Compose-screen dependency.
+- Screens act through view models. A redesign replaces composables and may reshape view models, without changing the engine or download management.
+- A platform supplies link recognition, listing, format choices, a way to run a job and its own failure wording. Input, queue, history and settings screens stay shared.
+
+*Still YouTube-specific.* To be separated by the first milestone that adds a platform, not before:
+- Journal and history records identify content by video ID and format name, with no platform field. Add one, reading a missing value as YouTube.
+- Home and its view model use `YouTubeEngine`, `YouTubeListing` and `YouTubeFormat`; `formatLabel` in the shared UI helpers does too.
+- `SharedLink` and `EngineJobRunner` rebuild YouTube URLs from a video ID.
+- Some wording names YouTube, including `notStartedMessage` in `DownloadManager`.
 
 ## Download flow and files
 
@@ -17,7 +59,7 @@ The UI sends a request to the coordinator. The coordinator claims the active job
 
 Treat URLs and titles as untrusted input. Validate URL schemes and supported hosts, pass structured arguments if using a subprocess, and construct file paths within the job directory. Terminate engine work before deleting its files. Handle interrupted publication and stale temporary files without removing user exports.
 
-Output goes to Downloads/Downwind through `MediaStore.Downloads`. The publisher uses a pending entry during copy and verification, then commits it. Cancellation before commit cleans up the pending entry. The app grants temporary read access to the published URI when the user taps Open file. The screen keeps the URL in memory. The running job belongs to the process-wide download manager: a `dataSync` foreground service with a partial wake lock keeps it running while the app is hidden or the screen is off, shows progress, Pause and Cancel in a notification and posts each job's result. Closing the screen does not cancel a download. Vendor app freezers can still pause it (see the Phase 1.2E.23 evidence). [Android shared media storage](https://developer.android.com/training/data-storage/shared/media)
+Output goes to Downloads/Downwind through `MediaStore.Downloads`. The publisher uses a pending entry during copy and verification, then commits it. Cancellation before commit cleans up the pending entry. The app grants temporary read access to the published URI when the user opens or shares it. The running job belongs to the process-wide download manager: a `dataSync` foreground service with a partial wake lock keeps it running while the app is hidden or the screen is off, shows progress, Pause and Cancel in a notification and posts each job's result. Closing the screen does not cancel a download. Vendor app freezers can still pause it (see the Phase 1.2E.23 evidence). [Android shared media storage](https://developer.android.com/training/data-storage/shared/media)
 
 ## Queue, history and recovery
 
@@ -30,7 +72,7 @@ Output goes to Downloads/Downwind through `MediaStore.Downloads`. The publisher 
 - Records written by the single-job builds are still read.
 - Signed media URLs are never stored. A listing made for a job that starts at once is reused from memory for at most five minutes.
 
-*States.* Queued, running, paused, interrupted, failed, cancelled, cancelling and publishing. A finished job leaves the journal for `noBackupFilesDir/history/<id>.properties`. Paused and interrupted jobs keep their data; failed and cancelled jobs keep none and can be retried from the start.
+*States.* Queued, running, paused, interrupted, failed, cancelled, cancelling and publishing. A completed download leaves the queue and appears in History (`noBackupFilesDir/history/<id>.properties`). Every other job stays manageable in Queue: paused and interrupted jobs keep their data; failed and cancelled jobs keep none and can be retried from the start or removed.
 
 *Which job runs next.*
 - Only queued jobs start by themselves, and only while the user's queue is running. After a process restart nothing starts until the user asks.
@@ -72,6 +114,6 @@ The ordinary debug launcher uses the standard source set. The ordinary debug pro
 
 The same build can install a newer official yt-dlp release, which carries its EJS scripts. The app verifies the upstream OpenPGP signature with a pinned key, the digest, the version and an offline check that solves known challenges in the sandbox before an atomic switch. It repeats that check after a WebView or app update and falls back to the previous or bundled engine. CPython, FFmpeg and OpenSSL still change only with the APK; V8 changes with WebView. The catalog capture procedure stays available for recording a known-answer review. [Capture and fingerprint tool](../tools/diagnostics/reference_player_profile.py) · [Review procedure](REFERENCE_EXTRACTION.md#review-and-known-answers-after-capture)
 
-- **First proof of concept.** Pin a compatible set of yt-dlp, Python, FFmpeg, FFprobe, a JavaScript runtime and EJS scripts. Keep EJS bundled. Record the source of each artifact and use the [verification rules](../AGENTS.md) before packaging it. Recheck licenses, build options and transitive components, then prove the stack in the app on the target device. [yt-dlp dependencies](https://github.com/yt-dlp/yt-dlp#dependencies) · [Upstream EJS guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS) · [FFmpeg licensing](https://ffmpeg.org/legal.html)
-- **Android execution.** Evaluate ways to ship executable code inside the APK and call it from the app. Android restricts direct execution from the app's writable home directory. A successful run from an ADB shell alone cannot verify the same path in the app sandbox. Include alignment and memory page size when choosing native builds. [Android 10 behavior changes](https://developer.android.com/about/versions/10/behavior-changes-10) · [16 KB support](https://developer.android.com/guide/practices/page-sizes)
-- **Later updates.** Whole-app updates go through signed APKs, a matching signing identity and Android's confirmation UI. Access release metadata and APKs without embedding credentials. If Android permits independent engine updates, stage each pinned candidate and authenticate it before activation, for example through signed release metadata verified against a trusted key. Verify the digest and compatibility, activate between jobs and keep a known working version available for rollback. If authenticity cannot be established, keep using the working version. [Android app signing](https://developer.android.com/studio/publish/app-signing) · [Android guidance on dynamic code loading](https://developer.android.com/privacy-and-security/risks/dynamic-code-loading)
+**Packaging rules.** Pin each engine, record its source and apply the [verification rules](../AGENTS.md#engineering) before packaging it. A run from an ADB shell does not prove that the same path works in the app sandbox. Include alignment and page size when choosing native builds. [16 KB support](https://developer.android.com/guide/practices/page-sizes)
+
+**App updates (not implemented).** Whole-app updates go through signed APKs with a matching signing identity and Android's confirmation, using release metadata and APKs without embedded credentials. [Android app signing](https://developer.android.com/studio/publish/app-signing)

@@ -116,6 +116,8 @@ internal class YouTubeListing(
     val videoId: String,
     val metadata: YouTubeMetadata,
     private val plans: Map<YouTubeFormat, YouTubePlan>,
+    /** The [EngineGeneration] this listing was read under. */
+    val generation: Int,
 ) {
     fun planFor(format: YouTubeFormat) = plans[format]
 }
@@ -155,6 +157,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
     val journal = DownloadJournal(File(context.noBackupFilesDir, "jobs"))
     val history = DownloadHistory(File(context.noBackupFilesDir, "history"))
     val publications = MediaStorePublications(context.contentResolver, context.packageName)
+    val generation = EngineGeneration()
 
     /** Jobs that were accepted and have not reported. The engine cannot change while one exists. */
     private val jobs = AtomicInteger()
@@ -170,11 +173,14 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         )
     }
 
-    fun engineStatus(onResult: (InstalledEngine) -> Unit) = python.listings.execute { onResult(engines.active()) }
+    /** The engine in use and the version bundled in the APK. */
+    fun engineStatus(onResult: (InstalledEngine, String) -> Unit) = python.listings.execute {
+        onResult(engines.active(), engines.bundledVersion)
+    }
 
     fun rollbackEngine(onResult: (InstalledEngine) -> Unit) = python.listings.execute {
         // A running job has imported the engine it started with.
-        val engine = if (jobs.get() > 0) engines.active() else engines.rollback()
+        val engine = if (jobs.get() > 0) engines.active() else engines.rollback().also { generation.advance() }
         Log.i(TAG, "engine rollback active=${engine.version} bundled=${engine.bundled}")
         onResult(engine)
     }
@@ -217,7 +223,11 @@ internal class YouTubeEngine private constructor(private val context: Context) {
                 report == ENGINE_CHECK_PASS
             },
         )
-        if (outcome is InstallOutcome.Installed) engines.markChecked(outcome.engine, runtime)
+        if (outcome is InstallOutcome.Installed) {
+            engines.markChecked(outcome.engine, runtime)
+            // Before the result is reported, which is when the queue stops being held.
+            generation.advance()
+        }
         return when (outcome) {
             is InstallOutcome.Installed -> UpdateInstall.Installed(outcome.engine)
             is InstallOutcome.Rejected -> UpdateInstall.Failed(
@@ -270,6 +280,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
                 }
                 if (usable != engine) {
                     Log.w(TAG, "engine failed its check, now active=${usable.version}")
+                    generation.advance()
                     onEngineFallback(usable)
                     engine = usable
                 }
@@ -280,6 +291,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             }, engine = engine.file)
             if (!engine.bundled && jobs.get() == 0 && report.lineSequence().any { it == "Engine load failed" }) {
                 val restored = engines.rollback()
+                generation.advance()
                 Log.w(TAG, "engine load failed, now active=${restored.version}")
                 onEngineFallback(restored)
             }
@@ -552,7 +564,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         )
         Log.i(TAG, "listing formats extracted=${metadata.formatCount} offered=" +
             plans.keys.joinToString(",") { it.filenameSuffix + (if (it.playable) "" else "!") })
-        return YouTubeListing(videoId, metadata, plans)
+        return YouTubeListing(videoId, metadata, plans, generation.current())
     }
 
     /** The audio codecs that share a container with [codec], best first. */

@@ -67,6 +67,7 @@ android {
     sourceSets.getByName("internal").kotlin.srcDirs("src/engine/kotlin", "src/release/kotlin")
     sourceSets.getByName("internal").assets.srcDir("src/engine/assets")
     sourceSets.getByName("internal").manifest.srcFile("src/release/AndroidManifest.xml")
+    sourceSets.getByName("internal").res.srcDir("src/release/res")
     if (v8DeviceProbe && providers.gradleProperty("downwindActualPlayerReplay").orNull == "true") {
         sourceSets.getByName("androidTest").assets.srcDir("../.native-work/actual-player-e16/private/replay-assets")
     }

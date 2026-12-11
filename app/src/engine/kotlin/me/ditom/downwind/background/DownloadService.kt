@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
+import me.ditom.downwind.LaunchRequests
 import me.ditom.downwind.MainActivity
 import me.ditom.downwind.download.ActiveDownload
 import me.ditom.downwind.download.DownloadManager
@@ -128,7 +129,7 @@ class DownloadService : Service() {
         val builder = NotificationCompat.Builder(this, PROGRESS_CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(active?.title ?: "Downwind")
-            .setContentIntent(openApp())
+            .setContentIntent(openApp(LaunchRequests.SHOW_QUEUE))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
@@ -156,27 +157,31 @@ class DownloadService : Service() {
 
     private fun resultNotification(report: JobReport): Notification {
         val saved: HistoryEntry? = report.saved
-        val open = if (saved == null) openApp() else PendingIntent.getActivity(
-            this, report.id.hashCode(),
-            Intent(Intent.ACTION_VIEW).setDataAndType(saved.uri.toUri(), saved.mimeType).addFlags(
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK,
-            ),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        return NotificationCompat.Builder(this, RESULT_CHANNEL)
+        val builder = NotificationCompat.Builder(this, RESULT_CHANNEL)
+        if (saved != null) {
+            val view = PendingIntent.getActivity(
+                this, report.id.hashCode(),
+                Intent(Intent.ACTION_VIEW).setDataAndType(saved.uri.toUri(), saved.mimeType).addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK,
+                ),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.addAction(0, "Open", view)
+        }
+        return builder
             .setSmallIcon(if (saved != null) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)
             .setContentTitle(report.title)
             .setContentText(report.message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(report.message))
-            .setContentIntent(open)
+            .setContentIntent(openApp(if (saved != null) LaunchRequests.SHOW_HISTORY else LaunchRequests.SHOW_QUEUE))
             .setAutoCancel(true)
             .build()
     }
 
-    private fun openApp() = PendingIntent.getActivity(
+    /** Opens the app on one of its screens. The action is what tells these intents apart. */
+    private fun openApp(action: String) = PendingIntent.getActivity(
         this, 0,
-        Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
+        Intent(this, MainActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 

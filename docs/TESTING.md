@@ -2,7 +2,7 @@
 
 ## Baseline and toolchain
 
-The owner previously verified that commit `34a7256` compiled and that the debug APK installed and launched on an Infinix Hot 40 Pro (X6837), Android 13 (API 33), `arm64-v8a` with 4 KB memory pages. Phase 1.1 inspected the checkout and existing APK. A fresh build, test run and device launch were outside this documentation checkpoint.
+The primary test device is an Infinix Hot 40 Pro (X6837), Android 13 (API 33), `arm64-v8a`, 4 KB memory pages. A Realme C25s (Android 13) was the second device in 1.2E.27.
 
 | Item | Baseline |
 | --- | --- |
@@ -10,9 +10,14 @@ The owner previously verified that commit `34a7256` compiled and that the debug 
 | Build tools | Gradle Wrapper 9.6.0 and Android Gradle Plugin 9.5.3. Kotlin and the Kotlin Compose plugin are 2.2.10. Foojay toolchain resolver is 1.0.0. |
 | Java | JDK 25 for the Gradle daemon. Java 11 source and target compatibility in the app module. The daemon runs Gradle, while the app compile options control its Java code. |
 | Compose | BOM 2026.02.01. Its cached version list declares Material 3 at 1.4.0 and the Compose UI libraries and UI test/tooling artifacts used here at 1.10.4. |
-| Other direct dependencies | Activity Compose 1.8.0, Core KTX 1.10.1, Lifecycle Runtime KTX 2.6.1, JUnit 4.13.2, AndroidX Test JUnit 1.1.5 and Espresso Core 3.5.1. |
+| Other direct dependencies | Activity Compose 1.8.0, Core KTX 1.10.1, Lifecycle Runtime KTX 2.6.1, JUnit 4.13.2, AndroidX Test JUnit 1.1.5, Espresso Core 3.5.1 and AndroidX JavaScriptEngine 1.1.1. |
 
-Use the repository's Wrapper and version catalog as the build configuration. The existing tests cover template arithmetic and the application package name. The inspected debug APK includes an AndroidX graphics library for four ABIs, which is expected from the current unfiltered debug configuration. Verify the ABI list independently for release artifacts.
+Use the repository's Wrapper and version catalog as the build configuration. Verify the ABI list independently for release artifacts.
+
+APK builds also need pinned, untracked inputs under `.native-work/` and the NDK Windows toolchain; a fresh clone cannot build them ([blocker](RELEASE_ENGINE.md#open-blockers)). JVM tests run through the debug build type.
+
+- Run Gradle from PowerShell. From Git Bash, probe preparation picks up GNU `tar`, which cannot open drive-letter paths.
+- If a build fails because `jlink.exe` is missing from an editor extension's runtime, a daemon holds a stale JDK path. Set `JAVA_HOME` to Android Studio's bundled JDK and add `--no-daemon --no-configuration-cache`.
 
 ## Build and unit checks
 
@@ -26,6 +31,8 @@ From the repository root in PowerShell, with the configured SDK and Gradle daemo
 The offline transport checks (`downwind_https_checks.py`, including redirects) run on the device through `HttpsTransferDeviceTest#offlineTransportPolicy`. `BackgroundDownloadDeviceTest` exercises the foreground service with paced offline fixtures and keeps its activity visible, because the Infinix freezer can hang a hidden instrumented process; its screen-off case is opt-in with `-e backgroundScreenOff true` because the Infinix freezer hangs instrumented processes with the screen off. Verify background behavior of a real job through the internal build.
 
 **Queue and history.** `DownloadQueueTest` (JVM) covers queue order, the manager's start and stop rules and the speed estimate. `DownloadQueueDeviceTest` runs the real queue, merge, publication and history with offline fixtures from [FixtureQueue](../app/src/androidTest/java/me/ditom/downwind/FixtureQueue.kt). Its process-death case is opt-in: run `#processDeath` with `-e queuePhase kill` (reports "Process crashed"), then `#recoveryAfterProcessDeath` with `-e queuePhase verify`.
+
+**Intake and shell.** `IntakeTest` (JVM) covers link extraction, the replace rule, stale lookups, the engine-generation guard and theme parsing. `IntakeDeviceTest` covers real share intents and the stored theme. The release screens have no automated UI test, because instrumented tests run against debug. Check them through the `internal` build: the four destinations, Back, rotation, process death, shares cold and running (`am start -a android.intent.action.SEND -t text/plain -p me.ditom.downwind --es android.intent.extra.TEXT ...`), a share from the YouTube app, Paste and both notification taps. `uiautomator` reports no bounds for the bottom-bar labels on the Infinix.
 
 **Download recovery.** `DownloadJournalTest` (JVM) covers the journal, retention rules and publication recovery. The offline transport checks include the resumable writer (`ResumableChecks`). `DownloadRecoveryDeviceTest` runs in the V8 debug build. Its interruption, cancellation, changed-source and seeded publication cases run by default.
 
@@ -46,6 +53,17 @@ Add focused unit tests as behavior is introduced. Cover supported URLs, state tr
 
 ## Device verification
 
+**Leave the device as it was.** Before installing, save the installed app and test APKs with their SHA-256 and note any setting you will change. Afterwards reinstall them, compare the hashes, restore settings and permissions, remove the app data the run created, leave earlier files in `Downloads/Downwind` alone and list new test exports in the checkpoint.
+
+**Infinix pitfalls.**
+- The vendor freezer freezes an app with no visible activity within seconds, so an instrumented run hangs without an error. Keep an activity in front and put a time limit on the command.
+- It also freezes an instrumented process with the screen off. Check screen-off behavior with the `internal` build through the app.
+- Turning the screen off locks the phone with the owner's passcode and stops UI automation. Start the job first and ask the owner to unlock.
+- Revoking a runtime permission kills the app process, so restore permissions after `am instrument`, not inside a test.
+- To slow a transfer for a test, set the global setting `ingress_rate_limit_bytes_per_second` after the listing and restore it to `-1`.
+
+Live runs need [approval](../AGENTS.md#owner-approval) and authorized media; the videos used so far are named in the evidence documents.
+
 Connect an authorized test device and run:
 
 ```powershell
@@ -57,6 +75,8 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 adb shell am start -n me.ditom.downwind/.MainActivity
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
+
+`connectedDebugAndroidTest` uninstalls the app when it finishes, which deletes its data. On a device whose data matters, install both APKs and run `am instrument` instead.
 
 Use the primary Infinix for physical-device smoke tests and real engine runs. Use an API 29 device or compatible emulator for minimum-version behavior. For the 16 KB release requirement, inspect packaged native binaries and applicable APK ZIP alignment, confirm a page size of `16384`, then install and run the end-to-end engine flow in an `arm64-v8a` 16 KB environment. [Android 16 KB verification](https://developer.android.com/guide/practices/page-sizes)
 

@@ -40,7 +40,7 @@ internal object EngineVersion {
  */
 internal class EngineStore(
     private val root: File,
-    private val bundledVersion: String,
+    val bundledVersion: String,
     private val signature: ReleaseSignature,
 ) {
     private val pointer = File(root, "current")

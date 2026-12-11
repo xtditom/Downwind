@@ -6,24 +6,11 @@ Downwind is a privacy-focused native Android media downloader in early developme
 
 ## Development status
 
-**Current checkpoint: Phase 1.2E.26, release build and engine hardening.** [Full checkpoint](docs/STATUS.md)
-
-What has been verified, on an Infinix Hot 40 Pro (X6837) running Android 13 on `arm64-v8a` with 4 KB memory pages:
-
-- An opt-in internal debug build listed and downloaded five public videos, merged video and audio on the device and saved MP4 and M4A files to Downloads, up to 1080p within its size limits.
-- It installed a signed yt-dlp update, and kept a working engine when an update was cancelled, lost its network, or an engine package failed to import.
-- A release build signed with a debug key downloaded the approved test video in the background, resumed it after being force-stopped and updated its engine.
-
-Current limitations:
-
-- Large qualities, 60 fps streams and non-H.264 formats are not offered. Private, age-restricted and live videos are refused.
-- Live signature challenges, downloading on Android 10 and 16 KB memory pages are unverified.
+The release build downloads public single YouTube videos as video or audio, with a queue, history, signed engine updates and sharing from other apps. It has been exercised on Android 13 `arm64-v8a` devices only; Android 10 and 16 KB memory pages are unverified. See the [current checkpoint](docs/STATUS.md) for evidence, limitations and what blocks a release.
 
 ## Plans
 
-The app uses Kotlin and Jetpack Compose. Planned work includes a Material 3 interface with true-black OLED, standard dark and light themes, and distribution through GitHub Releases with in-app update checks and user-approved installation. The minimum supported version is Android 10 (API 29), and the first release targets `arm64-v8a`.
-
-The engine stack under evaluation is Python with yt-dlp and its EJS components, a JavaScript runtime, and FFmpeg and FFprobe.
+Next comes a professional Material 3 interface and visual identity with true-black OLED, dark and light themes, then reproducible builds from a fresh clone, then a first YouTube release through GitHub Releases with in-app update checks and user-approved installation. Other media platforms follow that release ([vision](docs/REQUIREMENTS.md#product-vision), [roadmap](docs/ROADMAP.md)). The minimum is Android 10 (API 29) and the first release targets `arm64-v8a`.
 
 ## Building
 
@@ -36,11 +23,7 @@ Downwind is built with AI assistance for planning, coding and documentation. The
 ## Project documentation
 
 - [Current status](docs/STATUS.md)
-- [Requirements and scope](docs/REQUIREMENTS.md)
-- [Proposed architecture](docs/ARCHITECTURE.md)
-- [Roadmap and milestone acceptance criteria](docs/ROADMAP.md)
-- [Build and testing guide](docs/TESTING.md)
-- [Changelog](CHANGELOG.md)
+- [Documentation map](docs/README.md): requirements, architecture, roadmap, testing and evidence
 - [Development instructions for AI agents](AGENTS.md)
 
 **License status.** No license has been chosen yet. GPL-3.0 is proposed, and the decision follows a review of dependency licenses and distribution obligations.

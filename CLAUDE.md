@@ -4,11 +4,11 @@ Project rules, approval gates and efficiency expectations live in AGENTS.md and 
 
 @AGENTS.md
 
-This file adds codebase orientation only. Start milestone work from [docs/STATUS.md](docs/STATUS.md) (it holds only the current checkpoint; earlier ones are in [docs/STATUS_HISTORY.md](docs/STATUS_HISTORY.md)).
+This file adds codebase orientation only. Start milestone work from [docs/STATUS.md](docs/STATUS.md) (it holds only the current checkpoint; earlier ones are in [docs/STATUS_HISTORY.md](docs/STATUS_HISTORY.md)). The [documentation map](docs/README.md) lists the rest.
 
 ## What the app is right now
 
-Downwind is now a public, on-device YouTube downloader for Android (Kotlin, Compose, single `:app` module, `me.ditom.downwind`, minSdk 29, compile/target 37, `arm64-v8a`). It is an unpublished prototype: the `release` build (unsigned, app-wide R8) holds the download flow, which accepts single public video links, queues them one at a time with a download history and keeps them running in a foreground service. `internal` is the same build signed with the debug key for test devices. The ordinary debug launcher shows a placeholder greeting. Open release blockers are in [docs/RELEASE_ENGINE.md](docs/RELEASE_ENGINE.md#open-blockers).
+Downwind is now a public, on-device YouTube downloader for Android (Kotlin, Compose, single `:app` module, `me.ditom.downwind`, minSdk 29, compile/target 37, `arm64-v8a`). It is an unpublished prototype: the `release` build (unsigned, app-wide R8) holds the download flow, a Compose shell with Home, Queue, History and Settings. It accepts single public video links typed, pasted or shared from another app, queues them one at a time with a download history and keeps them running in a foreground service. The UI is a functional foundation; other platforms and the visual redesign are later work ([project decisions](AGENTS.md#scope-and-project-decisions)). `internal` is the same build signed with the debug key for test devices. The ordinary debug launcher shows a placeholder greeting. Open release blockers are in [docs/RELEASE_ENGINE.md](docs/RELEASE_ENGINE.md#open-blockers).
 
 ## Source layout
 
@@ -17,13 +17,14 @@ Source sets are swapped by Gradle properties in [app/build.gradle.kts](app/build
 | Path | Contents |
 | --- | --- |
 | `app/src/main/java/.../download/` | `DownloadManager` (queue owner, one running job, start and stop rules), `DownloadQueue`, `DownloadHistory`, `DownloadJournal` (persisted jobs, retention rules, publication recovery), `RetainedJob` (wires a journaled job into the coordinator), `DownloadCoordinator` (one job's stages, outcomes, cancellation), `DownloadPlan` (Progressive / Merge / SaveAudio / ExtractAudio) and `TransferRate`. |
+| `app/src/main/java/.../` | `MainActivity`, `LaunchRequests` (share and notification intents, taken once) and `AppPreferences` (theme; the only backed-up data). |
 | `.../transfer/` | `ProgressiveTransfer` (staged HTTP writes, progress, validation), `OperationDeadline`. |
 | `.../media/` | `MediaPostprocessor` (FFmpeg merge/extract plus FFprobe checks), `NativeMediaTools` (runs `libffmpeg.so`/`libffprobe.so` from `nativeLibraryDir` as child processes). |
 | `.../storage/` | `MediaStaging` (private job dirs), `MediaPublisher` (pending MediaStore.Downloads entry, then verify and commit), `PublicationName`, `MediaStorePublications` (checks and removes only a job's own entries). |
 | `.../ui/theme/` | Compose Material 3 theme. |
 | `app/src/standard/kotlin/` | `DownwindContent` for ordinary debug (placeholder UI). |
-| `app/src/engine/` | Shared by every build type: `engine/PythonRuntime` (JNI holder) and `PythonEngine` (embedded CPython + yt-dlp), `ChallengeRuntime` with `SandboxRuntime` (AndroidX JavaScriptSandbox, [docs/JAVASCRIPT_SANDBOX.md](docs/JAVASCRIPT_SANDBOX.md)), `YouTubeEngine` (listing, download, engine updates), engine release download, signature check and storage ([docs/ENGINE_UPDATES.md](docs/ENGINE_UPDATES.md)), `background/` (`Downloads` holder, `EngineJobRunner`, `DownloadService` foreground service, status text), player admission and the result protocol (package `probe`), and the extraction scripts, pinned yt-dlp key and reviewed reference-player catalog in `assets/`. |
-| `app/src/release/` | The `release` and `internal` build types: launcher UI (`DownwindContent`, `DownwindDownloadViewModel`) and manifest (INTERNET, foreground service, notifications, wake lock, one service). |
+| `app/src/engine/` | Shared by every build type: `engine/PythonRuntime` (JNI holder) and `PythonEngine` (embedded CPython + yt-dlp), `ChallengeRuntime` with `SandboxRuntime` (AndroidX JavaScriptSandbox, [docs/JAVASCRIPT_SANDBOX.md](docs/JAVASCRIPT_SANDBOX.md)), `YouTubeEngine` (listing, download, engine updates), `SharedLink` (the one link recognizer for paste and share), `LookupGate`, `EngineGeneration`, engine release download, signature check and storage ([docs/ENGINE_UPDATES.md](docs/ENGINE_UPDATES.md)), `background/` (`Downloads` holder, `EngineJobRunner`, `DownloadService` foreground service, status text), player admission and the result protocol (package `probe`), and the extraction scripts, pinned yt-dlp key and reviewed reference-player catalog in `assets/`. |
+| `app/src/release/` | The `release` and `internal` build types: shell (`DownwindContent`), `Shell`/`Home`/`Library`/`Settings` view models, screens in `ui/`, icons and manifest (INTERNET, foreground service, notifications, wake lock, one service, `text/plain` share target). |
 | `app/src/debug/` | Probes and the former runtime: `probe/*` (`PythonProbe`, isolation probe, `PythonProbeActivity` launcher, `IsolatedEvaluator` and V8 bridge bound by native symbols, `IsolatedRuntime`), `metadata_preflight.py`. Debug manifest adds the probe launcher, the isolation and evaluator services and the same permissions as release. |
 | `app/src/test/` | JVM unit tests. `app/src/androidTest/` holds device tests (transfer, coordinator, postprocessing, publication, multistream, sandbox and V8 qualification). |
 | `tools/native-probe/` | `Prepare-Probe.ps1` (called by Gradle to stage native libs and assets; `-Production` omits probes and fixtures), Python engine scripts (`downwind_media.py` is the production transfer entry, `downwind_transfer_fixture.py` debug-only), JNI and C bridges, fixture generators. |
@@ -62,7 +63,7 @@ Run Gradle with -q --console=plain.
 adb shell am instrument -w -r -e class me.ditom.downwind.MultistreamDownloadDeviceTest me.ditom.downwind.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Configuration cache is on. The primary test device is an Infinix X6837 (API 33, ARM64, 4 KiB pages). The phase docs record restoring the owner's original APKs and settings after device runs; do the same and record it. V8 test runs, live YouTube requests and new reference-player captures each need owner approval (see STATUS "Next step").
+Configuration cache is on. The primary test device is an Infinix X6837 (API 33, ARM64, 4 KiB pages). The phase docs record restoring the owner's original APKs and settings after device runs; do the same and record it. Some runs need [owner approval](AGENTS.md#owner-approval) first.
 
 ## Gotchas
 

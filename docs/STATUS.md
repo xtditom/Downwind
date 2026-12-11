@@ -1,37 +1,43 @@
 # Development status
 
-**Current milestone** — Phase 1.2E.28 replaced the single kept job with a persistent download queue and added a download history. [Design](ARCHITECTURE.md#queue-history-and-recovery)
+**Current checkpoint** — Phase 1.2E.29, application shell and Android integration, December 11, 2026. The implementation and the follow-up documentation consolidation are approved by the owner; **not committed**.
+
+**The app today** — public single YouTube videos, typed, pasted or shared in; video or audio formats up to 2160p; a sequential queue with pause, resume and recovery, where failed and cancelled jobs stay to be retried or removed; a History of completed downloads; engine updates with rollback; System, Light and Dark themes. `arm64-v8a`, Android 10+. Unpublished; the `release` APK is unsigned.
+
+**Approved scope** — nothing further. Each milestone below needs approval before it starts.
 
 *What changed.*
-- Up to 50 jobs, run one at a time, with add, remove, reorder, pause, resume, retry and cancel. Nothing starts by itself after a restart.
-- Progress shows size, smoothed speed and time left.
-- History keeps up to 500 completed downloads with open, share and **Remove from history**, which leaves the file. A deleted file is marked as missing.
-- Video information is now read on a second thread of the same Python interpreter, so a job can be added while another downloads. Engine updates are refused while a job runs.
-- No new dependency and no native change.
+- Home, Queue, History and Settings. Downloads are confirmed before queuing, and destructive queue and history actions ask first. Engine controls moved to Settings; System, Light and Dark themes are remembered.
+- `text/plain` share target and a Paste button. A shared link is only put up for review.
+- Notifications open Queue or History; a saved download's notification also has **Open**.
+- Backups hold the preferences file only. `MainActivity` is `singleTask`. No new permission, dependency or native change. Six Material Symbols icons added.
 
 *Evidence (Infinix X6837, Android 13).*
-- 51 JVM tests passed. `lintDebug` and `lintRelease` each report 21 findings. The release APK check and the static 16 KB check passed. Release APK 18,178,677 B (+156,924 B).
-- Device tests passed: queue, recovery (including process death during transfer, processing, publication and with a queue), background service (screen-off case skipped), coordinator, multistream, publication, postprocessing and both transfer fixtures. Queue and recovery tests were rerun after the last code fix.
-- `internal` build, live: jobs added and reordered during a download; pause, force-stop, network loss and app update kept the queue; two jobs finished in turn with the app hidden; cancel, retry, duplicate refusal, open, share and a missing file behaved as above.
-- Regression: 1440p60 VP9 resumed from about 260 MB and saved 532,088,304 B, the Realme size; 720p60 AV1 saved and played; Opus saved.
-- A job paused before the signed update to yt-dlp 2026.12.06 resumed and saved on it. Rollback to the bundled engine passed.
-- Fixed during the phase: a paused job said Android had stopped it.
+- 58 JVM tests passed. `lintDebug` and `lintRelease` each report 21 findings. Release APK check and static 16 KB check passed. Release APK 18,315,021 B (+136,344 B). Installed size was not measured.
+- Device tests: 6 passed, 3 skipped (two process-death queue cases and the screen-off case, all opt-in). Recovery, coordinator, publication, multistream and postprocessing tests were not rerun.
+- `internal` build, live: theme after restart; Back, rotation, process death; shares cold, running, invalid, ambiguous, empty and from the YouTube app; Paste; stale and cancelled lookups; add during a download; duplicate refusal; both notification taps; notification Pause, Resume, Cancel; History open and share choosers, remove and missing file; update found while downloading but not installable.
+- Downloads saved: 720p, 1080p60, 1440p60 VP9 (532,088,304 B, as before) and a queued 240p.
 
-*Not verified.* Screen-off with a queue, upgrading a 1.2E.27 kept job on a device (the old record format is unit-tested), low storage on a device, the Android 15 time limit, a live `sig` challenge and downloads over 1.5 GB.
+*Not verified.* Engine install and rollback through the new Settings screen (their engine calls are unchanged), **Don't keep activities** recreation (the activity was not destroyed), opening a file in a viewer past the chooser, screen reader use, small screens, a physical backup or restore, and the earlier gaps: screen-off with a queue, 1.2E.27 record upgrade, low storage, Android 15 limit, live `sig` challenge, over 1.5 GB.
 
 *Known limitations.*
+- Some code is still YouTube-specific ([list](ARCHITECTURE.md#application-layer-and-platform-boundary)).
 - A lookup and a queued job's own listing take turns, so **Pause** can wait for the lookup.
-- The last job's message stays on screen until the next action.
-- Kept partial data expires after 7 days, checked at app start. There is no total cap across paused jobs; the queue shows what they hold.
+- Kept partial data expires after 7 days; there is no total cap across stopped jobs.
+- Opening the app icon again closes a file viewer opened from History, because the activity is `singleTask`.
+- The Infinix opens a share from YouTube in a floating window.
 
-*Device state.* The earlier debug and test APKs and the settings were restored and the app data from this run was removed. Earlier files in `Downloads/Downwind` are unchanged; nine test exports (about 1.15 GB) remain there. The restored app's Python files come from the test builds.
+*Device state.* The earlier debug and test APKs (hashes matched) and settings were restored, and this run's queue, history and preferences were removed. Earlier files in `Downloads/Downwind` are unchanged. New test exports, about 1.65 GB: `Downwind-aqz-KE-bpKQ-1080p60-aac-lc.mp4` and ` (1)`, `-1440p60-vp9-opus (1).webm` and ` (2)`, `Downwind-jNQXAC9IVRw-240p-aac-lc (1).mp4`. The run's 720p export was deleted to test the missing-file mark.
 
-Not committed.
+**Standing limitations** — [downloads](DOWNLOAD_CAPABILITIES.md), [engine updates](ENGINE_UPDATES.md#limitations), [JavaScript sandbox](JAVASCRIPT_SANDBOX.md), [release items](RELEASE_ENGINE.md#open-blockers).
 
-**Open release blockers** — signing key, license and notice review, no ARM64 run on Android 10, no 16 KB or Android 14+ device, the prototype UI. [Full list](RELEASE_ENGINE.md#open-blockers)
+**Open release blockers** — signing key; license and notice review; no ARM64 run on Android 10; no 16 KB or Android 14+ device; unfinished UI design; build inputs only on the owner's machine. [Full list](RELEASE_ENGINE.md#open-blockers) · [Open owner decisions](RELEASE_ENGINE.md#open-decisions-for-the-owner)
 
-**Next step** — Owner review of the uncommitted changes. Recommended next milestone, which needs approval: release readiness. Decide signing-key custody, review licenses and add in-app notices, and run the release APK on ARM64 Android 10, a 16 KB environment and Android 17.
+**Next step** — Commit decision for the approved work. Then, in the owner's intended order ([roadmap](ROADMAP.md)):
+1. **Professional UI/UX design and visual identity**, the next intended milestone.
+2. **Fresh-clone build preparation and reproducibility verification**, before public release.
+3. **First release readiness** (1.5): signing-key custody, license review and in-app notices, and the release APK on ARM64 Android 10, a 16 KB environment and Android 17.
 
-Earlier checkpoints are in the [status history](STATUS_HISTORY.md).
+Other media platforms follow the initial YouTube release.
 
-Future coding agents must read this checkpoint before starting milestone work and update it when completing each approved milestone. Record actual results, limitations and the next task's approval status. See the [roadmap](ROADMAP.md) for acceptance criteria and the [testing guide](TESTING.md) for verification steps.
+Earlier checkpoints are in the [status history](STATUS_HISTORY.md). Keep this file to the current one ([how](../AGENTS.md#source-of-truth)).

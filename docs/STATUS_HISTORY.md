@@ -1,5 +1,37 @@
 # Development status history
 
+Completed checkpoints, newest first, as they were recorded. Statements about limitations, approvals, uncommitted work and next steps are historical; the [current checkpoint](STATUS.md) supersedes them. Phases before 1.2E.11 are in the [earlier timeline](#earlier-phases).
+
+## Historical Phase 1.2E.28 checkpoint
+
+**Current milestone** — Phase 1.2E.28 replaced the single kept job with a persistent download queue and added a download history. [Design](ARCHITECTURE.md#queue-history-and-recovery)
+
+*What changed.*
+- Up to 50 jobs, run one at a time, with add, remove, reorder, pause, resume, retry and cancel. Nothing starts by itself after a restart.
+- Progress shows size, smoothed speed and time left.
+- History keeps up to 500 completed downloads with open, share and **Remove from history**, which leaves the file. A deleted file is marked as missing.
+- Video information is now read on a second thread of the same Python interpreter, so a job can be added while another downloads. Engine updates are refused while a job runs.
+- No new dependency and no native change.
+
+*Evidence (Infinix X6837, Android 13).*
+- 51 JVM tests passed. `lintDebug` and `lintRelease` each report 21 findings. The release APK check and the static 16 KB check passed. Release APK 18,178,677 B (+156,924 B).
+- Device tests passed: queue, recovery (including process death during transfer, processing, publication and with a queue), background service (screen-off case skipped), coordinator, multistream, publication, postprocessing and both transfer fixtures. Queue and recovery tests were rerun after the last code fix.
+- `internal` build, live: jobs added and reordered during a download; pause, force-stop, network loss and app update kept the queue; two jobs finished in turn with the app hidden; cancel, retry, duplicate refusal, open, share and a missing file behaved as above.
+- Regression: 1440p60 VP9 resumed from about 260 MB and saved 532,088,304 B, the Realme size; 720p60 AV1 saved and played; Opus saved.
+- A job paused before the signed update to yt-dlp 2026.12.06 resumed and saved on it. Rollback to the bundled engine passed.
+- Fixed during the phase: a paused job said Android had stopped it.
+
+*Not verified.* Screen-off with a queue, upgrading a 1.2E.27 kept job on a device (the old record format is unit-tested), low storage on a device, the Android 15 time limit, a live `sig` challenge and downloads over 1.5 GB.
+
+*Known limitations.*
+- A lookup and a queued job's own listing take turns, so **Pause** can wait for the lookup.
+- The last job's message stays on screen until the next action.
+- Kept partial data expires after 7 days, checked at app start. There is no total cap across paused jobs; the queue shows what they hold.
+
+*Device state.* The earlier debug and test APKs and the settings were restored and the app data from this run was removed. Earlier files in `Downloads/Downwind` are unchanged; nine test exports (about 1.15 GB) remain there. The restored app's Python files come from the test builds.
+
+Committed as `b89d57c`.
+
 ## Historical Phase 1.2E.27 checkpoint
 
 **Current milestone** — Phase 1.2E.27 qualified a second phone and added higher resolutions, more codecs and large downloads. [Capabilities, limits and evidence](DOWNLOAD_CAPABILITIES.md)
@@ -171,3 +203,19 @@ Phase 1.2E.11 began at `cc8dcce` and landed at `fbc751a`. Earlier checkpoints in
 | Verified app baseline | Restored both ordinary APKs by digest and USB keep-awake to `0`. Eight JVM tests and 11 offline Android cases passed, with three opt-in cases skipped. Both existing exports retained their digests. [Packaging and restoration](V8_DEVICE_QUALIFICATION.md#packaging-and-restoration) |
 | Packaging and size | The build #10 opt-in ARM64 debug APK measured 99,617,103 B and 220,299 KiB readable installed size. The original ordinary ARM64 debug app measured 58,845,348 B and 78,123 KiB. The restored app data measured the original 73,262 KiB. Both restored APKs exclude experimental V8 payloads. |
 | Known limitations | Background and interrupted lifecycle, API 29 runtime, actual 16 KB devices, managed heap pressure and bundled dependency reachability remain open. The fixture sample showed higher V8 worker memory on all four inputs, with lower latency on two. Live listing remains locked. [Fixture and architecture results](V8_DEVICE_QUALIFICATION.md#trusted-fixture-comparison) |
+
+## Earlier phases
+
+All December 2026. Each document holds the evidence; commits are on `main`.
+
+| Phase | Outcome | Commits | Evidence |
+| --- | --- | --- | --- |
+| 1.1 | Project foundation documents | `34a7256`, `e3cfff0` | [Roadmap](ROADMAP.md) |
+| 1.2A | Engine dependency research | `17c0f3a` | [Research](ENGINE_RESEARCH.md) |
+| 1.2B.1–B.3 | Embedded Python, FFmpeg/FFprobe, QuickJS-NG and OpenSSL on Android | `bcf949a`–`9fb05fa` | [Python](PYTHON_PROBE.md), [FFmpeg](FFMPEG_PROBE.md), [QuickJS](QUICKJS_PROBE.md), [OpenSSL](OPENSSL_PROBE.md) |
+| 1.2B.4–B.5 | yt-dlp, EJS, verified HTTPS and an isolated evaluator | `0e51fd6`–`ce1287e` | [Engine](ENGINE_PROBE.md), [security review](JS_SECURITY_REVIEW.md), [isolation](ISOLATION_PROBE.md), [integration](QUICKJS_INTEGRATION.md) |
+| 1.2C.0–C.10 | Live metadata, format diagnosis and evaluator limits | `022274e`–`dfde999` | [Preflight](LIVE_METADATA_PREFLIGHT.md), [diagnosis](FORMAT_DIAGNOSIS.md), [budget](EVALUATOR_RESOURCE_BUDGET.md) |
+| 1.2D.1–D.4 | Transfer pipeline, HTTPS download, MediaStore publication, first end-to-end file | `b90470e`–`76f0821` | [Staging](CORE_TRANSFER_FOUNDATION.md), [publication](MEDIA_PUBLICATION.md), [end to end](END_TO_END_DOWNLOAD.md) |
+| 1.2E.1–E.4 | Runtime reassessment; Bellard QuickJS rejected | `ea1b1c4`–`9ef8d44` | [Reassessment](YOUTUBE_COMPATIBILITY_REASSESSMENT.md), [feasibility](JS_RUNTIME_FEASIBILITY.md), [comparison](BELLARD_QUICKJS_COMPARISON.md) |
+| 1.2F.1–F.2 | Merging, audio extraction, multi-stream coordination | `b5b6cc6`, `897e014` | [Postprocessing](MEDIA_POSTPROCESSING.md), [multistream](MULTISTREAM_DOWNLOAD.md) |
+| 1.2E.5–E.10 | Node/V8 build and qualification on Android | `6c75462`–`cc8dcce` | [Build](NODE_ANDROID_BUILD.md), [qualification](NODE_ANDROID_QUALIFICATION.md), [bridge](V8_JNI_BRIDGE.md) |

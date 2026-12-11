@@ -1,5 +1,7 @@
 # Changelog
 
+Nothing has been released. Release notes start with the first release; until then the [status history](docs/STATUS_HISTORY.md) records what was built.
+
 ## Unreleased
 
 ### 2026-12-03 · Phase 1.1 project foundation
