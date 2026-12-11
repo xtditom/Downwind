@@ -1,6 +1,6 @@
 # Player compatibility and engine updates
 
-Phases 1.2E.21 and 1.2E.22, updated in 1.2E.25 when the internal build moved to [JavaScriptSandbox](JAVASCRIPT_SANDBOX.md). The ordinary launcher shows no downloader.
+Phases 1.2E.21 and 1.2E.22, updated in 1.2E.25 when the engine moved to [JavaScriptSandbox](JAVASCRIPT_SANDBOX.md) and in 1.2E.26, when the update check began solving known challenges and the release build gained the downloader. Debug shows no downloader.
 
 ## Player admission
 
@@ -41,13 +41,20 @@ Needed so that a newer engine can behave like standard yt-dlp. All stay on `www.
 1. Signature verifies against the pinned key, which ships as an APK asset and must match the pinned fingerprint.
 2. The file's SHA-256 matches its single entry in the signed list.
 3. The version inside the signed file equals the requested tag, and is newer than the bundled and active engines. This blocks a replayed older release.
-4. Offline compatibility check in the app: the release imports, the extractor hooks the app depends on exist, the transfer code imports, yt-dlp accepts its own EJS scripts, and those scripts load in the isolated V8 worker.
+4. Offline compatibility check in the app ([internal_engine_check.py](../app/src/engine/assets/internal_engine_check.py)):
+   - the release imports, and both yt-dlp and EJS come from the candidate file;
+   - the extractor hooks the app depends on exist, and yt-dlp accepts its own EJS scripts;
+   - **it solves a known `n` and a known `sig` challenge** through the same director, provider, player admission and JavaScriptSandbox as a live listing, with a synthetic player in place of a download.
+
+**The synthetic player** has transforms of our own, so its answers are known without running any solver. Its shape is the oldest one EJS recognizes: a function that sets `"alr"` to `"yes"`. **Trade-off:** a future EJS release that stops recognizing that shape is rejected, although it might solve YouTube's players, until the app updates the fixture. The bundled or earlier engine keeps working.
+
+**Rechecked after a runtime change.** The check result belongs to the WebView package and version and to this installation of the app. Before the first listing after either changes, a downloaded engine is checked again (about 2 s on the test device). Nothing runs at startup, and the bundled engine is never rechecked, since there is nothing to switch to. The engine is replaced only if it fails twice **and** the engine that would take its place passes on the same runtime. A runtime that fails both, or a cancelled check, changes nothing and is tried again.
 
 **Activation and recovery.** Releases live in `noBackupFilesDir/engines/<version>/` with their signed list. A pointer file is replaced atomically. Signature and digest are checked again on every use. A damaged release, or one that no longer imports, falls back to the previous download and then to the bundled engine. **Use earlier engine** does the same by hand. A bundled engine that is newer than a download supersedes it.
 
 A listing that falls back says so and shows the engine now in use. Update cancellation, a failed download and a failed check all remove the staged files and leave the active engine in place.
 
-**Entry point.** The internal launcher has **Check for engine update**, **Install** and **Use earlier engine**. Detection is a separate call (`checkForUpdate`) that a later scheduled check can use; nothing checks automatically.
+**Entry point.** The launcher has **Check for engine update**, **Install** and **Use earlier engine**. Detection is a separate call (`checkForUpdate`) that a later scheduled check can use; nothing checks automatically.
 
 ## Verification (December 10, 2026)
 
@@ -83,11 +90,29 @@ Same device. [EngineRecoveryDeviceTest](../app/src/androidTest/java/me/ditom/dow
 
 Not exercised end to end: the pointer rollback after a failed import in the running app, which would need a validly signed release that cannot import. Cancelling a connection that stalls without dropping was not timed; the read timeout is 15 s.
 
+## Known-answer check (Phase 1.2E.26)
+
+Same Infinix, WebView 160. [EngineCheckDeviceTest](../app/src/androidTest/java/me/ditom/downwind/EngineCheckDeviceTest.kt) holds the device cases; the downloaded release runs only with `-e engineNetwork <tag>`.
+
+| Case | Result |
+| --- | --- |
+| Bundled engine, and a copy of it as a candidate | Pass |
+| Candidate whose solving throws, after loading cleanly | `evaluator_failed` |
+| Candidate that returns altered answers | `challenge_mismatch` |
+| Authenticated 2026.12.06 | Pass, on its own solver scripts |
+| 2026.12.06 with sandbox strict mode restored (the Phase 1.2E.25 defect) | `evaluator_failed`: the former load-only check passed this |
+| Bundled engine after each rejection | Pass |
+| Release build: reinstall, then two listings | Rechecked once, passed, not repeated |
+| API 29 with WebView 74: install 2026.12.06 | Refused, nothing changed |
+| JVM: recheck once, one-off failure, failing runtime, cancellation, switch to the earlier or bundled engine | As described above |
+
+A real WebView update was not performed.
+
 ## Limitations
 
-- **A new release can still need an app change.** The app depends on private extractor hooks, the EJS provider, its request allowlist and the embedded Python version (2026.12.06 already requires Python 3.11). 2026.12.06 needed the request policy changes above. The check rejects what it can detect offline; it cannot prove that a release will solve a live challenge. In Phase 1.2E.25 it passed 2026.12.06 on a runtime that could not yet solve with it.
+- **A new release can still need an app change.** The app depends on private extractor hooks, the EJS provider, its request allowlist and the embedded Python version (2026.12.06 already requires Python 3.11). 2026.12.06 needed the request policy changes above. The check shows that a release can solve its stand-in player on this device, not that it can solve YouTube's current one or that its requests still fit the allowlist. A WebView change during a running job is only seen at the next listing.
 - **Updated engine code is trusted code.** It runs in the main app process with the app's permissions. The Python request policy is not a boundary against it. Authenticity of the release is the protection.
 - The pinned key came from the upstream repository over TLS. Rotating it needs an app update. Nothing detects a withheld update.
 - Only yt-dlp and EJS update in the app. CPython, certifi, OpenSSL and FFmpeg need a new APK. V8 updates with WebView.
-- Not exercised on the device: the QuickJS debug probe. Live `sig` challenges, API 29 and 16 KB devices remain open. Other videos are covered in [Live compatibility](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e22-general-videos-and-recovery).
+- Not exercised on the device: the QuickJS debug probe. Live `sig` challenges, the engine on API 29 and 16 KB devices remain open. The offline check does solve a synthetic `sig`. Other videos are covered in [Live compatibility](LIVE_YOUTUBE_COMPATIBILITY.md#phase-12e22-general-videos-and-recovery).
 - Google Play restricts downloading executable code. Review this before any Play distribution.

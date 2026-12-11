@@ -107,8 +107,6 @@ class SandboxQualificationTest {
     /** A device without a capable WebView is refused before the job does anything. */
     @Test
     fun unsupportedProviderIsRefused() {
-        // The reviewed catalog is packaged only in the V8 build, and a missing catalog is refused first.
-        assumeTrue(V8DeviceProbe.isPackaged(context))
         var evaluated = false
         val unsupported = object : ChallengeRuntime {
             override fun prepare(cancellation: CancellationSignal, deadline: Long) {

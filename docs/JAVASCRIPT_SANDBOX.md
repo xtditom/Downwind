@@ -1,8 +1,8 @@
 # JavaScriptSandbox runtime
 
-Phase 1.2E.25, December 11, 2026. The internal build now runs EJS challenges in AndroidX JavaScriptSandbox and packages no JavaScript engine. The former isolated V8 worker remains in the debug build as a development reference.
+Phase 1.2E.25, December 11, 2026; release use and API 29 refusal added in 1.2E.26 the same day. The downloader now runs EJS challenges in AndroidX JavaScriptSandbox and packages no JavaScript engine. The former isolated V8 worker remains in the debug build as a development reference.
 
-**Verdict.** Qualified on the primary device for the internal build. Release use still depends on the open items in [Limitations](#limitations).
+**Verdict.** Qualified on the primary device and used by the `release` build since 1.2E.26. A public release still depends on the [open blockers](RELEASE_ENGINE.md#open-blockers).
 
 ## Design
 
@@ -12,7 +12,7 @@ Phase 1.2E.25, December 11, 2026. The internal build now runs EJS challenges in 
 - Required features: isolate termination, isolate heap limit, and evaluation without the Binder transaction limit. A missing feature or provider refuses the job before any network request, with "Downwind needs an up-to-date Android System WebView". There is no in-app fallback.
 - Result contract unchanged: exactly one `console.log` string, one JSON object without duplicate keys, 256 KiB at most. `WebAssembly` is removed from the global object, as before.
 - Admission is unchanged: a reviewed record or the registered solver program ([Engine updates](ENGINE_UPDATES.md#player-admission)).
-- The updater's offline compatibility check and download recovery use the same paths as before.
+- Download recovery uses the same paths as before. Since 1.2E.26 the updater's offline check [solves known challenges](ENGINE_UPDATES.md#engine-updates) here.
 
 **Strict mode.** The sandbox compiles top-level scripts in strict mode. The upstream solver is an ordinary script: EJS 0.9.0 declares a `structuredClone` polyfill inside a block, which strict mode hides. The first build passed the 0.8.0 fixtures and the offline update check, then failed live on the updated engine with `ReferenceError: structuredClone is not defined`. The runtime now passes the source to an indirect `eval`, which restores ordinary script semantics. A device regression covers it.
 
@@ -33,9 +33,9 @@ What is lost is defence in depth inside the process: JIT-less execution, the CPU
 
 ## Dependency
 
-`androidx.javascriptengine:javascriptengine:1.1.1`, the current stable release ([release notes](https://developer.android.com/jetpack/androidx/releases/javascriptengine), [API](https://developer.android.com/reference/androidx/javascriptengine/JavaScriptSandbox)), Apache-2.0. Added to `debug` and `internal` only. It declares `minSdk` 26.
+`androidx.javascriptengine:javascriptengine:1.1.1`, the current stable release ([release notes](https://developer.android.com/jetpack/androidx/releases/javascriptengine), [API](https://developer.android.com/reference/androidx/javascriptengine/JavaScriptSandbox)), Apache-2.0. Packaged in every build type since 1.2E.26. It declares `minSdk` 26.
 
-- AAR SHA-256 `cd941752c295975f1d405e07b3ca935d4c3b1b7e63c8f1cea1e64375facf31a9`, POM `6aa021a99d90c80ea8a01a8a6d0a7c70c5801aa790fe44ed069d35540bddf681`. Both match Google Maven's published `.sha256` files. This is a checksum over the same channel; no signature was verified, and the build has no Gradle dependency verification.
+- AAR SHA-256 `cd941752c295975f1d405e07b3ca935d4c3b1b7e63c8f1cea1e64375facf31a9`, POM `6aa021a99d90c80ea8a01a8a6d0a7c70c5801aa790fe44ed069d35540bddf681`. Both match Google Maven's published `.sha256` files. Since 1.2E.26 Gradle also [verifies its signature](RELEASE_ENGINE.md#dependency-verification).
 - New transitive code: Guava `32.0.1-android` (the library uses `MoreExecutors`, so it cannot be dropped), `concurrent-futures` and `jspecify`.
 - No permission or manifest component is added.
 
@@ -110,9 +110,9 @@ Static 16 KB check: zipalign and 14 ELF files passed. This says nothing about We
 
 ## Limitations
 
-- One device and one WebView version. No API 29, outdated WebView, non-Google WebView or 16 KB device was tested, and the minimum WebView version that has the required features is not established.
+- One capable WebView version. An outdated one (74, on an API 29 x86_64 emulator) was [refused as designed](RELEASE_ENGINE.md#android-compatibility-phase-12e26) in 1.2E.26. No capable WebView on API 29, non-Google WebView or 16 KB device was tested, and the minimum WebView version that has the required features is not established.
 - A WebView update changes the runtime without a Downwind release. The strict-mode case shows that behaviour can differ between hosts of the same engine family.
-- The updater's compatibility check loads the solver scripts but does not solve a challenge. It passed 2026.12.06 while solving still failed. A synthetic solve in that check would have caught it.
+- In 1.2E.25 the updater's check only loaded the solver scripts and passed 2026.12.06 while solving still failed. Since 1.2E.26 it solves a synthetic player, which reproduces and catches that failure.
 - Live `sig` challenges remain unexercised.
 - The private replay fixtures stay under `.native-work/`, so the parity test needs the owner's machine.
 

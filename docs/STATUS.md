@@ -1,19 +1,28 @@
 # Development status
 
-**Current milestone** — Phase 1.2E.25 replaced the internal build's `libnode` V8 runtime with AndroidX JavaScriptSandbox 1.1.1, which runs challenges in the installed WebView's isolated sandbox.
+**Current milestone** — Phase 1.2E.26 made `release` the downloader and hardened the build and engine updates.
 
-*Result.* Qualified on the Infinix X6837 (WebView 160). The internal ARM64 APK fell from 74.7 MB to 39.9 MB, and installed code from 195,095 to 57,955 KiB. Player evaluation fell from about 4.8 s to 1.2–1.4 s.
+*What changed.*
+- `release` carries the engine: ARM64 only, app-wide R8, no JavaScript engine, probes or fixtures. `internal` is the same build signed with the debug key. Debug keeps the placeholder UI and probes.
+- A downloaded engine must solve a known `n` and `sig` challenge in the sandbox before activation, and again after a WebView or app update.
+- Gradle verifies dependency signatures and checksums.
+
+*Measured (ARM64).* Release APK 18.0 MB unsigned, from 39.6 MB without R8. Installed code on the Infinix 36,607 KiB, from 57,727. Static 16 KB check passed.
 
 *Evidence.*
-- Offline: eight fixtures, including three real-player replays, gave the same answers as the V8 worker. Timeout, cancellation and heap limit ended the sandbox and the next job recovered.
-- Live: listing, 720p download, force-stop and resume, signed update to yt-dlp 2026.12.06, 144p download and rollback passed. Saved files were byte-identical to earlier exports.
-- Fixed during the phase: the sandbox compiles in strict mode, which broke EJS 0.9.0 on the updated engine. Source now runs through an indirect `eval`.
+- 30 JVM tests passed. `lintDebug` and `lintRelease` each report 21 findings in existing categories. The new APK check passes the release APK and fails the first R8 build.
+- Infinix, debug build: the engine check passed the bundled and signed 2026.12.06 engines and rejected a throwing solver, altered answers and the Phase 1.2E.25 strict-mode defect. Engine recovery and sandbox refusal tests passed; one opt-in case was skipped.
+- Infinix, release APK with debug-key signature, live: listing, 720p in the background, force-stop and resume, cancel, signed update, recheck after reinstall, 144p and rollback passed. Saved files were byte-identical to earlier exports.
+- API 29 emulator (x86_64, WebView 74): listing and update were refused cleanly. The ARM64 engine did not run there.
+- Fixed during the phase: app-wide R8 had removed both JNI callbacks while the build still succeeded.
 
-*Trade-offs.* The app no longer controls JIT or the V8 version, and there is no CPU limit or second admission check inside the runtime process. Devices without a capable WebView are refused; none was tested.
+*Device state.* The earlier debug and test APKs and the settings were restored, the 24 earlier exports are unchanged, and three test exports remain in `Downloads/Downwind`. The restored app's Python files come from the test builds.
 
-Not committed. [Evidence](JAVASCRIPT_SANDBOX.md) · [Release engine](RELEASE_ENGINE.md)
+Not committed. [Release engine](RELEASE_ENGINE.md) · [Engine updates](ENGINE_UPDATES.md) · [JavaScript sandbox](JAVASCRIPT_SANDBOX.md)
 
-**Next step** — Owner review of the uncommitted changes, including the security trade-offs. Recommended next milestone, which needs approval: the release path. Give `release` the engine with an ARM64 filter and R8 rules, add an offline solve to the engine compatibility check, and test API 29 and an unsupported WebView. Still open: signing and license review, live `sig` challenges, actual 16 KB runtime and Android 14+ foreground-service limits.
+**Open release blockers** — signing key, license and notice review, no ARM64 run on Android 10, no 16 KB or Android 14+ device, the prototype UI. [Full list](RELEASE_ENGINE.md#open-blockers)
+
+**Next step** — Owner review of the uncommitted changes. Recommended next milestone, which needs approval: release readiness. Decide signing-key custody, review licenses and add in-app notices, and run the release APK on ARM64 Android 10, a 16 KB environment and Android 17.
 
 Earlier checkpoints are in the [status history](STATUS_HISTORY.md).
 

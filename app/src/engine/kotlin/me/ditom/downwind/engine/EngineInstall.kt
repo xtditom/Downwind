@@ -13,6 +13,27 @@ internal sealed interface InstallOutcome {
 }
 
 /**
+ * Repeats the compatibility check of a downloaded engine when [runtime] differs from the one it passed
+ * on, and returns the engine to use. Only strong evidence replaces it: two failures, then a pass by the
+ * engine that would take its place, on the same runtime. A runtime that fails both changes nothing.
+ */
+internal fun EngineStore.recheck(
+    runtime: String,
+    cancelled: () -> Boolean,
+    compatible: (InstalledEngine) -> Boolean,
+): InstalledEngine {
+    val current = active()
+    if (current.bundled || checkedRuntime(current) == runtime) return current
+    fun passes(engine: InstalledEngine) = !cancelled() && compatible(engine)
+    if (passes(current) || passes(current)) {
+        markChecked(current, runtime)
+    } else if (passes(previous()) && !cancelled()) {
+        return rollback().also { markChecked(it, runtime) }
+    }
+    return current
+}
+
+/**
  * Download, authenticate, check, then switch the pointer. Every other way out leaves the active
  * engine untouched and removes the staged files.
  */

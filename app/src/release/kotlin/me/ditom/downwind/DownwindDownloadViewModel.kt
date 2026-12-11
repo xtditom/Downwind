@@ -217,7 +217,7 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
         engine.fetch(address, cancellation, onEngineFallback = { restored ->
             onMain {
                 installedEngine = restored
-                engineMessage = "The updated engine could not load. Using yt-dlp ${restored.version}."
+                engineMessage = "The updated engine stopped working. Using yt-dlp ${restored.version}."
             }
         }) { outcome ->
             onMain {

@@ -38,7 +38,7 @@ foreach ($p in 'kill-transfer','kill-processing','kill-publishing') {
 
 **JavaScript runtime.** `SandboxQualificationTest` runs in the V8 debug build and covers the sandbox contract, isolation, timeout, cancellation, heap limit and parity with the former worker. Rerun it after changing the runtime or the library; check a live listing after an EJS change. [Commands and fixtures](JAVASCRIPT_SANDBOX.md#reproduce)
 
-`tools/native-build/Test-ApkAlignment.ps1 <apk>` is a static 16 KB check: zipalign plus ELF LOAD alignment.
+`tools/native-build/Test-ApkAlignment.ps1 <apk>` is a static 16 KB check: zipalign plus ELF LOAD alignment, including extension modules under `assets/`. `tools/diagnostics/check_release_apk.py` checks a release APK for debug-only content, other ABIs and the JNI members that R8 can remove. Run both on release candidates, then exercise the release APK itself on a device: unit and instrumented tests run against debug and do not see R8 failures.
 
 Add focused unit tests as behavior is introduced. Cover supported URLs, state transitions, real and unknown progress, output naming, duplicate starts, cancellation and failures during file publication. Use controlled inputs and test doubles in unit tests. Test engine output parsing with redacted samples from real runs.
 

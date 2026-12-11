@@ -2,22 +2,22 @@
 
 Downwind is a privacy-focused native Android media downloader in early development by **xtditom**. The goal is a lightweight, non-commercial, open-source app that downloads permitted media from YouTube and processes it entirely on the device. The app will have no ads, accounts, backend, analytics or hidden telemetry.
 
-> **Not ready to use.** Downwind is an internal prototype. The normal app build shows only a placeholder screen, and there is no release to download.
+> **Not ready to use.** Downwind is an internal prototype. The ordinary debug build shows only a placeholder screen. The release build contains the downloader, but it is unsigned and there is no release to download.
 
 ## Development status
 
-**Current checkpoint: Phase 1.2E.22, general videos and recovery in the internal build.** [Full checkpoint](docs/STATUS.md)
+**Current checkpoint: Phase 1.2E.26, release build and engine hardening.** [Full checkpoint](docs/STATUS.md)
 
 What has been verified, on an Infinix Hot 40 Pro (X6837) running Android 13 on `arm64-v8a` with 4 KB memory pages:
 
 - An opt-in internal debug build listed and downloaded five public videos, merged video and audio on the device and saved MP4 and M4A files to Downloads, up to 1080p within its size limits.
 - It installed a signed yt-dlp update, and kept a working engine when an update was cancelled, lost its network, or an engine package failed to import.
+- A release build signed with a debug key downloaded the approved test video in the background, resumed it after being force-stopped and updated its engine.
 
 Current limitations:
 
-- A media server redirect still fails the download; fetching again can work.
 - Large qualities, 60 fps streams and non-H.264 formats are not offered. Private, age-restricted and live videos are refused.
-- Background downloads, resuming after interruption, signature challenges, Android 10 and 16 KB memory pages are unverified.
+- Live signature challenges, downloading on Android 10 and 16 KB memory pages are unverified.
 
 ## Plans
 

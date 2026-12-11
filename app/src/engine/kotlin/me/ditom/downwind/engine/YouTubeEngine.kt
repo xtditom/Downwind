@@ -7,6 +7,7 @@ import android.os.Environment
 import android.os.StatFs
 import android.os.SystemClock
 import android.util.Log
+import android.webkit.WebView
 import androidx.core.net.toUri
 import java.io.File
 import java.io.IOException
@@ -138,7 +139,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         onResult(result)
     }
 
-    /** Download, authenticate, check offline in the isolated runtime, then switch the pointer. */
+    /** Download, authenticate, solve known challenges offline in the isolated runtime, then switch. */
     fun installUpdate(version: String, cancellation: CancellationSignal, onResult: (UpdateInstall) -> Unit) =
         python.worker.execute {
             val result = install(version, cancellation)
@@ -148,6 +149,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
 
     private fun install(version: String, cancellation: CancellationSignal): UpdateInstall {
         var runtimeUnsupported = false
+        val runtime = runtimeIdentity()
         val outcome = engines.install(
             version,
             cancelled = { cancellation.isCanceled },
@@ -155,13 +157,12 @@ internal class YouTubeEngine private constructor(private val context: Context) {
                 EngineReleases.download(version, it, System.nanoTime() + DOWNLOAD_NANOS, { cancellation.isCanceled })
             },
             compatible = { file ->
-                val report = python.readMetadata(context, "internal_engine_check.py", version, cancellation,
-                    admitPlayers = true, report = { Log.i(TAG, it) }, engine = file)
+                val report = checkEngine(version, file, cancellation)
                 runtimeUnsupported = report.endsWith("| webview_unsupported")
-                if (report != "Engine check PASS") Log.w(TAG, report.substringBefore('\n'))
-                report == "Engine check PASS"
+                report == ENGINE_CHECK_PASS
             },
         )
+        if (outcome is InstallOutcome.Installed) engines.markChecked(outcome.engine, runtime)
         return when (outcome) {
             is InstallOutcome.Installed -> UpdateInstall.Installed(outcome.engine)
             is InstallOutcome.Rejected -> UpdateInstall.Failed(
@@ -176,7 +177,22 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         }
     }
 
-    /** [onEngineFallback] reports that a downloaded engine failed to load and was taken out of use. */
+    /** Runs the offline known-answer check in the sandbox. A null [file] is the bundled engine. */
+    private fun checkEngine(version: String, file: File?, cancellation: CancellationSignal): String {
+        val report = python.readMetadata(context, "internal_engine_check.py", version, cancellation,
+            admitPlayers = true, report = { Log.i(TAG, it) }, engine = file)
+        Log.i(TAG, "engine check version=$version result=${report.substringBefore('\n')}")
+        return report
+    }
+
+    /** What a downloaded engine is checked against: the WebView that runs it and this install of the app. */
+    private fun runtimeIdentity(): String {
+        val webView = WebView.getCurrentWebViewPackage()
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        return "${webView?.packageName} ${webView?.longVersionCode} $installed"
+    }
+
+    /** [onEngineFallback] reports that a downloaded engine stopped working and was taken out of use. */
     fun fetch(
         url: String,
         cancellation: CancellationSignal,
@@ -190,7 +206,18 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         }
         python.worker.execute {
             val started = SystemClock.elapsedRealtime()
-            val engine = engines.active()
+            var engine = engines.active()
+            // A WebView or app update changes what a downloaded engine was checked against.
+            if (!engine.bundled) {
+                val usable = engines.recheck(runtimeIdentity(), { cancellation.isCanceled }) {
+                    checkEngine(it.version, it.file, cancellation) == ENGINE_CHECK_PASS
+                }
+                if (usable != engine) {
+                    Log.w(TAG, "engine failed its check, now active=${usable.version}")
+                    onEngineFallback(usable)
+                    engine = usable
+                }
+            }
             Log.i(TAG, "listing engine=${engine.version} bundled=${engine.bundled}")
             val report = python.readMetadata(context, "internal_youtube.py", YouTubeUrl.canonical(videoId), cancellation, admitPlayers = true, report = {
                 if (it.startsWith("Player admission ") || it.startsWith("Sandbox ")) Log.i(TAG, it)
@@ -466,6 +493,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
 
     companion object {
         private const val TAG = "DownwindInternal"
+        private const val ENGINE_CHECK_PASS = "Engine check PASS"
         private val failureCode = Regex("[A-Za-z0-9_]{1,64}")
         private val lmt = Regex("[0-9]{1,20}")
         private const val MIB = 1024L * 1024

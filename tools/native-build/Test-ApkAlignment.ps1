@@ -3,8 +3,8 @@
 Checks a built APK for 16 KB page-size compatibility.
 
 .DESCRIPTION
-Runs zipalign's 16 KB check (zipalign -c -P 16 -v 4) and checks every ELF file under lib/
-inside the APK. Each LOAD segment must have an alignment of at least 0x4000, and its virtual
+Runs zipalign's 16 KB check (zipalign -c -P 16 -v 4) and checks every ELF file under lib/ and every
+other .so file inside the APK. Each LOAD segment must have an alignment of at least 0x4000, and its virtual
 address and file offset must agree modulo 0x4000.
 
 This is static evidence only. It does not show that the app runs on a 16 KB device.
@@ -40,7 +40,8 @@ New-Item -ItemType Directory -Path $work | Out-Null
 $checked = 0
 $zip = [System.IO.Compression.ZipFile]::OpenRead($Apk)
 try {
-    foreach ($entry in $zip.Entries | Where-Object { $_.FullName -like 'lib/*' -and $_.Length -ge 4 }) {
+    # Python extension modules ship under assets/ and are loaded at runtime too.
+    foreach ($entry in $zip.Entries | Where-Object { ($_.FullName -like 'lib/*' -or $_.FullName -like '*.so') -and $_.Length -ge 4 }) {
         $file = Join-Path $work ([guid]::NewGuid())
         [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $file)
         $magic = [byte[]]::new(4)
@@ -65,7 +66,7 @@ try {
     Remove-Item -LiteralPath $work -Recurse -Force
 }
 
-if ($checked -eq 0) { $failures.Add('No ELF files found under lib/') }
+if ($checked -eq 0) { $failures.Add('No ELF files found') }
 if ($failures.Count) {
     $failures | ForEach-Object { Write-Error $_ -ErrorAction Continue }
     exit 1

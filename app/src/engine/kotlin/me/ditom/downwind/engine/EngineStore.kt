@@ -92,6 +92,27 @@ internal class EngineStore(
         return active()
     }
 
+    /** The engine that [rollback] would activate. */
+    fun previous(): InstalledEngine {
+        val current = active()
+        return installed().filter { it != current.version }.firstNotNullOfOrNull(::load)
+            ?: InstalledEngine(bundledVersion, null)
+    }
+
+    /** The runtime on which a downloaded engine last passed its compatibility check, or null. */
+    fun checkedRuntime(engine: InstalledEngine): String? =
+        engine.file?.let { read(File(it.parentFile, CHECKED), MAX_POINTER)?.decodeToString() }
+
+    /** Not fatal when it cannot be written: the engine is only checked again. */
+    fun markChecked(engine: InstalledEngine, runtime: String) {
+        val file = engine.file ?: return
+        try {
+            File(file.parentFile, CHECKED).writeText(runtime)
+        } catch (_: IOException) {
+            // The next listing repeats the check.
+        }
+    }
+
     private fun installed(): List<String> = read(pointer, MAX_POINTER)?.decodeToString()?.lines()
         ?.filter(EngineVersion::isValid)?.take(2).orEmpty()
 
@@ -121,6 +142,7 @@ internal class EngineStore(
         const val MAX_ENGINE = 16 * 1024 * 1024
         private const val MAX_POINTER = 128
         private const val STAGING = "staging-"
+        private const val CHECKED = "checked"
         private val sumLine = Regex("([0-9a-f]{64})  (\\S+)")
         private val versionLine = Regex("(?m)^__version__ = '([0-9.]+)'$")
         private val solvers = setOf("yt_dlp_ejs/yt/solver/core.min.js", "yt_dlp_ejs/yt/solver/lib.min.js")

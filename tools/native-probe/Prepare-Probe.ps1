@@ -107,6 +107,10 @@ if ($Production) {
         $path = Join-Path $stdlib $unused
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
     }
+    # Its extension modules for that suite, which are native code that would otherwise ship unused.
+    Get-ChildItem -LiteralPath (Join-Path $stdlib 'lib-dynload') -File |
+        Where-Object Name -Match '^(_test|_xxtestfuzz|_ctypes_test|xxlimited|xxsubtype)' |
+        Remove-Item -Force
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'downwind_ejs.py') -Destination $stdlib
 foreach ($module in @('downwind_transfer.py', 'downwind_https.py', 'downwind_media.py')) {

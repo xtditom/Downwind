@@ -1,92 +1,127 @@
-# Release-engine readiness
+# Release build and engine
 
-First assessed in Phase 1.2E.24 and updated in Phase 1.2E.25, both on December 11, 2026. It covers what the public release would need to package the download engine. Nothing here is a release approval.
+First assessed in Phase 1.2E.24. Updated in 1.2E.25 and in 1.2E.26, when the `release` build gained the engine (all on December 11, 2026). Nothing here is a release approval, and nothing has been published.
 
-## Recommendation
+## State
 
-1. **Use AndroidX JavaScriptSandbox as the release JavaScript runtime.** It is qualified on the primary device and the internal build uses it. [Evidence](JAVASCRIPT_SANDBOX.md)
-2. **Do not ship the XT-VM build #10 `libnode.so`.** It is now only a debug-build reference. The reasons are under [V8 through Node](#v8-through-node).
-3. **Keep the other engines on their current pins.** They are current with upstream security releases as of this date.
-4. **Before release,** add release signing and an ABI filter, test API 29 and a device without a capable WebView, strengthen the engine compatibility check, then rerun the gates listed below.
+`release` is now the downloader: ARM64 only, app-wide R8, the engine from [src/engine](../app/src/engine) and the UI and manifest from [src/release](../app/src/release). It packages no JavaScript engine, probe, fixture or diagnostic mode. `:app:assembleRelease` produces an **unsigned** APK. The `internal` build type is the same build signed with the local debug key, for test devices.
 
-## Component currency
+Debug keeps the placeholder UI, the probes and the reference runtimes.
 
-Upstream status was checked on December 11, 2026.
+## Open blockers
 
-| Component | Pin | Upstream status | Provenance and update path |
-| --- | --- | --- | --- |
-| CPython (official Android build) | 3.14.10 | Latest 3.14 release (October 25, 2026, an expedited security release). The changelog's unreleased section already holds security fixes for libexpat, zstd and `http.cookies`, so expect 3.14.11. | Archive verified with PSF Sigstore. An update means a new APK plus the existing Python probe checks. [Python probe](PYTHON_PROBE.md) · [3.14.10 changelog](https://docs.python.org/release/3.14.10/whatsnew/changelog.html) |
-| OpenSSL (replaces CPython's bundled 3.5.9) | 3.5.10 | Current. The December 1 advisory directs 3.5 users to 3.5.10, and the November 17 and 24 advisories also affect 3.5. | Detached PGP signature and digest, CI build. [Native build](NATIVE_BUILD.md#openssl-3510-for-embedded-cpython) · [3.5 advisories](https://openssl-library.org/news/vulnerabilities-3.5/) |
-| FFmpeg / FFprobe | 8.1.4 | Current 8.1 point release (November 30, 2026). | Signed source, CI build, LGPL-only configuration. [Native build](NATIVE_BUILD.md) · [Releases](https://ffmpeg.org/download.html#releases) |
-| certifi | 2026.11.20 | Latest on PyPI. | Pinned wheel. Python 3.14.9 already carried the eMudhra/emSign distrust fix. [PyPI](https://pypi.org/project/certifi/) |
-| yt-dlp / yt_dlp_ejs | 2026.11.23 / 0.8.0 bundled | 2026.12.06 (EJS 0.9.0) is the latest. The in-app updater installs and verifies it. | Upstream OpenPGP signature on `SHA2-256SUMS`. [Engine updates](ENGINE_UPDATES.md) |
-| androidx.javascriptengine | 1.1.1 | Current stable (1.2.0-alpha01 is a preview). V8 itself comes from the installed WebView. | Google Maven, published SHA-256 matched. [Dependency](JAVASCRIPT_SANDBOX.md#dependency) |
-| Node.js / V8 (debug reference only) | 24.24.0 / V8 13.6.233.17 | 24.24.0 was the latest 24.x security release on December 9. | Signed source, Android build outside Node's supported platforms, about 2 h per rebuild. [Node build](NODE_ANDROID_BUILD.md) |
-| QuickJS-NG | 0.18.0 | Not rechecked. Debug probe only, no longer packaged in the internal build. | [QuickJS](NATIVE_BUILD.md#quickjs-ng-source-and-build) |
-
-Only yt-dlp and EJS update inside the app, and V8 updates with WebView. A CPython, OpenSSL, FFmpeg or certifi security fix needs a new release, so the release process must allow quick rebuilds.
-
-## V8 through Node
-
-These are the reasons the internal build stopped packaging it.
-
-- **Threat model.** Node treats the JavaScript it runs as trusted. Downwind runs player-derived challenge code.
-- **Security currency.** Node 24 LTS stays on V8 13.6. Chrome's V8 security fixes reach Node only when they are backported, and each one needs an authenticated rebuild of about 2 hours plus requalification ([security update procedure](NODE_ANDROID_BUILD.md#security-update-procedure)).
-- **Support.** Android is not a supported Node platform. The build relies on two local patches and reviewed weak-symbol exceptions.
-- **Size.** `libnode.so` is 104,642,792 B uncompressed and 36,391,193 B compressed, about half of the former APK.
-- **Reproducibility.** Two builds of the same pinned source had different digests and Build IDs.
-
-## JavaScriptSandbox (androidx.javascriptengine)
-
-Qualified in Phase 1.2E.25: [design, security changes, measurements and limitations](JAVASCRIPT_SANDBOX.md).
-
-Points that matter for release:
-- Downloads require a WebView with isolate termination, a heap limit and unlimited evaluation size. Other devices are refused, with no fallback. The minimum WebView version is not established.
-- The app no longer forces JIT off and has no CPU limit. It cannot pin the V8 version, and a WebView update can change behaviour. The strict-mode compilation found in this phase is one such host difference.
-
-## Build variants, signing and reproducibility
-
-| Item | State | Before public release |
-| --- | --- | --- |
-| Variants | `debug` (probes), `internal` (engine, no probes, debug-key signed, non-debuggable), `release` (placeholder UI, no engine). | Decide whether `release` gains the engine source set or `internal` becomes the release path. |
-| Release ABI | The unsigned release APK packages `libandroidx.graphics.path.so` for **four ABIs** (arm64-v8a, armeabi-v7a, x86, x86_64). `release` has no `abiFilters`. | Add `ndk.abiFilters += "arm64-v8a"` to `release` when the engine is added. |
-| Signing | No release signing configuration. The internal build uses the local debug key. | Release key custody and APK Signature Scheme v2/v3, outside the repository. Owner decision. |
-| Code shrinking | `release` optimizes only `androidx`, `kotlin` and `kotlinx`. `internal` inherits debug and is not minified: its dex is 23.5 MB. | Enable app-wide R8 with keep rules for the JNI-bound `engine.PythonRuntime`, and check that the sandbox library and Guava shrink correctly. |
-| Reproducible build | Native engines come from pinned, authenticated sources. The APK build was not checked for reproducibility. | Compare two clean release builds, or record why they differ. |
-| Native packaging | Legacy (extracted) JNI packaging is required, because executables run from `nativeLibraryDir`. | Keep it. |
-
-## APK size (internal, ARM64)
-
-`app-internal.apk`: **39,921,811 B**, down from 74,744,997 B. Installed code directory: 57,955 KiB, down from 195,095 KiB. Sizes below are compressed sizes within the APK.
-
-| Part | Bytes |
+| Blocker | State |
 | --- | --- |
-| `lib/` native code, total (about) | 7,700,000 |
-| — OpenSSL (`libcrypto_python`, `libssl_python`) | 3,134,120 |
-| — `libpython3.14.so` and `libsqlite3_python.so` | 2,494,212 |
-| — FFmpeg/FFprobe libraries | 2,061,926 |
-| Dex (`classes.dex` + `classes2.dex`, not minified) | 23,460,528 |
-| `assets/` (Python stdlib and packages, yt-dlp, EJS, scripts) | about 8,100,000 |
+| Release signing | No key or signing configuration. Key custody and signature schemes are an owner decision. |
+| Licenses and notices | Not reviewed. The APK carries the CPython, FFmpeg, OpenSSL, yt-dlp, EJS and certifi license files, but shows none of them in the app, and no notice was checked for AndroidX or Guava. GPL-3.0 is still a proposal. |
+| Android 10 with the real engine | Not run. Only the refusal path ran on API 29, on x86_64 ([below](#android-compatibility-phase-12e26)). |
+| 16 KB page size | Static check only. No 16 KB device or emulator ran the app. |
+| Android 14 and later | Foreground-service time limits are untested. The test device is API 33. |
+| Android 17 (the target SDK) | Its [read-only rule for native libraries](https://developer.android.com/about/versions/17/behavior-changes-17) names `System.load()`. CPython loads its extension modules with `dlopen` from private writable storage. Whether that is affected was not tested. |
+| Product UI | The launcher is the prototype screen of the former internal build. Themes and accessibility (roadmap 1.4) are not done. |
+| Reproducibility | Two clean release builds were not compared. |
 
-App-wide R8 is the large reduction left. It was not measured.
+Smaller known items:
+- The Python files are copied over the earlier copy on first use, and nothing is deleted. Files removed by an app update stay, and a CPython version change would leave the old directory behind.
+- `libdownwind_python_probe.so` is the production JNI bridge despite its name.
+- R8 keeps names but drops nesting information, so log labels read `DownloadOutcome$Saved` instead of `Saved`.
+
+## Size
+
+ARM64, same sources and assets, Infinix X6837. "Unoptimized" is the same build with R8 turned off.
+
+| Measure | Unoptimized | Release | Change |
+| --- | --- | --- | --- |
+| APK, unsigned | 39,616,893 B | 18,010,441 B | −54.5% |
+| APK, debug-key signed | 39,688,428 B | 18,079,772 B | −54.4% |
+| Installed code directory (`du -sk`) | 57,727 KiB | 36,607 KiB | −36.6% |
+| — `lib/arm64` | 18,920 KiB | 18,920 KiB | 0 |
+| Dex in APK | 23,463,440 B | 2,263,004 B | −90% |
+
+- Native code is about 7.7 MB and assets about 7.8 MB of the release APK.
+- On first use the app also writes 28,221,177 B of Python files into private storage. This is not part of the code directory.
+- Before this phase the `release` build optimized only `androidx` and `kotlin` packages. With the engine added, that setting measured 20,571,872 B (before the test modules below were removed).
+- R8 does not rename (`-dontobfuscate`). Renaming saved about 0.28 MB and made logs and stack traces unreadable, in a public project with no crash reporting.
+- 14 CPython test extension modules were removed from engine builds: −297,770 B.
+
+## R8 and JNI
+
+[Keep rules](../app/src/main/keepRules/rules.keep). The first app-wide R8 build succeeded and had **no** `evaluate` or `poll` method: only native code calls them, so R8 removed both. Rules for implementing classes alone did not help; the interface methods need their own. Run this on every release candidate:
+
+```powershell
+python tools/diagnostics/check_release_apk.py app/build/outputs/apk/release/app-release-unsigned.apk <sdk>\build-tools\36.0.0\dexdump.exe
+pwsh tools/native-build/Test-ApkAlignment.ps1 app/build/outputs/apk/release/app-release-unsigned.apk
+```
 
 ## 16 KB page size (static)
 
-[`Test-ApkAlignment.ps1`](../tools/native-build/Test-ApkAlignment.ps1) runs `zipalign -c -P 16` and checks that every ELF LOAD segment under `lib/` has an alignment of at least 0x4000 and a 16 KB-compatible offset. On December 11, 2026 the internal APK passed with 14 ELF files (18 before). The earlier ordinary debug (19 files) and unsigned release (4 files) results are from Phase 1.2E.24.
+[`Test-ApkAlignment.ps1`](../tools/native-build/Test-ApkAlignment.ps1) passed on the release APK: `zipalign -c -P 16` and 67 ELF files with 16 KB-compatible LOAD segments. Earlier runs checked only `lib/`. It now also checks the CPython extension modules under `assets/`, which the app loads at runtime. WebView's own libraries are not covered.
 
-This is static evidence only. It does not cover WebView's libraries, and runtime on a 16 KB device remains open.
+## Dependency verification
 
-## Updater scope
+Gradle now verifies every plugin and library it resolves ([metadata](../gradle/verification-metadata.xml), [keyring](../gradle/verification-keyring.keys)).
 
-The yt-dlp/EJS updater is suitable to keep. It checks the signature against a pinned key, binds the digest and version, blocks replays, runs an offline compatibility check and rolls back. Its limits are recorded in [Engine updates](ENGINE_UPDATES.md#limitations):
-- updated code runs as trusted code in the app process;
-- rotating the key needs an app update;
-- a withheld update is not detected.
+- Signed artifacts, including `javascriptengine` 1.1.1, must be signed by a key committed for their group. Key servers are disabled.
+- 87 unsigned artifacts are pinned by SHA-256. All matched a second download: 80 from Google Maven, 6 from Google's mirror of Maven Central and 1 from the plugin portal.
+- A tamper test, with one checksum changed and the `javascriptengine` key trust removed, failed the build.
+- The Gradle distribution checksum matches the published value. The wrapper JAR is the unmodified, published Gradle 9.1.0 wrapper, kept from project creation.
 
-The offline check loads a release's solver scripts but does not solve a challenge, so it cannot catch a runtime incompatibility. Nothing else in the engine updates in place; V8 now updates with WebView, outside the app.
+**Limits.** The keys came from public key servers when the metadata was generated; their ownership was not confirmed with publishers. A second Google Maven download is the same channel as the first. Only Windows builds were resolved. `connectedAndroidTest` tooling and IDE-only artifacts, other than sources and Javadoc, are not recorded and would fail until added.
+
+**After changing a dependency:**
+
+```powershell
+.\gradlew.bat --write-verification-metadata pgp,sha256 --export-keys :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:assembleInternal :app:testDebugUnitTest :app:lintDebug :app:lintRelease
+python tools/diagnostics/check_dependency_checksums.py gradle/verification-metadata.xml
+```
+
+Review the diff, especially new trusted keys, and delete the binary `verification-keyring.gpg` that Gradle also writes.
+
+## Android compatibility (Phase 1.2E.26)
+
+| Environment | What ran | Result |
+| --- | --- | --- |
+| Infinix X6837, API 33, ARM64, 4 KiB, WebView 160 | The release APK, signed with the debug key | **Runtime verified.** See below. |
+| Official AOSP emulator, API 29, x86_64, WebView 74.0.3729.185 | The release APK with its ARM64 libraries removed, signed with the debug key | **Real refusal verified.** A listing failed in 8 ms with "Downwind needs an up-to-date Android System WebView", and an engine update was refused with "Update Android System WebView, then try again. Nothing changed." No crash. |
+| ARM64 engine on API 29 | — | **Not run.** The x86_64 host cannot run ARM64 images, API 29 images have no ARM translation, and no API 29 phone was available. |
+| 16 KB device | — | **Not run.** Static alignment only. |
+
+The emulator test shows the Java and Kotlin code, the manifest and the WebView check on Android 10. It says nothing about the native libraries there.
+
+**Live release run** with the approved reference `FaX-uawBMJw`:
+- Listing (reviewed player record), ten options.
+- 720p downloaded while the app was in the background with its foreground notification: 18,829,201 B, byte-identical to the earlier verified export.
+- Force-stop mid-download, **Resume**: 5,636,064 B kept; the saved file was byte-identical.
+- Cancel mid-download: nothing saved or kept.
+- Update to yt-dlp 2026.12.06 through the new [known-answer check](ENGINE_UPDATES.md#engine-updates); the check ran once more after a reinstall and not on the next listing.
+- 144p on 2026.12.06: 5,111,115 B, byte-identical. Rollback to the bundled engine. No crash.
+
+Audio-only saving was not run on the release build.
+
+## Component currency
+
+Upstream status was checked on December 11, 2026 (Phase 1.2E.25). No pin changed in 1.2E.26.
+
+| Component | Pin | Upstream status | Provenance and update path |
+| --- | --- | --- | --- |
+| CPython (official Android build) | 3.14.10 | Latest 3.14 release (October 25, 2026). The unreleased changelog already holds security fixes, so expect 3.14.11. | Archive verified with PSF Sigstore. New APK. [Python probe](PYTHON_PROBE.md) |
+| OpenSSL (replaces CPython's bundled 3.5.9) | 3.5.10 | Current for the November and December 3.5 advisories. | PGP signature and digest, CI build. [Native build](NATIVE_BUILD.md#openssl-3510-for-embedded-cpython) |
+| FFmpeg / FFprobe | 8.1.4 | Current 8.1 point release. | Signed source, CI build, LGPL-only. [Native build](NATIVE_BUILD.md) |
+| certifi | 2026.11.20 | Latest on PyPI. | Pinned wheel. |
+| yt-dlp / yt_dlp_ejs | 2026.11.23 / 0.8.0 bundled | 2026.12.06 (EJS 0.9.0) is the latest and installs in the app. | Upstream OpenPGP signature. [Engine updates](ENGINE_UPDATES.md) |
+| androidx.javascriptengine | 1.1.1 | Current stable. V8 comes from the installed WebView. | Google Maven, now signature-verified by Gradle. |
+| Node.js / V8 (debug reference only) | 24.24.0 | Not shipped. | [Node build](NODE_ANDROID_BUILD.md) |
+
+Only yt-dlp and EJS update inside the app, and V8 updates with WebView. A CPython, OpenSSL, FFmpeg or certifi fix needs a new release.
+
+## JavaScript runtime
+
+AndroidX JavaScriptSandbox is the release runtime ([design, security changes and limitations](JAVASCRIPT_SANDBOX.md)). Downloads need a WebView with isolate termination, a heap limit and unlimited evaluation size; other devices are refused, with no fallback. The minimum such WebView version is not established. The app cannot force JIT off, has no CPU limit and cannot pin the V8 version.
+
+The XT-VM build #10 `libnode.so` is not shipped: Node trusts the code it runs, its V8 fixes need an authenticated rebuild of about 2 hours, Android is not a supported Node platform, the library was about half of the former APK and two builds of the same source differed.
 
 ## Open decisions for the owner
 
-1. Accept the sandbox's security trade-offs for release, including refusing devices without a capable WebView. That would be a stated requirement in addition to Android 10.
-2. Choose the release path, `release` with the engine or a promoted `internal`, and release key custody.
-3. Choose when to pick up CPython 3.14.11 once it is published, which needs a new APK and the Python probe gates.
+1. Release key custody and signing.
+2. The license and notice work above.
+3. When to pick up CPython 3.14.11 once published.

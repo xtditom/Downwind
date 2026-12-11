@@ -1,12 +1,22 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
-#
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
+# python_bridge.c links these by their JNI names.
+-keep class me.ditom.downwind.engine.PythonRuntime { native <methods>; }
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# python_bridge.c finds these callbacks by method name and signature. R8 sees no caller, and without
+# these rules it removes the methods. The interface rule keeps the method; the class rule keeps the
+# bodies of its implementations, including lambdas.
+-keep interface me.ditom.downwind.engine.EvaluationTransport {
+    byte[] evaluate(byte[]);
+}
+-keepclassmembers class * implements me.ditom.downwind.engine.EvaluationTransport {
+    byte[] evaluate(byte[]);
+}
+-keep interface me.ditom.downwind.engine.TransferPoll {
+    int poll(long, long);
+}
+-keepclassmembers class * implements me.ditom.downwind.engine.TransferPoll {
+    int poll(long, long);
+}
+
+# The source is public and the app sends no crash reports, so renaming would only make a user's logs
+# and stack traces unreadable. Unused code is still removed.
+-dontobfuscate

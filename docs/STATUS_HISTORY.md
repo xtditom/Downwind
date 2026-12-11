@@ -1,5 +1,20 @@
 # Development status history
 
+## Historical Phase 1.2E.25 checkpoint
+
+**Current milestone** — Phase 1.2E.25 replaced the internal build's `libnode` V8 runtime with AndroidX JavaScriptSandbox 1.1.1, which runs challenges in the installed WebView's isolated sandbox.
+
+*Result.* Qualified on the Infinix X6837 (WebView 160). The internal ARM64 APK fell from 74.7 MB to 39.9 MB, and installed code from 195,095 to 57,955 KiB. Player evaluation fell from about 4.8 s to 1.2–1.4 s.
+
+*Evidence.*
+- Offline: eight fixtures, including three real-player replays, gave the same answers as the V8 worker. Timeout, cancellation and heap limit ended the sandbox and the next job recovered.
+- Live: listing, 720p download, force-stop and resume, signed update to yt-dlp 2026.12.06, 144p download and rollback passed. Saved files were byte-identical to earlier exports.
+- Fixed during the phase: the sandbox compiles in strict mode, which broke EJS 0.9.0 on the updated engine. Source now runs through an indirect `eval`.
+
+*Trade-offs.* The app no longer controls JIT or the V8 version, and there is no CPU limit or second admission check inside the runtime process. Devices without a capable WebView are refused; none was tested.
+
+Committed as `c24d958`. [Evidence](JAVASCRIPT_SANDBOX.md) · [Release engine](RELEASE_ENGINE.md)
+
 ## Historical Phase 1.2E.24 checkpoint
 
 **Current milestone** — Phase 1.2E.24 makes internal-build downloads recoverable.

@@ -21,6 +21,7 @@ import me.ditom.downwind.engine.InstallOutcome
 import me.ditom.downwind.engine.ReleaseSignature
 import me.ditom.downwind.engine.YouTubeUrl
 import me.ditom.downwind.engine.install
+import me.ditom.downwind.engine.recheck
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -93,6 +94,42 @@ class EngineUpdateTest {
         assertTrue(store.rollback().bundled)
         assertTrue(store.rollback().bundled)
         assertEquals(BUNDLED, store.active().version)
+    }
+
+    @Test
+    fun aChangedRuntimeRechecksADownloadedEngineOnce() {
+        val checked = mutableListOf<String>()
+        fun recheck(runtime: String, result: (String) -> Boolean = { true }) =
+            store.recheck(runtime, { false }) { checked += it.version; result(it.version) }.version
+
+        // The bundled engine has nothing to fall back to, so it is never rechecked.
+        assertEquals(BUNDLED, recheck("webview 1"))
+        store.activate(release("2026.12.06"), "2026.12.06")
+        assertEquals("2026.12.06", recheck("webview 1"))
+        assertEquals("2026.12.06", recheck("webview 1"))
+        assertEquals("2026.12.06", recheck("webview 2"))
+        // One failure that does not repeat keeps the engine.
+        var failures = 1
+        assertEquals("2026.12.06", recheck("webview 3") { failures-- <= 0 })
+        assertEquals(List(4) { "2026.12.06" }, checked)
+    }
+
+    @Test
+    fun aRecheckReplacesAnEngineOnlyWhenTheEarlierOnePasses() {
+        store.activate(release("2026.12.06"), "2026.12.06")
+        store.activate(release("2026.12.07"), "2026.12.07")
+
+        // A runtime that fails every engine, or a cancelled check, changes nothing and is retried.
+        assertEquals("2026.12.07", store.recheck("webview 2", { false }) { false }.version)
+        var cancelled = false
+        assertEquals("2026.12.07", store.recheck("webview 2", { cancelled }) { cancelled = true; false }.version)
+        assertNull(store.checkedRuntime(store.active()))
+
+        assertEquals("2026.12.06", store.recheck("webview 2", { false }) { it.version != "2026.12.07" }.version)
+        assertEquals("2026.12.06", store.active().version)
+        assertEquals("webview 2", store.checkedRuntime(store.active()))
+        // The next failure falls back to the bundled engine.
+        assertTrue(store.recheck("webview 3", { false }) { it.bundled }.bundled)
     }
 
     @Test

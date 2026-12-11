@@ -38,20 +38,17 @@ android {
             ndk.abiFilters += "arm64-v8a"
         }
         release {
+            ndk.abiFilters += "arm64-v8a"
+            // R8 shrinks and optimizes the whole app. See src/main/keepRules for what JNI needs.
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
-        // Internal test build: the download engine and its updater without probes, fixtures or a debugger.
-        // Signed with the local debug key for installation on test devices. Not a release.
+        // The release build signed with the local debug key, for installation on test devices. Not a release.
         create("internal") {
-            initWith(getByName("debug"))
-            isDebuggable = false
-            isJniDebuggable = false
+            initWith(getByName("release"))
             versionNameSuffix = "-internal"
             signingConfig = signingConfigs.getByName("debug")
-            ndk.abiFilters += "arm64-v8a"
         }
     }
     compileOptions {
@@ -61,16 +58,15 @@ android {
     buildFeatures {
         compose = true
     }
-    // src/engine is the download engine shared by the debug probe build and the internal build.
-    // src/internal (the internal build type's own source set) holds its launcher UI and manifest.
+    // src/engine is the download engine, shared by every build type. src/release holds the downloader's
+    // launcher UI and manifest. Debug keeps the placeholder UI of src/standard next to its probe launcher.
     sourceSets.getByName("debug").kotlin.srcDirs("src/engine/kotlin", "src/standard/kotlin")
     sourceSets.getByName("debug").assets.srcDir("src/engine/assets")
-    sourceSets.getByName("release").kotlin.srcDir("src/standard/kotlin")
-    sourceSets.getByName("internal").kotlin.srcDir("src/engine/kotlin")
-    sourceSets.getByName("internal").assets.srcDirs("src/engine/assets", "src/v8Reference/assets")
-    if (v8DeviceProbe) {
-        sourceSets.getByName("debug").assets.srcDir("src/v8Reference/assets")
-    }
+    sourceSets.getByName("release").kotlin.srcDir("src/engine/kotlin")
+    sourceSets.getByName("release").assets.srcDir("src/engine/assets")
+    sourceSets.getByName("internal").kotlin.srcDirs("src/engine/kotlin", "src/release/kotlin")
+    sourceSets.getByName("internal").assets.srcDir("src/engine/assets")
+    sourceSets.getByName("internal").manifest.srcFile("src/release/AndroidManifest.xml")
     if (v8DeviceProbe && providers.gradleProperty("downwindActualPlayerReplay").orNull == "true") {
         sourceSets.getByName("androidTest").assets.srcDir("../.native-work/actual-player-e16/private/replay-assets")
     }
@@ -292,8 +288,10 @@ fun configureEngine(variant: com.android.build.api.variant.ApplicationVariant, p
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
     configureEngine(variant, production = false, v8 = v8DeviceProbe)
 }
-androidComponents.onVariants(androidComponents.selector().withBuildType("internal")) { variant ->
-    configureEngine(variant, production = true, v8 = false)
+for (buildType in listOf("release", "internal")) {
+    androidComponents.onVariants(androidComponents.selector().withBuildType(buildType)) { variant ->
+        configureEngine(variant, production = true, v8 = false)
+    }
 }
 
 dependencies {
@@ -305,9 +303,8 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
-    // Runs EJS challenges in the installed WebView's sandbox. Only the engine variants need it.
-    debugImplementation(libs.androidx.javascriptengine)
-    "internalImplementation"(libs.androidx.javascriptengine)
+    // Runs EJS challenges in the installed WebView's sandbox.
+    implementation(libs.androidx.javascriptengine)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
