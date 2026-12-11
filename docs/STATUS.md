@@ -1,22 +1,32 @@
 # Development status
 
-**Current milestone** — Phase 1.2E.27 qualified a second phone and added higher resolutions, more codecs and large downloads. [Capabilities, limits and evidence](DOWNLOAD_CAPABILITIES.md)
+**Current milestone** — Phase 1.2E.28 replaced the single kept job with a persistent download queue and added a download history. [Design](ARCHITECTURE.md#queue-history-and-recovery)
 
 *What changed.*
-- VP9 (WebM, with Opus) and AV1 (MP4, with AAC) up to 2160p, 60 fps variants including H.264 720p60 and 1080p60, and Opus audio. Stream copy only.
-- Limits rose from 112 MiB to 4 GiB per job, with time, storage and wake-lock allowances to match.
-- The screen shows one choice per quality with its size, and warns when the device lists no decoder.
+- Up to 50 jobs, run one at a time, with add, remove, reorder, pause, resume, retry and cancel. Nothing starts by itself after a restart.
+- Progress shows size, smoothed speed and time left.
+- History keeps up to 500 completed downloads with open, share and **Remove from history**, which leaves the file. A deleted file is marked as missing.
+- Video information is now read on a second thread of the same Python interpreter, so a job can be added while another downloads. Engine updates are refused while a job runs.
+- No new dependency and no native change.
 
-*Evidence (Realme C25s, Android 13, `internal` build).*
-- The committed build passed listing, background download, resume, signed update, rollback and audio-only saving.
-- New build, live: 2160p60 VP9 (1.48 GB) resumed after force-stop, and again with the screen off in deep Doze; offline resume of a 1440p60 merge; 1080p60, AV1, Opus and cancel passed.
-- 34 JVM tests, the affected device tests, both lints (21 findings, unchanged), the release APK check and the static 16 KB check passed. Release APK 18,021,753 B.
+*Evidence (Infinix X6837, Android 13).*
+- 51 JVM tests passed. `lintDebug` and `lintRelease` each report 21 findings. The release APK check and the static 16 KB check passed. Release APK 18,178,677 B (+156,924 B).
+- Device tests passed: queue, recovery (including process death during transfer, processing, publication and with a queue), background service (screen-off case skipped), coordinator, multistream, publication, postprocessing and both transfer fixtures. Queue and recovery tests were rerun after the last code fix.
+- `internal` build, live: jobs added and reordered during a download; pause, force-stop, network loss and app update kept the queue; two jobs finished in turn with the app hidden; cancel, retry, duplicate refusal, open, share and a missing file behaved as above.
+- Regression: 1440p60 VP9 resumed from about 260 MB and saved 532,088,304 B, the Realme size; 720p60 AV1 saved and played; Opus saved.
+- A job paused before the signed update to yt-dlp 2026.12.06 resumed and saved on it. Rollback to the bundled engine passed.
+- Fixed during the phase: a paused job said Android had stopped it.
 
-*Not verified.* A live `sig` challenge, downloads over 1.5 GB, low-storage refusal on a device, and this build on the Infinix. `BackgroundDownloadDeviceTest` cannot run on the Realme.
+*Not verified.* Screen-off with a queue, upgrading a 1.2E.27 kept job on a device (the old record format is unit-tested), low storage on a device, the Android 15 time limit, a live `sig` challenge and downloads over 1.5 GB.
 
-*Device state.* Downwind was not installed before and was uninstalled afterwards. Stay-awake, Wi-Fi, Doze, battery reporting and the log buffer were restored. Earlier files in `Download` are unchanged; ten test exports (about 2.6 GB) remain in `Downloads/Downwind`.
+*Known limitations.*
+- A lookup and a queued job's own listing take turns, so **Pause** can wait for the lookup.
+- The last job's message stays on screen until the next action.
+- Kept partial data expires after 7 days, checked at app start. There is no total cap across paused jobs; the queue shows what they hold.
 
-Not committed. [Release engine](RELEASE_ENGINE.md) · [Engine updates](ENGINE_UPDATES.md) · [JavaScript sandbox](JAVASCRIPT_SANDBOX.md)
+*Device state.* The earlier debug and test APKs and the settings were restored and the app data from this run was removed. Earlier files in `Downloads/Downwind` are unchanged; nine test exports (about 1.15 GB) remain there. The restored app's Python files come from the test builds.
+
+Not committed.
 
 **Open release blockers** — signing key, license and notice review, no ARM64 run on Android 10, no 16 KB or Android 14+ device, the prototype UI. [Full list](RELEASE_ENGINE.md#open-blockers)
 

@@ -23,7 +23,9 @@ From the repository root in PowerShell, with the configured SDK and Gradle daemo
 .\gradlew.bat :app:assembleInternal :app:lintInternal   # internal test build
 ```
 
-The offline transport checks (`downwind_https_checks.py`, including redirects) run on the device through `HttpsTransferDeviceTest#offlineTransportPolicy`. `BackgroundDownloadDeviceTest` exercises the foreground service with paced offline fixtures; its screen-off case is opt-in with `-e backgroundScreenOff true` because the Infinix freezer hangs instrumented processes with the screen off. Verify background behavior of a real job through the internal build.
+The offline transport checks (`downwind_https_checks.py`, including redirects) run on the device through `HttpsTransferDeviceTest#offlineTransportPolicy`. `BackgroundDownloadDeviceTest` exercises the foreground service with paced offline fixtures and keeps its activity visible, because the Infinix freezer can hang a hidden instrumented process; its screen-off case is opt-in with `-e backgroundScreenOff true` because the Infinix freezer hangs instrumented processes with the screen off. Verify background behavior of a real job through the internal build.
+
+**Queue and history.** `DownloadQueueTest` (JVM) covers queue order, the manager's start and stop rules and the speed estimate. `DownloadQueueDeviceTest` runs the real queue, merge, publication and history with offline fixtures from [FixtureQueue](../app/src/androidTest/java/me/ditom/downwind/FixtureQueue.kt). Its process-death case is opt-in: run `#processDeath` with `-e queuePhase kill` (reports "Process crashed"), then `#recoveryAfterProcessDeath` with `-e queuePhase verify`.
 
 **Download recovery.** `DownloadJournalTest` (JVM) covers the journal, retention rules and publication recovery. The offline transport checks include the resumable writer (`ResumableChecks`). `DownloadRecoveryDeviceTest` runs in the V8 debug build. Its interruption, cancellation, changed-source and seeded publication cases run by default.
 

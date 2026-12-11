@@ -27,7 +27,8 @@ internal class RetainedJob(
     private val journal: DownloadJournal,
     val handle: JobHandle,
     private val check: PublicationCheck,
-    private val nowSeconds: () -> Long = { System.currentTimeMillis() / 1000 },
+    private val history: DownloadHistory,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     /** With [online] false, only completed streams are used; nothing is downloaded. */
     fun transfer(online: Boolean, base: RetainedStreamTransfer) = DownloadTransfer { request, job, update ->
@@ -65,7 +66,7 @@ internal class RetainedJob(
 
     val publication = object : PublicationListener {
         override fun starting() = handle.update {
-            it.withoutPublication().copy(phase = JobPhase.PUBLISHING, publishStartedAtSeconds = nowSeconds())
+            it.withoutPublication().copy(phase = JobPhase.PUBLISHING, publishStartedAtSeconds = nowMillis() / 1000)
         }
 
         override fun pending(uri: Uri) = handle.update { it.copy(pendingUri = uri.toString()) }
@@ -75,24 +76,44 @@ internal class RetainedJob(
     }
 
     /**
-     * Keeps the job for Resume when [result] is retainable and the user did not cancel; otherwise removes
-     * its data and any pending entry it recorded. Returns the result to report.
+     * Writes the job's final state. A saved file goes to the history. A retainable stop keeps the data as
+     * paused or interrupted. Anything else deletes the data and any pending entry, and leaves a cancelled or
+     * failed record that can be retried. Returns the result to report.
      */
     fun finish(result: DownloadResult): DownloadResult {
-        val outcome = result.outcome
-        if (outcome is DownloadOutcome.Saved || outcome is DownloadOutcome.SavedWithoutMetadata) {
-            // The committed entry is the user's file now; only the job's private data is removed.
-            handle.discard()
-            return result
+        when (val outcome = result.outcome) {
+            is DownloadOutcome.Saved -> saved(outcome.publication.uri, outcome.publication.displayName,
+                outcome.publication.bytes)
+            is DownloadOutcome.SavedWithoutMetadata -> saved(outcome.publication.uri,
+                handle.record().displayName, outcome.publication.bytes)
+            else -> return stopped(result)
         }
+        return result
+    }
+
+    private fun saved(uri: Uri, displayName: String, bytes: Long) {
+        try {
+            history.add(HistoryEntry.of(handle.record(), uri.toString(), displayName, bytes, nowMillis()))
+        } catch (_: IOException) {
+            // The record names the committed entry, so the next recovery adds it to the history.
+            return
+        }
+        // The committed entry is the user's file now; only the job's private data is removed.
+        handle.discard()
+    }
+
+    private fun stopped(result: DownloadResult): DownloadResult {
+        val outcome = result.outcome
+        val unconfirmed = (outcome as? DownloadOutcome.PublicationFailed)?.failure?.cleanupUnconfirmed
+            ?: (outcome as? DownloadOutcome.Cancelled)?.pendingCleanupUnconfirmed
+        fun DownloadRecord.withoutEntry() = if (unconfirmed == null) withoutPublication()
+        else copy(pendingUri = unconfirmed.toString(), outputSha256 = null, outputBytes = null)
         if (!handle.isCancelling() && outcome.retainable()) {
-            val unconfirmed = (outcome as? DownloadOutcome.PublicationFailed)?.failure?.cleanupUnconfirmed
-                ?: (outcome as? DownloadOutcome.Cancelled)?.pendingCleanupUnconfirmed
             try {
-                handle.update {
-                    val kept = if (unconfirmed == null) it.withoutPublication()
-                    else it.copy(pendingUri = unconfirmed.toString(), outputSha256 = null, outputBytes = null)
-                    kept.copy(phase = JobPhase.INTERRUPTED, reason = reasonCode(outcome))
+                handle.settle {
+                    it.withoutEntry().copy(
+                        phase = if (handle.isPausing()) JobPhase.PAUSED else JobPhase.INTERRUPTED,
+                        reason = if (handle.isPausing()) null else reasonCode(outcome), updatedAtMillis = nowMillis())
                 }
                 return result.copy(retainedForResume = true)
             } catch (_: IOException) {
@@ -100,8 +121,16 @@ internal class RetainedJob(
             }
         }
         val record = handle.record()
-        handle.discard()
-        discardDownload(journal, check, record)
+        val cancelled = handle.isCancelling() || outcome is DownloadOutcome.Cancelled
+        val released = journal.releaseData(removePublication(check, record) ?: record.withoutEntry())
+        try {
+            handle.settle {
+                released.copy(phase = if (cancelled) JobPhase.CANCELLED else JobPhase.FAILED,
+                    reason = if (cancelled) null else reasonCode(outcome), updatedAtMillis = nowMillis())
+            }
+        } catch (_: IOException) {
+            handle.discard()
+        }
         return result
     }
 

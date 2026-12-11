@@ -59,6 +59,9 @@ internal class DownloadJob internal constructor(deadline: OperationDeadline) {
     /** Runs before a user cancellation takes effect, for example to record the user's intent. */
     @Volatile internal var onCancel: (() -> Unit)? = null
 
+    /** Runs before a user pause takes effect. */
+    @Volatile internal var onPause: (() -> Unit)? = null
+
     @Volatile var interrupted = false
         private set
 
@@ -71,6 +74,12 @@ internal class DownloadJob internal constructor(deadline: OperationDeadline) {
     fun interrupt() {
         interrupted = true
         stop()
+    }
+
+    /** The user's pause: an interruption that is recorded as their choice. */
+    fun pause() {
+        if (!interrupted) onPause?.invoke()
+        interrupt()
     }
 
     private fun stop() {

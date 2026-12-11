@@ -13,19 +13,27 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.net.toUri
 import me.ditom.downwind.MainActivity
+import me.ditom.downwind.download.ActiveDownload
+import me.ditom.downwind.download.DownloadManager
+import me.ditom.downwind.download.HistoryEntry
+import me.ditom.downwind.download.JobReport
+import me.ditom.downwind.download.QueueState
+import me.ditom.downwind.download.StopKind
 
 /**
- * Keeps an active download running while the app is not visible: a data-sync foreground service with a
- * progress notification and a Cancel action, plus a partial wake lock so the CPU keeps working with the
- * screen off. It starts with a job and stops itself when the job finishes. It is not sticky.
+ * Keeps the queue running while the app is not visible: a data-sync foreground service with the active
+ * job's progress, Pause and Cancel, plus a partial wake lock so the CPU keeps working with the screen off.
+ * It starts when the queue starts and stops itself when the queue stops. It is not sticky.
  */
 class DownloadService : Service() {
+    private lateinit var manager: DownloadManager
     private var stopObserving: (() -> Unit)? = null
+    private var stopReports: (() -> Unit)? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var sawRunning = false
     private var lastPostedAt = 0L
-    private var lastPosted: DownloadState.Running? = null
+    private var lastPosted: ActiveDownload? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,14 +52,18 @@ class DownloadService : Service() {
                 setReferenceCounted(false)
                 acquire(WAKE_LOCK_MILLIS)
             }
+        manager = Downloads.manager(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_CANCEL) BackgroundDownloads.cancel()
+        when (intent?.action) {
+            ACTION_PAUSE -> manager.state.active?.let { manager.pause(it.id) }
+            ACTION_CANCEL -> manager.state.active?.let { manager.cancel(it.id) }
+        }
         // Enter the foreground before anything else; Android requires it after startForegroundService.
         try {
             startForeground(
-                PROGRESS_ID, progressNotification(BackgroundDownloads.state as? DownloadState.Running),
+                PROGRESS_ID, progressNotification(manager.state.active),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
             )
         } catch (error: RuntimeException) {
@@ -60,7 +72,12 @@ class DownloadService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (stopObserving == null) stopObserving = BackgroundDownloads.observe(::render)
+        if (stopObserving == null) {
+            stopReports = manager.observeReports(::report)
+            stopObserving = manager.observe(::render)
+        } else {
+            render(manager.state)
+        }
         return START_NOT_STICKY
     }
 
@@ -68,88 +85,89 @@ class DownloadService : Service() {
         // Android 15+ limits data-sync services. Stop cleanly instead of being stopped with an error.
         Log.w(TAG, "foreground time limit reached")
         // Not the user's choice: keep the downloaded data so the job can be resumed.
-        BackgroundDownloads.interrupt()
+        manager.interrupt()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
         stopObserving?.invoke()
+        stopReports?.invoke()
         stopObserving = null
         wakeLock?.takeIf { it.isHeld }?.release()
         super.onDestroy()
     }
 
-    private fun render(state: DownloadState) {
-        when (state) {
-            is DownloadState.Running -> {
-                sawRunning = true
-                val now = SystemClock.elapsedRealtime()
-                val previous = lastPosted
-                // Android drops bursts of updates. Post stage changes at once and progress at most once a second.
-                if (previous == null || previous.update?.stage != state.update?.stage ||
-                    previous.cancelling != state.cancelling || now - lastPostedAt >= 1_000
-                ) {
-                    lastPosted = state
-                    lastPostedAt = now
-                    post(PROGRESS_ID, progressNotification(state))
-                }
-            }
-            is DownloadState.Finished -> {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                if (sawRunning) post(RESULT_ID, resultNotification(state.title, state.message, state.saved))
-                stopSelf()
-            }
-            is DownloadState.Interrupted -> {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                if (sawRunning) post(RESULT_ID, resultNotification(state.title, state.message, null))
-                stopSelf()
-            }
-            DownloadState.Idle -> {
+    private fun render(state: QueueState) {
+        val active = state.active
+        if (active == null) {
+            // Not ready yet: the queue has not started, so there is nothing to stop for.
+            if (state.ready) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        val previous = lastPosted
+        // Android drops bursts of updates. Post stage changes at once and progress at most once a second.
+        if (previous == null || previous.id != active.id || previous.update?.stage != active.update?.stage ||
+            previous.stopping != active.stopping || now - lastPostedAt >= 1_000
+        ) {
+            // Each job gets the full allowance; the queue as a whole can outlast one.
+            if (previous?.id != active.id) wakeLock?.acquire(WAKE_LOCK_MILLIS)
+            lastPosted = active
+            lastPostedAt = now
+            post(null, PROGRESS_ID, progressNotification(active))
         }
     }
 
-    private fun progressNotification(state: DownloadState.Running?): Notification {
+    private fun report(report: JobReport) = post(report.id, RESULT_ID, resultNotification(report))
+
+    private fun progressNotification(active: ActiveDownload?): Notification {
         val builder = NotificationCompat.Builder(this, PROGRESS_CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(state?.title ?: "Downwind")
+            .setContentTitle(active?.title ?: "Downwind")
             .setContentIntent(openApp())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         when {
-            state == null -> builder.setContentText("Preparing download…").setProgress(0, 0, true)
-            state.cancelling -> builder.setContentText("Cancelling…").setProgress(0, 0, true)
+            active == null -> builder.setContentText("Preparing download…").setProgress(0, 0, true)
+            active.stopping != null -> builder
+                .setContentText(if (active.stopping == StopKind.PAUSE) "Pausing…" else "Cancelling…")
+                .setProgress(0, 0, true)
             else -> {
-                val progress = state.update?.describe(this) ?: ProgressText("Preparing download…", null)
+                val progress = active.describe(this)
                 builder.setContentText(progress.text)
                     .setProgress(PROGRESS_MAX, ((progress.fraction ?: 0f) * PROGRESS_MAX).toInt(), progress.fraction == null)
-                    .addAction(0, "Cancel", PendingIntent.getService(
-                        this, 0, Intent(this, DownloadService::class.java).setAction(ACTION_CANCEL),
-                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                    ))
+                    .addAction(0, "Pause", action(ACTION_PAUSE))
+                    .addAction(0, "Cancel", action(ACTION_CANCEL))
             }
         }
         return builder.build()
     }
 
-    private fun resultNotification(title: String, message: String, saved: SavedDownload?): Notification {
+    private fun action(name: String) = PendingIntent.getService(
+        this, 0, Intent(this, DownloadService::class.java).setAction(name),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun resultNotification(report: JobReport): Notification {
+        val saved: HistoryEntry? = report.saved
         val open = if (saved == null) openApp() else PendingIntent.getActivity(
-            this, 1,
-            Intent(Intent.ACTION_VIEW).setDataAndType(saved.uri, saved.mimeType).addFlags(
+            this, report.id.hashCode(),
+            Intent(Intent.ACTION_VIEW).setDataAndType(saved.uri.toUri(), saved.mimeType).addFlags(
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK,
             ),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return NotificationCompat.Builder(this, RESULT_CHANNEL)
             .setSmallIcon(if (saved != null) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)
-            .setContentTitle(title)
-            .setContentText(message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setContentTitle(report.title)
+            .setContentText(report.message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(report.message))
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
@@ -162,18 +180,19 @@ class DownloadService : Service() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun post(id: Int, notification: Notification) {
+    private fun post(tag: String?, id: Int, notification: Notification) {
         val notifications = getSystemService(NotificationManager::class.java)
         // Without the notification permission Android hides these; the download itself is unaffected.
         if (!notifications.areNotificationsEnabled()) return
         try {
-            notifications.notify(id, notification)
+            notifications.notify(tag, id, notification)
         } catch (_: SecurityException) {
         }
     }
 
     internal companion object {
         private const val TAG = "DownwindDownloads"
+        private const val ACTION_PAUSE = "me.ditom.downwind.action.PAUSE_DOWNLOAD"
         private const val ACTION_CANCEL = "me.ditom.downwind.action.CANCEL_DOWNLOAD"
         const val PROGRESS_CHANNEL = "download_progress"
         const val RESULT_CHANNEL = "download_results"

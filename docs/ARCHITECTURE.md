@@ -5,7 +5,7 @@ Keep one Gradle module, `:app`. Start with Kotlin packages inside it. Package bo
 | Area | Responsibility |
 | --- | --- |
 | UI | Compose renders the screen and observes state from a screen ViewModel. User actions such as start and cancel go to the download coordinator. |
-| Download management | Validate requests for the supported source. Own the single active job, dispatch work off the UI thread, translate events into user-visible states and coordinate cancellation, file publication and cleanup. |
+| Download management | Validate requests for the supported source. Own the queue and run one job at a time, dispatch work off the UI thread, translate events into user-visible states and coordinate cancellation, file publication and cleanup. |
 | Engine management | Initialize the bundled stack on first use. Own version and capability checks, execution, engine-specific output parsing and the stop mechanism. Expose progress, results and failures to the coordinator. |
 | Storage | Own private job directories, safe filenames, final export and cleanup. Keep Android storage APIs out of the engine integration. |
 
@@ -17,36 +17,48 @@ The UI sends a request to the coordinator. The coordinator claims the active job
 
 Treat URLs and titles as untrusted input. Validate URL schemes and supported hosts, pass structured arguments if using a subprocess, and construct file paths within the job directory. Terminate engine work before deleting its files. Handle interrupted publication and stale temporary files without removing user exports.
 
-Output goes to Downloads/Downwind through `MediaStore.Downloads`. The publisher uses a pending entry during copy and verification, then commits it. Cancellation before commit cleans up the pending entry. The app grants temporary read access to the published URI when the user taps Open file. The screen keeps the URL in memory. The active job belongs to a process-wide controller: a `dataSync` foreground service with a partial wake lock keeps it running while the app is hidden or the screen is off, shows progress and Cancel in a notification and posts the result. Closing the screen does not cancel a download. Vendor app freezers can still pause it (see the Phase 1.2E.23 evidence). [Android shared media storage](https://developer.android.com/training/data-storage/shared/media)
+Output goes to Downloads/Downwind through `MediaStore.Downloads`. The publisher uses a pending entry during copy and verification, then commits it. Cancellation before commit cleans up the pending entry. The app grants temporary read access to the published URI when the user taps Open file. The screen keeps the URL in memory. The running job belongs to the process-wide download manager: a `dataSync` foreground service with a partial wake lock keeps it running while the app is hidden or the screen is off, shows progress, Pause and Cancel in a notification and posts each job's result. Closing the screen does not cancel a download. Vendor app freezers can still pause it (see the Phase 1.2E.23 evidence). [Android shared media storage](https://developer.android.com/training/data-storage/shared/media)
 
-**Persistent recovery (since 1.2E.24).**
+## Queue, history and recovery
+
+*Ownership (since 1.2E.28).* [DownloadManager](../app/src/main/java/me/ditom/downwind/download/DownloadManager.kt) is the process-wide owner of the queue and history. It lives on the main thread, runs one job at a time and reaches the engine through a `JobRunner`, so tests drive the real queue with fixtures. Plain property files are enough for 50 jobs and 500 history entries; no database was added.
 
 *What is stored.* Each job has a journal in `noBackupFilesDir/jobs/<id>/`: a strictly parsed `job.properties` that is replaced atomically, plus one directory per stream.
-- The journal holds the video ID, format, title and output name.
+- The journal holds the video ID, format, title, output name, queue position and time of the last state change.
 - For each stream it holds the itag, exact size, a resource identity (the media URL's `lmt`) and, once complete, the SHA-256, duration and codecs.
-- It also holds the phase, any pending MediaStore entry and the verified output hash.
-- Signed media URLs are never stored.
+- It also holds the state, any pending MediaStore entry and the verified output hash.
+- Records written by the single-job builds are still read.
+- Signed media URLs are never stored. A listing made for a job that starts at once is reused from memory for at most five minutes.
+
+*States.* Queued, running, paused, interrupted, failed, cancelled, cancelling and publishing. A finished job leaves the journal for `noBackupFilesDir/history/<id>.properties`. Paused and interrupted jobs keep their data; failed and cancelled jobs keep none and can be retried from the start.
+
+*Which job runs next.*
+- Only queued jobs start by themselves, and only while the user's queue is running. After a process restart nothing starts until the user asks.
+- Pausing the running job keeps its data and stops the queue. Pausing a waiting job holds only that job.
+- Cancelling deletes the job's data, then the queue continues.
+- A failure that keeps data (network, storage, engine) stops the queue, because the next job would likely meet it too. A terminal failure of one video does not.
+- The same video and format cannot be queued twice.
+
+*Threads and engine changes.* A transfer blocks its Python thread for as long as it runs, so lookups, listings and engine operations use a second thread of the same interpreter. The native bridge already takes the interpreter lock per call and keeps transport state per thread. Installing or rolling back an engine is refused while a job runs, and the post-update recheck waits. A paused job resumed on another engine still has to match its source identity.
 
 *How a partial stream is resumed.* Next to each partial stream file (`.part`), the Python writer keeps a sidecar file holding its HTTP validator and a durable checkpoint. The checkpoint is fsynced every 10 MiB.
-- After the app is reopened, a resumed request re-fetches the last 64 KiB and compares it with the bytes on disk.
+- A resumed request re-fetches the last 64 KiB and compares it with the bytes on disk.
 - The request carries `If-Range` with the stored validator. If the reply is a full 200 instead of a range, or the validator or overlap differs, that stream restarts from zero.
 - Bytes are reused only for the same itag, size and `lmt`. When `lmt` is missing, the stream gets a random identity, so its bytes are never reused.
 - After a reboot, the stream is cut back to the durable checkpoint.
+- Resume lists the video again and matches the same format. If both streams are complete and their hashes still match, the merge and publication run without network.
 
 *Interruption versus cancellation.*
-- Process death, Android's time limit (`interrupt()`) and transient network, TLS, storage or engine failures keep the job.
+- Pause, process death, Android's time limit (`interrupt()`) and transient network, TLS, storage or engine failures keep the job.
 - A user cancel is written to the journal before anything stops, so neither a later failure nor process death can revive the job. The job's data and its own pending entry are then deleted.
 
-*What the user sees.* On reopen, the app reports a kept job and offers **Resume** or **Discard**. Nothing restarts on its own.
-- Resume lists the video again and matches the same format.
-- If both streams are complete and their hashes still match, the merge and publication run without network.
-
 *Publication recovery.* Publication records each step in the journal: it is starting, the pending entry it created, and the verified hash.
-- On recovery, a committed entry is reported as saved and never copied again.
+- The history entry is keyed by the job ID and written before the journal record is deleted, so recovery can repeat that step without duplicating anything.
+- On recovery, a committed entry goes to history and is never copied again.
 - The job's own pending entry is deleted, guarded by `IS_PENDING=1`.
 - An entry created but not yet recorded is matched only by this app's pending rows in `Download/Downwind/` with the job's exact name, or its numbered variant, added after the job started.
 
-*Cleanup.* Kept jobs expire after 7 days. Stale `transfer-` and `postprocess-` cache directories are swept when no job is active. [DownloadJournal](../app/src/main/java/me/ditom/downwind/download/DownloadJournal.kt) · [RetainedJob](../app/src/main/java/me/ditom/downwind/download/RetainedJob.kt)
+*Cleanup.* Kept partial data expires 7 days after the job's last state change, checked at app start; the job stays in the list. Removing a history entry never touches the saved file. [DownloadJournal](../app/src/main/java/me/ditom/downwind/download/DownloadJournal.kt) · [RetainedJob](../app/src/main/java/me/ditom/downwind/download/RetainedJob.kt)
 
 ## Engine packaging and updates
 

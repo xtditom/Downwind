@@ -57,13 +57,18 @@ internal fun interface TransferPoll {
     fun poll(downloaded: Long, total: Long): Int
 }
 
-/** The serial dispatcher owns the embedded interpreter and its native calls. */
+/**
+ * [worker] runs jobs one at a time. [listings] runs metadata lookups and engine changes, so that a video can be
+ * looked up and queued while another downloads. Both threads share the one embedded interpreter, which hands
+ * its lock over during network and file I/O.
+ */
 internal class PythonEngine(
     private val initialize: (String) -> String?,
     private val runScript: (String, String, EvaluationTransport?) -> String,
     private val runTransfer: (String, String, String, Long, String, TransferPoll) -> String?,
 ) {
     val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "downwind-python") }
+    val listings = Executors.newSingleThreadExecutor { task -> Thread(task, "downwind-listing") }
     private var initializationAttempted = false
     private var initialized = false
 
@@ -293,6 +298,7 @@ internal class PythonEngine(
         return true
     }
 
+    @Synchronized
     fun prepareInterpreter(context: Context, lines: MutableList<String>): File {
         val home = File(context.noBackupFilesDir, "python-probe-3.14.10")
         System.loadLibrary("downwind_python_probe")

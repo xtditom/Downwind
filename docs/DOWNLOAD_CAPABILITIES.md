@@ -87,11 +87,16 @@ The screen-off copy of the 2160p60 file had the same size as the first but anoth
 
 **Release APK:** 18,021,753 B unsigned, 11,312 B more than `b70bacb`.
 
+## Infinix regression (Phase 1.2E.28)
+
+`internal` build with the download queue, approved videos.
+- `aqz-KE-bpKQ`: 42 choices from 40 formats, as on the Realme. Android lists no decoder here for 1080p60 or 1440p60 AV1, or for 2160p60 VP9 or AV1.
+- 1440p60 VP9 + Opus, paused and force-stopped, resumed to 532,088,304 B; 720p60 AV1 saved 80,134,300 B and played in the system video app; Opus saved 10,061,450 B. All three sizes match the Realme.
+
 ## Not verified
 
 - A live signature challenge: every admitted player this phase carried `n` only. The log now records the challenge kinds.
 - A download over 1.5 GB or one running longer than 8 minutes, an expired media URL during a long job, and the Android 15 time limit.
 - The low-storage refusal on a device.
-- Playback of the 2160p, AV1 and Opus files in a player on the phone.
-- AV1 above 720p, and offline Resume of an Opus audio job.
-- The new build on the Infinix.
+- Playback of 2160p and Opus files, and AV1 above 720p, in a player on the phone.
+- Downloading AV1 above 720p, offline Resume of an Opus audio job, and a 2160p download on the Infinix.

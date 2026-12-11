@@ -18,6 +18,7 @@ import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.SECONDS
+import me.ditom.downwind.download.DownloadHistory
 import me.ditom.downwind.download.DownloadJob
 import me.ditom.downwind.download.DownloadJournal
 import me.ditom.downwind.download.DownloadOutcome
@@ -29,7 +30,6 @@ import me.ditom.downwind.download.DownloadStart
 import me.ditom.downwind.download.DownloadUpdate
 import me.ditom.downwind.download.JobHandle
 import me.ditom.downwind.download.JobPhase
-import me.ditom.downwind.download.Recovered
 import me.ditom.downwind.download.RetainedJob
 import me.ditom.downwind.download.RetainedStreamTransfer
 import me.ditom.downwind.download.StreamRecord
@@ -78,6 +78,7 @@ class DownloadRecoveryDeviceTest {
     private val downloads = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
     private val phase = InstrumentationRegistry.getArguments().getString("recoveryPhase")
     private val journal = DownloadJournal(File(context.noBackupFilesDir, if (phase == null) "jobs-recovery-test" else "jobs-recovery-kill"))
+    private val history = DownloadHistory(File(context.noBackupFilesDir, "history-recovery-test"))
     private val processor = MediaPostprocessor(context.cacheDir, NativeMediaTools(File(context.applicationInfo.nativeLibraryDir)),
         inputRoots = listOf(journal.root))
     private val videoBytes = fixture("h264.mp4").size.toLong()
@@ -88,7 +89,10 @@ class DownloadRecoveryDeviceTest {
     @After
     fun tearDown() {
         rows.forEach { runCatching { resolver.delete(it, null, null) } }
-        if (phase == null || phase == "verify") journal.root.deleteRecursively()
+        if (phase == null || phase == "verify") {
+            journal.root.deleteRecursively()
+            File(context.noBackupFilesDir, "history-recovery-test").deleteRecursively()
+        }
     }
 
     @Test
@@ -119,6 +123,7 @@ class DownloadRecoveryDeviceTest {
         assertEquals(baseline, published(resumed))
         assertNull(journal.load(handle.id))
         assertFalse(journal.directory(handle.id).exists())
+        assertEquals(handle.record().displayName, history.load(handle.id)?.displayName)
         assertEquals(initialStaging, staging())
         Log.i(TAG, "Resume PASS kept=$keptBytes first=${first.streamProgress!!.downloadedBytes} sha=$baseline")
     }
@@ -132,7 +137,7 @@ class DownloadRecoveryDeviceTest {
         }
         assertEquals(DownloadOutcome.Cancelled(), result.outcome)
         assertFalse(result.retainedForResume)
-        assertFalse(journal.directory(handle.id).exists())
+        assertCancelledWithoutData(handle.id)
         assertTrue(rows.isEmpty())
         assertEquals(initialStaging, staging())
 
@@ -142,7 +147,7 @@ class DownloadRecoveryDeviceTest {
             if (update.stage == DownloadStage.PUBLISHING) job.cancel()
         }
         assertTrue(late.outcome is DownloadOutcome.Cancelled)
-        assertFalse(journal.directory(publishing.id).exists())
+        assertCancelledWithoutData(publishing.id)
         assertTrue(rows.all { pending(it) == null })
     }
 
@@ -175,7 +180,7 @@ class DownloadRecoveryDeviceTest {
         val stale = insert(kept.displayName, pending = true, ByteArray(1024) { 7 })
         journal.save(kept.copy(phase = JobPhase.PUBLISHING, publishStartedAtSeconds = System.currentTimeMillis() / 1000 - 1,
             pendingUri = stale.toString()))
-        kept = (recoverDownloads(journal, check, System.currentTimeMillis()).single() as Recovered.Retained).record
+        kept = recover(handle.id)
         assertNull(pending(stale))
         assertEquals(JobPhase.INTERRUPTED, kept.phase)
 
@@ -196,8 +201,9 @@ class DownloadRecoveryDeviceTest {
             journal.save(record.copy(phase = JobPhase.PUBLISHING, publishStartedAtSeconds = System.currentTimeMillis() / 1000,
                 pendingUri = committed.toString(), outputBytes = data.size.toLong(),
                 outputSha256 = if (verified) sha else "0".repeat(64)))
-            val saved = recoverDownloads(journal, check, System.currentTimeMillis()).single() as Recovered.Saved
+            val saved = recoverDownloads(journal, check, history, System.currentTimeMillis()).single()
             assertEquals(committed.toString(), saved.uri)
+            assertEquals(saved, history.load(record.id))
             assertEquals(verified, saved.verified)
             assertEquals(0, pending(committed))
             assertNull(journal.load(record.id))
@@ -215,7 +221,7 @@ class DownloadRecoveryDeviceTest {
         val finished = insert(record.displayName, pending = false, ByteArray(10))
         Log.i(TAG, "orphan names=${listOf(ours, numbered, finished).map(::displayName)}")
         journal.save(record.copy(phase = JobPhase.PUBLISHING, publishStartedAtSeconds = started))
-        val kept = (recoverDownloads(journal, check, System.currentTimeMillis()).single() as Recovered.Retained).record
+        val kept = recover(record.id)
         assertNull(pending(ours))
         assertNull(pending(numbered))
         assertEquals(1, pending(other))
@@ -226,7 +232,7 @@ class DownloadRecoveryDeviceTest {
         val earlier = newRecord().copy(displayName = record.displayName)
         val before = insert(record.displayName, pending = true, ByteArray(10))
         journal.save(earlier.copy(phase = JobPhase.PUBLISHING, publishStartedAtSeconds = System.currentTimeMillis() / 1000 + 60))
-        recoverDownloads(journal, check, System.currentTimeMillis())
+        recover(earlier.id)
         assertEquals(1, pending(before))
     }
 
@@ -257,8 +263,7 @@ class DownloadRecoveryDeviceTest {
     @Test
     fun recoveryAfterProcessDeath() {
         assumeTrue(phase == "verify")
-        val found = recoverDownloads(journal, check, System.currentTimeMillis())
-        val kept = (found.single() as Recovered.Retained).record
+        val kept = recover(journal.entries().single().first)
         assertEquals(JobPhase.INTERRUPTED, kept.phase)
         assertEquals("PROCESS_STOPPED", kept.reason)
         assertNull(kept.pendingUri)
@@ -283,7 +288,7 @@ class DownloadRecoveryDeviceTest {
         listener: (PublicationListener) -> PublicationListener = { it },
         onUpdate: (DownloadJob, DownloadUpdate) -> Unit = { _, _ -> },
     ): Pair<DownloadResult, List<DownloadUpdate>> {
-        val job = RetainedJob(journal, handle, check)
+        val job = RetainedJob(journal, handle, check, history)
         val base = RetainedStreamTransfer { request, directory, transferJob, update ->
             val key = if (request.role == TransferRole.VIDEO_ONLY) "video-1" else "audio-1"
             PythonRuntime.engine.downloadStager(context, request, "$mode:fixture:key=$key", retained = directory)
@@ -306,6 +311,18 @@ class DownloadRecoveryDeviceTest {
         ready.countDown()
         assertTrue("job did not finish", done.await(90, SECONDS))
         return checkNotNull(result) to updates.toList()
+    }
+
+    private fun recover(id: String): DownloadRecord {
+        recoverDownloads(journal, check, history, System.currentTimeMillis())
+        return checkNotNull(journal.load(id))
+    }
+
+    private fun assertCancelledWithoutData(id: String) {
+        val record = checkNotNull(journal.load(id))
+        assertEquals(JobPhase.CANCELLED, record.phase)
+        assertEquals(0L, journal.keptBytes(record))
+        assertTrue(TransferRole.entries.none { journal.streamDirectory(id, it).exists() })
     }
 
     private fun published(result: DownloadResult): String {

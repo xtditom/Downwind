@@ -1,13 +1,7 @@
 package me.ditom.downwind.download
 
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.channels.FileChannel
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
-import java.nio.file.StandardOpenOption.READ
 import java.util.Properties
 import me.ditom.downwind.media.MediaPostprocessFailure
 import me.ditom.downwind.storage.PublicationFailure
@@ -16,10 +10,13 @@ import me.ditom.downwind.transfer.TransferFailure
 import me.ditom.downwind.transfer.TransferRole
 
 /**
- * RUNNING: a job of this process, or one that died with it. INTERRUPTED: stopped and kept for Resume.
- * CANCELLING: the user cancelled; only cleanup remains. PUBLISHING: copying into or committing to MediaStore.
+ * QUEUED: waits for its turn; only these start on their own. RUNNING: the active job, or one that died with
+ * its process. PAUSED: the user stopped it; its data is kept. INTERRUPTED: something else stopped it; its
+ * data is kept. FAILED and CANCELLED hold no data and can be retried from the start. CANCELLING: the user
+ * cancelled; only cleanup remains. PUBLISHING: copying into or committing to MediaStore. A finished download
+ * leaves the journal for the history.
  */
-internal enum class JobPhase { RUNNING, INTERRUPTED, CANCELLING, PUBLISHING }
+internal enum class JobPhase { QUEUED, RUNNING, PAUSED, INTERRUPTED, FAILED, CANCELLED, CANCELLING, PUBLISHING }
 
 internal data class CompletedStream(
     val sha256: String,
@@ -56,6 +53,10 @@ internal data class DownloadRecord(
     val pendingUri: String? = null,
     val outputSha256: String? = null,
     val outputBytes: Long? = null,
+    /** Position in the queue; lower runs first. */
+    val order: Long = createdAtMillis,
+    /** Last change of the job's state. Kept data expires this long after it. */
+    val updatedAtMillis: Long = createdAtMillis,
 ) {
     fun stream(role: TransferRole) = streams.first { it.role == role }
 
@@ -79,26 +80,13 @@ internal class DownloadJournal(val root: File) {
     @Synchronized
     fun save(record: DownloadRecord) {
         require(valid(record)) { "Invalid download record" }
-        val directory = directory(record.id)
-        if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Could not create the job directory")
-        val temporary = File(directory, "$RECORD.tmp")
-        FileOutputStream(temporary).use { output ->
-            write(record).store(output, null)
-            output.fd.sync()
-        }
-        Files.move(temporary.toPath(), File(directory, RECORD).toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-        try {
-            FileChannel.open(directory.toPath(), READ).use { it.force(true) }
-        } catch (_: IOException) {
-            // Some hosts cannot open a directory. Android can, and the record file itself is synced.
-        }
+        writeAtomically(File(directory(record.id), RECORD), write(record))
     }
 
     @Synchronized
     fun load(id: String): DownloadRecord? = try {
-        val file = File(directory(id), RECORD)
-        if (!uuid.matches(id) || !file.isFile || file.length() > MAX_RECORD_BYTES) null
-        else read(Properties().apply { file.inputStream().use(::load) })?.takeIf { it.id == id }
+        if (!uuid.matches(id)) null
+        else readProperties(File(directory(id), RECORD), MAX_RECORD_BYTES)?.let(::read)?.takeIf { it.id == id }
     } catch (_: Exception) {
         null
     }
@@ -107,6 +95,21 @@ internal class DownloadJournal(val root: File) {
     @Synchronized
     fun entries(): List<Pair<String, DownloadRecord?>> =
         root.listFiles().orEmpty().filter { it.isDirectory }.map { it.name to load(it.name) }
+
+    /** Bytes of this job's streams that are on the device. */
+    fun keptBytes(record: DownloadRecord) = record.streams.sumOf { stream ->
+        val name = if (stream.completed != null) RetainedJob.MEDIA else RetainedJob.MEDIA + ".part"
+        val file = File(streamDirectory(record.id, stream.role), name)
+        if (file.isFile) minOf(file.length(), stream.bytes) else 0L
+    }
+
+    /** Deletes the job's downloaded data and returns the record without it. The record is not saved. */
+    @Synchronized
+    fun releaseData(record: DownloadRecord): DownloadRecord {
+        require(valid(record)) { "Invalid download record" }
+        for (stream in record.streams) streamDirectory(record.id, stream.role).deleteRecursively()
+        return record.copy(streams = record.streams.map { it.copy(completed = null) })
+    }
 
     @Synchronized
     fun delete(id: String): Boolean {
@@ -123,7 +126,8 @@ internal class DownloadJournal(val root: File) {
     companion object {
         const val RECORD = "job.properties"
         const val RETENTION_MILLIS = 7L * 24 * 60 * 60 * 1000
-        private const val VERSION = "1"
+        // Version 1 records, from builds with one kept job, have no queue position or update time.
+        private const val VERSION = "2"
         private const val MAX_RECORD_BYTES = 16 * 1024
         private const val MAX_STREAM_BYTES = 4L shl 30
         private val uuid = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -147,7 +151,8 @@ internal class DownloadJournal(val root: File) {
                         } != false
                 } && (reason == null || token.matches(reason)) && (publishStartedAtSeconds ?: 1) > 0 &&
                 (pendingUri == null || pendingUri.length <= 256 && pendingUri.startsWith("content://media/")) &&
-                (outputSha256 == null || hex.matches(outputSha256)) && (outputBytes ?: 1) > 0
+                (outputSha256 == null || hex.matches(outputSha256)) && (outputBytes ?: 1) > 0 &&
+                order >= 0 && updatedAtMillis > 0
         }
 
         private fun write(record: DownloadRecord) = Properties().apply {
@@ -179,6 +184,8 @@ internal class DownloadJournal(val root: File) {
             set("publish.uri", record.pendingUri)
             set("publish.sha256", record.outputSha256)
             set("publish.bytes", record.outputBytes)
+            set("order", record.order)
+            set("updated", record.updatedAtMillis)
         }
 
         private fun read(properties: Properties): DownloadRecord? {
@@ -187,7 +194,8 @@ internal class DownloadJournal(val root: File) {
             fun req(key: String): String = checkNotNull(opt(key))
             fun long(key: String): Long? = opt(key)?.let { check(digits.matches(it)); it.toLong() }
             fun bool(key: String): Boolean = when (req(key)) { "true" -> true; "false" -> false; else -> error("bool") }
-            check(req("version") == VERSION)
+            val version = req("version")
+            check(version == VERSION || version == "1")
             val roles = req("streams").split(',').map { TransferRole.valueOf(it) }
             val streams = roles.map { role ->
                 val prefix = "stream.${role.name}."
@@ -198,9 +206,10 @@ internal class DownloadJournal(val root: File) {
                             req(prefix + "codecs").split(',').toSet(), bool(prefix + "m4a"))
                     })
             }
+            val created = checkNotNull(long("created"))
             val record = DownloadRecord(
                 id = req("id"),
-                createdAtMillis = checkNotNull(long("created")),
+                createdAtMillis = created,
                 source = req("source"),
                 format = req("format"),
                 title = req("title"),
@@ -213,6 +222,8 @@ internal class DownloadJournal(val root: File) {
                 pendingUri = opt("publish.uri"),
                 outputSha256 = opt("publish.sha256"),
                 outputBytes = long("publish.bytes"),
+                order = if (version == VERSION) checkNotNull(long("order")) else created,
+                updatedAtMillis = if (version == VERSION) checkNotNull(long("updated")) else created,
             )
             // Strict: an unknown key means the record is not one this build wrote.
             check(properties.stringPropertyNames() == used && valid(record))
@@ -222,12 +233,13 @@ internal class DownloadJournal(val root: File) {
 }
 
 /**
- * The live record of one job. Every change is written before the caller continues. A user cancellation
- * is sticky: later updates cannot turn it back into a resumable job. After [discard], nothing is written.
+ * The live record of one job. Every change is written before the caller continues. A user's cancel or pause
+ * is sticky: later updates cannot turn it back into a running job. After [discard], nothing is written.
  */
 internal class JobHandle(private val journal: DownloadJournal, initial: DownloadRecord) {
     private var current = initial
     private var cancelling = initial.phase == JobPhase.CANCELLING
+    private var pausing = false
     private var discarded = false
 
     val id = initial.id
@@ -237,9 +249,21 @@ internal class JobHandle(private val journal: DownloadJournal, initial: Download
 
     @Synchronized
     fun update(change: (DownloadRecord) -> DownloadRecord) {
-        if (discarded) throw IOException("Download record was discarded")
         val changed = change(current)
-        val next = if (cancelling) changed.copy(phase = JobPhase.CANCELLING) else changed
+        settle {
+            when {
+                cancelling -> changed.copy(phase = JobPhase.CANCELLING)
+                pausing -> changed.copy(phase = JobPhase.PAUSED)
+                else -> changed
+            }
+        }
+    }
+
+    /** Writes the job's final state, which replaces a recorded cancel or pause. */
+    @Synchronized
+    fun settle(change: (DownloadRecord) -> DownloadRecord) {
+        if (discarded) throw IOException("Download record was discarded")
+        val next = change(current)
         journal.save(next)
         current = next
     }
@@ -249,15 +273,29 @@ internal class JobHandle(private val journal: DownloadJournal, initial: Download
     fun markCancelling() {
         if (discarded || cancelling) return
         cancelling = true
+        mark(JobPhase.CANCELLING)
+    }
+
+    /** Records the user's pause, so that a process death before the job stops does not look like a failure. */
+    @Synchronized
+    fun markPausing() {
+        if (discarded || cancelling) return
+        pausing = true
+        mark(JobPhase.PAUSED)
+    }
+
+    private fun mark(phase: JobPhase) {
         try {
-            journal.save(current.copy(phase = JobPhase.CANCELLING))
-            current = current.copy(phase = JobPhase.CANCELLING)
+            settle { it.copy(phase = phase) }
         } catch (_: Exception) {
         }
     }
 
     @Synchronized
     fun isCancelling() = cancelling
+
+    @Synchronized
+    fun isPausing() = pausing
 
     @Synchronized
     fun discard(): Boolean {
@@ -311,74 +349,71 @@ internal interface PublicationCheck {
     fun removeOrphans(displayName: String, sinceSeconds: Long): Boolean
 }
 
-internal sealed interface Recovered {
-    /** The job's file had been committed. Nothing is published again. */
-    data class Saved(val record: DownloadRecord, val uri: String, val displayName: String?, val verified: Boolean) : Recovered
-
-    /** Kept for Resume or Discard. */
-    data class Retained(val record: DownloadRecord) : Recovered
-}
-
 /**
- * Brings the journal to a consistent state after process death or reopening. Call only while no job runs.
- * Returns at most one retained job and any publication found committed.
+ * Removes the job's pending Downloads entry, if it recorded or named one. Committed entries are never
+ * touched. Returns the record without publication state, or null when removal could not be confirmed.
  */
-internal fun recoverDownloads(journal: DownloadJournal, check: PublicationCheck, nowMillis: Long): List<Recovered> {
-    val found = mutableListOf<Recovered>()
-    for ((id, loaded) in journal.entries()) {
-        val record = loaded ?: run {
-            journal.delete(id)
-            null
-        } ?: continue
-        val expired = nowMillis - record.createdAtMillis !in 0..DownloadJournal.RETENTION_MILLIS
-        if (expired || record.phase == JobPhase.CANCELLING) {
-            discardDownload(journal, check, record)
-            continue
-        }
-        var next = record
-        val uri = record.pendingUri
-        if (uri != null) {
-            when (val state = check.state(uri, record.outputBytes, record.outputSha256)) {
-                is PublicationCheck.State.Committed -> {
-                    journal.delete(id)
-                    found += Recovered.Saved(record, uri, state.displayName, state.verified)
-                    continue
-                }
-                PublicationCheck.State.Pending ->
-                    if (check.removePending(uri)) next = next.withoutPublication()
-                PublicationCheck.State.Missing -> next = next.withoutPublication()
-            }
-        } else if (record.publishStartedAtSeconds != null) {
-            if (check.removeOrphans(record.displayName, record.publishStartedAtSeconds)) next = next.withoutPublication()
-        }
-        if (next.phase != JobPhase.INTERRUPTED) {
-            next = next.copy(phase = JobPhase.INTERRUPTED, reason = next.reason ?: "PROCESS_STOPPED")
-        }
-        try {
-            if (next != record) journal.save(next)
-            found += Recovered.Retained(next)
-        } catch (_: IOException) {
-            // Keep the existing record for the next attempt rather than losing the user's data.
-            found += Recovered.Retained(record)
-        }
-    }
-    // One retained job at a time: keep the newest, discard older ones.
-    val retained = found.filterIsInstance<Recovered.Retained>().sortedByDescending { it.record.createdAtMillis }
-    retained.drop(1).forEach {
-        discardDownload(journal, check, it.record)
-        found -= it
-    }
-    return found
-}
-
-/** Removes a job and any pending entry it recorded. Committed entries are never touched. */
-internal fun discardDownload(journal: DownloadJournal, check: PublicationCheck, record: DownloadRecord): Boolean {
+internal fun removePublication(check: PublicationCheck, record: DownloadRecord): DownloadRecord? {
     val uri = record.pendingUri
-    val publication = when {
+    val removed = when {
         uri != null -> check.state(uri, record.outputBytes, record.outputSha256) !is PublicationCheck.State.Pending ||
             check.removePending(uri)
         record.publishStartedAtSeconds != null -> check.removeOrphans(record.displayName, record.publishStartedAtSeconds)
         else -> true
     }
-    return journal.delete(record.id) && publication
+    return if (removed) record.withoutPublication() else null
+}
+
+/**
+ * Brings the journal and history to a consistent state after process death. Call once per process, before
+ * any job runs. A committed publication becomes a history entry and is never copied again; a job that was
+ * running becomes interrupted; queued and paused jobs keep their state. Nothing is started. Returns the
+ * history entries added.
+ */
+internal fun recoverDownloads(
+    journal: DownloadJournal, check: PublicationCheck, history: DownloadHistory, nowMillis: Long,
+): List<HistoryEntry> {
+    val saved = mutableListOf<HistoryEntry>()
+    for ((id, loaded) in journal.entries()) {
+        val record = loaded ?: run {
+            journal.delete(id)
+            null
+        } ?: continue
+        var next = record
+        try {
+            val uri = record.pendingUri
+            val state = uri?.let { check.state(it, record.outputBytes, record.outputSha256) }
+            if (uri != null && state is PublicationCheck.State.Committed) {
+                val entry = HistoryEntry.of(record, uri, state.displayName ?: record.displayName,
+                    record.outputBytes ?: record.streams.sumOf { it.bytes },
+                    record.publishStartedAtSeconds?.times(1000) ?: nowMillis, state.verified)
+                history.add(entry)
+                journal.delete(id)
+                saved += entry
+                continue
+            }
+            if (record.pendingUri != null || record.publishStartedAtSeconds != null) {
+                next = removePublication(check, record) ?: next
+            }
+            next = when (next.phase) {
+                JobPhase.CANCELLING -> journal.releaseData(next).copy(phase = JobPhase.CANCELLED, reason = null,
+                    updatedAtMillis = nowMillis)
+                JobPhase.RUNNING, JobPhase.PUBLISHING -> next.copy(phase = JobPhase.INTERRUPTED,
+                    reason = next.reason ?: "PROCESS_STOPPED")
+                else -> next
+            }
+            // A clock that moved backwards must not delete data.
+            val expired = nowMillis - next.updatedAtMillis > DownloadJournal.RETENTION_MILLIS
+            if (expired && journal.keptBytes(next) > 0) {
+                next = journal.releaseData(next)
+                if (next.phase != JobPhase.QUEUED) {
+                    next = next.copy(phase = JobPhase.FAILED, reason = "EXPIRED", updatedAtMillis = nowMillis)
+                }
+            }
+            if (next != record) journal.save(next)
+        } catch (_: IOException) {
+            // Keep the existing record for the next attempt rather than losing the user's data.
+        }
+    }
+    return saved
 }

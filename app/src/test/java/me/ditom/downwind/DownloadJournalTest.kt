@@ -4,16 +4,16 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import me.ditom.downwind.download.CompletedStream
+import me.ditom.downwind.download.DownloadHistory
 import me.ditom.downwind.download.DownloadJournal
 import me.ditom.downwind.download.DownloadOutcome
 import me.ditom.downwind.download.DownloadRecord
 import me.ditom.downwind.download.JobHandle
 import me.ditom.downwind.download.JobPhase
 import me.ditom.downwind.download.PublicationCheck
-import me.ditom.downwind.download.Recovered
 import me.ditom.downwind.download.StreamRecord
-import me.ditom.downwind.download.discardDownload
 import me.ditom.downwind.download.recoverDownloads
+import me.ditom.downwind.download.removePublication
 import me.ditom.downwind.download.retainable
 import me.ditom.downwind.media.MediaPostprocessFailure
 import me.ditom.downwind.media.MediaPostprocessResult
@@ -35,6 +35,7 @@ class DownloadJournalTest {
     val folder = TemporaryFolder()
 
     private val journal by lazy { DownloadJournal(File(folder.root, "jobs")) }
+    private val history by lazy { DownloadHistory(File(folder.root, "history")) }
     private val now = 1_800_000_000_000L
     private val sha = "a".repeat(64)
 
@@ -86,7 +87,7 @@ class DownloadJournalTest {
         for (tamper in listOf(
             original + "\nunexpected=1\n",
             original.replace("publish.uri=content\\://media/", "publish.uri=content\\://other/"),
-            original.replace("version=1", "version=2"),
+            original.replace("version=2", "version=3"),
             original.replace("stream.VIDEO_ONLY.bytes=90000000", "stream.VIDEO_ONLY.bytes=-1"),
             original.replace("phase=PUBLISHING", "phase=DONE"),
             "",
@@ -152,24 +153,69 @@ class DownloadJournalTest {
         val running = record(created = now - 3_000)
         val cancelling = record(phase = JobPhase.CANCELLING).copy(pendingUri = uri(1))
         val committed = record().copy(phase = JobPhase.PUBLISHING, pendingUri = uri(2), outputSha256 = sha, outputBytes = 9)
-        val expired = record(created = now - DownloadJournal.RETENTION_MILLIS - 1, phase = JobPhase.INTERRUPTED)
-        listOf(running, cancelling, committed, expired).forEach(journal::save)
+        val queued = record(phase = JobPhase.QUEUED, created = now - 9_000)
+        val paused = record(phase = JobPhase.PAUSED, created = now - 8_000)
+        listOf(running, cancelling, committed, queued, paused).forEach(journal::save)
         File(journal.root, "not-a-job").mkdirs()
         check.states[uri(1)] = PublicationCheck.State.Pending
         check.states[uri(2)] = PublicationCheck.State.Committed("Downwind-x (1).mp4", "video/mp4", verified = true)
 
-        val found = recoverDownloads(journal, check, now)
+        val saved = recoverDownloads(journal, check, history, now).single()
 
-        val saved = found.filterIsInstance<Recovered.Saved>().single()
-        assertEquals(uri(2), saved.uri)
+        assertEquals(committed.id to uri(2), saved.id to saved.uri)
+        assertEquals("Downwind-x (1).mp4" to 9L, saved.displayName to saved.bytes)
         assertTrue(saved.verified)
-        val retained = found.filterIsInstance<Recovered.Retained>().single().record
-        assertEquals(running.id, retained.id)
-        assertEquals(JobPhase.INTERRUPTED, retained.phase)
-        assertEquals(retained, journal.load(running.id))
+        assertEquals(listOf(saved), history.list())
+        // Every other job keeps its place; only the one that was running changes to interrupted.
+        assertEquals(JobPhase.INTERRUPTED, journal.load(running.id)?.phase)
+        assertEquals("PROCESS_STOPPED", journal.load(running.id)?.reason)
+        assertEquals(queued, journal.load(queued.id))
+        assertEquals(paused, journal.load(paused.id))
+        assertEquals(JobPhase.CANCELLED, journal.load(cancelling.id)?.phase)
         // Only the cancelled job's own pending entry was removed; the committed one was never deleted.
         assertEquals(listOf(uri(1)), check.removed)
-        assertEquals(listOf(running.id), journal.root.list()!!.toList())
+        assertEquals(setOf(running.id, cancelling.id, queued.id, paused.id), journal.root.list()!!.toSet())
+
+        // Recovering again changes nothing and records the committed file only once.
+        assertTrue(recoverDownloads(journal, check, history, now).isEmpty())
+        assertEquals(1, history.list().size)
+    }
+
+    @Test
+    fun aPublicationAlreadyInHistoryIsNotRecordedTwice() {
+        // The process died after the history entry was written and before the job was removed.
+        val check = FakeCheck()
+        val committed = record().copy(phase = JobPhase.PUBLISHING, pendingUri = uri(2), outputSha256 = sha, outputBytes = 9)
+        check.states[uri(2)] = PublicationCheck.State.Committed("a.mp4", "video/mp4", verified = true)
+        journal.save(committed)
+        recoverDownloads(journal, check, history, now)
+        journal.save(committed)
+        recoverDownloads(journal, check, history, now)
+        assertEquals(listOf(committed.id), history.list().map { it.id })
+        assertNull(journal.load(committed.id))
+        assertTrue(check.removed.isEmpty())
+    }
+
+    @Test
+    fun keptDataExpiresButTheEntryStays() {
+        val old = now - DownloadJournal.RETENTION_MILLIS - 1
+        val paused = record(phase = JobPhase.PAUSED, created = old)
+        val future = record(phase = JobPhase.PAUSED, created = now + 60_000)
+        val waiting = record(phase = JobPhase.QUEUED, created = old).copy(streams = listOf(
+            StreamRecord(TransferRole.AUDIO_ONLY, "140", 15, "1")))
+        listOf(paused, future, waiting).forEach(journal::save)
+        for (job in listOf(paused, future)) keep(job, TransferRole.VIDEO_ONLY, 100)
+
+        recoverDownloads(journal, FakeCheck(), history, now)
+
+        val expired = checkNotNull(journal.load(paused.id))
+        assertEquals(JobPhase.FAILED to "EXPIRED", expired.phase to expired.reason)
+        assertEquals(0L, journal.keptBytes(expired))
+        assertFalse(expired.streams.any { it.completed != null })
+        // A clock set backwards deletes nothing, and an old job that holds no data keeps its place.
+        assertEquals(JobPhase.PAUSED, journal.load(future.id)?.phase)
+        assertEquals(100L, journal.keptBytes(checkNotNull(journal.load(future.id))))
+        assertEquals(waiting, journal.load(waiting.id))
     }
 
     @Test
@@ -179,7 +225,8 @@ class DownloadJournalTest {
             pendingUri = uri(3))
         check.states[uri(3)] = PublicationCheck.State.Pending
         journal.save(pending)
-        var kept = recoverDownloads(journal, check, now).filterIsInstance<Recovered.Retained>().single().record
+        recoverDownloads(journal, check, history, now)
+        var kept = checkNotNull(journal.load(pending.id))
         assertEquals(listOf(uri(3)), check.removed)
         assertEquals(null to null, kept.pendingUri to kept.publishStartedAtSeconds)
 
@@ -187,7 +234,8 @@ class DownloadJournalTest {
         journal.delete(kept.id)
         val unrecorded = record().copy(phase = JobPhase.PUBLISHING, publishStartedAtSeconds = 1_799_999_500)
         journal.save(unrecorded)
-        kept = recoverDownloads(journal, check, now).filterIsInstance<Recovered.Retained>().single().record
+        recoverDownloads(journal, check, history, now)
+        kept = checkNotNull(journal.load(unrecorded.id))
         assertEquals(listOf(unrecorded.displayName to 1_799_999_500L), check.orphans)
         assertEquals(JobPhase.INTERRUPTED, kept.phase)
 
@@ -196,20 +244,27 @@ class DownloadJournalTest {
         val stuck = kept.copy(pendingUri = uri(4))
         check.states[uri(4)] = PublicationCheck.State.Pending
         journal.save(stuck)
-        kept = recoverDownloads(journal, check, now).filterIsInstance<Recovered.Retained>().single().record
+        recoverDownloads(journal, check, history, now)
+        kept = checkNotNull(journal.load(stuck.id))
         assertEquals(uri(4), kept.pendingUri)
-        assertFalse(discardDownload(journal, check, kept))
+        assertNull(removePublication(check, kept))
     }
 
     @Test
-    fun onlyTheNewestRetainedJobIsKept() {
-        val older = record(created = now - 10_000, phase = JobPhase.INTERRUPTED)
-        val newer = record(created = now - 5_000, phase = JobPhase.INTERRUPTED)
-        journal.save(older)
-        journal.save(newer)
-        val found = recoverDownloads(journal, FakeCheck(), now)
-        assertEquals(listOf(newer.id), found.map { (it as Recovered.Retained).record.id })
-        assertNull(journal.load(older.id))
+    fun recordsFromTheSingleJobBuildAreRead() {
+        val kept = record(phase = JobPhase.INTERRUPTED)
+        journal.save(kept)
+        val file = File(journal.directory(kept.id), DownloadJournal.RECORD)
+        file.writeText(file.readLines().filterNot { it.startsWith("order=") || it.startsWith("updated=") }
+            .joinToString("\n").replace("version=2", "version=1"))
+        assertEquals(kept, journal.load(kept.id))
+    }
+
+    private fun keep(record: DownloadRecord, role: TransferRole, bytes: Int) {
+        val directory = journal.streamDirectory(record.id, role)
+        directory.mkdirs()
+        // The video stream of [record] is marked complete, so its file is the finished one.
+        File(directory, "media.mp4").writeBytes(ByteArray(bytes))
     }
 
     private fun uri(id: Int) = "content://media/external_primary/downloads/$id"

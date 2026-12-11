@@ -1,21 +1,34 @@
 package me.ditom.downwind.background
 
 import android.content.Context
-import android.net.Uri
 import android.text.format.Formatter
+import me.ditom.downwind.download.ActiveDownload
 import me.ditom.downwind.download.DownloadOutcome
 import me.ditom.downwind.download.DownloadResult
 import me.ditom.downwind.download.DownloadStage
 import me.ditom.downwind.download.DownloadUpdate
+import me.ditom.downwind.download.notStartedMessage
 import me.ditom.downwind.media.MediaPostprocessFailure
 import me.ditom.downwind.storage.PublicationFailure
 import me.ditom.downwind.transfer.TransferFailure
 import me.ditom.downwind.transfer.TransferRole
 
-internal data class SavedDownload(val uri: Uri, val mimeType: String)
-
 /** One status line and an optional determinate fraction, shared by the screen and the notification. */
 internal data class ProgressText(val text: String, val fraction: Float?)
+
+/** The running job's progress, with speed and time left while it downloads. */
+internal fun ActiveDownload.describe(context: Context): ProgressText {
+    val progress = update?.describe(context) ?: ProgressText("Preparing download…", null)
+    val speed = rate?.bytesPerSecond ?: return progress
+    val left = rate.remainingSeconds?.let { " · ${duration(it)} left" }.orEmpty()
+    return progress.copy(text = "${progress.text} · ${Formatter.formatShortFileSize(context, speed)}/s$left")
+}
+
+internal fun duration(seconds: Long) = when {
+    seconds >= 3600 -> "${seconds / 3600} h ${seconds / 60 % 60} min"
+    seconds >= 60 -> "${(seconds + 30) / 60} min"
+    else -> "${maxOf(seconds, 1)} s"
+}
 
 internal fun DownloadUpdate.describe(context: Context): ProgressText {
     val label = when (stage) {
@@ -45,19 +58,12 @@ internal fun DownloadUpdate.describe(context: Context): ProgressText {
     return ProgressText(if (detail == null) label else "$label $detail", fraction?.coerceIn(0f, 1f))
 }
 
-/** The message for a finished job and, when a file was committed, how to open it. */
-internal fun DownloadResult.describe(mimeType: String): Pair<String, SavedDownload?> {
-    if (retainedForResume) return "Download interrupted: ${interruption()} The downloaded data is kept. Resume to continue." to null
-    var saved: SavedDownload? = null
+/** The message for a finished job. */
+internal fun DownloadResult.describe(mimeType: String): String {
+    if (retainedForResume) return "Download interrupted: ${interruption()} The downloaded data is kept. Resume to continue."
     val message = when (val outcome = outcome) {
-        is DownloadOutcome.Saved -> {
-            saved = SavedDownload(outcome.publication.uri, outcome.publication.mimeType)
-            "Saved ${outcome.publication.displayName} to Downloads/Downwind."
-        }
-        is DownloadOutcome.SavedWithoutMetadata -> {
-            saved = SavedDownload(outcome.publication.uri, mimeType)
-            "Saved to Downloads/Downwind."
-        }
+        is DownloadOutcome.Saved -> "Saved ${outcome.publication.displayName} to Downloads/Downwind."
+        is DownloadOutcome.SavedWithoutMetadata -> "Saved to Downloads/Downwind."
         is DownloadOutcome.Cancelled -> {
             if (outcome.pendingCleanupUnconfirmed == null) "Download cancelled."
             else "Download cancelled. Android could not confirm removal of the pending file."
@@ -74,7 +80,7 @@ internal fun DownloadResult.describe(mimeType: String): Pair<String, SavedDownlo
             else -> "Could not save to Downloads. Check available storage."
         }
     }
-    return (if (stagingCleanupFailed) "$message Temporary file cleanup could not be confirmed." else message) to saved
+    return if (stagingCleanupFailed) "$message Temporary file cleanup could not be confirmed." else message
 }
 
 private fun DownloadResult.interruption() = when (val outcome = outcome) {
@@ -90,16 +96,30 @@ private fun DownloadResult.interruption() = when (val outcome = outcome) {
     else -> "the download stopped."
 }
 
-/** Shown when reopening finds a job that stopped with the app. */
-internal const val RECOVERED_MESSAGE =
-    "This download stopped when Downwind closed. The downloaded data is kept. Resume to continue."
+/** Why a stopped or failed entry is in that state, from its record's reason code. */
+internal fun reasonMessage(reason: String?): String? = when {
+    reason == null -> null
+    reason == "PROCESS_STOPPED" -> "Downwind closed while downloading."
+    reason == "STOPPED" -> "Android stopped the background download."
+    reason == "EXPIRED" -> "The kept data was removed after 7 days."
+    reason == "TRANSFER_STORAGE" || reason == "PROCESSING_STORAGE" -> "Not enough storage, or a file could not be written."
+    reason == "TRANSFER_UNEXPECTED_RESPONSE" -> "YouTube refused or changed the media request."
+    reason == "TRANSFER_DEADLINE" -> "The transfer timed out."
+    reason == "TRANSFER_INTERRUPTED" || reason == "TRANSFER_TLS" -> "The media connection failed."
+    reason == "TRANSFER_INVALID_MEDIA" || reason == "TRANSFER_ARTIFACT_MISMATCH" -> "The received media failed validation."
+    reason == "TRANSFER_SIZE_LIMIT" || reason == "TRANSFER_POLICY_DENIED" -> "This source is outside the download limits."
+    reason.startsWith("PROCESSING_") -> "The playback file could not be prepared."
+    reason.startsWith("PUBLICATION_") -> "The file could not be saved to Downloads."
+    reason.startsWith("TRANSFER_") -> "The download could not finish."
+    else -> notStartedMessage(reason)
+}
 
 private fun TransferFailure.message() = when (this) {
-    TransferFailure.DEADLINE -> "The transfer timed out. Fetch video information again to retry."
-    TransferFailure.TLS, TransferFailure.INTERRUPTED -> "The media connection failed. Check your connection and fetch video information again."
+    TransferFailure.DEADLINE -> "The transfer timed out."
+    TransferFailure.TLS, TransferFailure.INTERRUPTED -> "The media connection failed. Check your connection and retry."
     TransferFailure.STORAGE -> "Could not write a temporary file. Check available storage."
-    TransferFailure.INVALID_MEDIA, TransferFailure.ARTIFACT_MISMATCH -> "The received media failed validation. Fetch video information again to retry."
+    TransferFailure.INVALID_MEDIA, TransferFailure.ARTIFACT_MISMATCH -> "The received media failed validation."
     TransferFailure.SIZE_LIMIT, TransferFailure.POLICY_DENIED -> "This media source is outside the download limits for this build."
-    TransferFailure.UNEXPECTED_RESPONSE -> "YouTube returned an unexpected media response. Fetch video information again to retry."
-    else -> "The download could not finish. Fetch video information again to retry."
+    TransferFailure.UNEXPECTED_RESPONSE -> "YouTube returned an unexpected media response."
+    else -> "The download could not finish."
 }

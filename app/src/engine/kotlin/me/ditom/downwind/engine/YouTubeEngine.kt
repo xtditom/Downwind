@@ -14,17 +14,18 @@ import androidx.core.net.toUri
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 import me.ditom.downwind.download.MAX_FINALIZATION_MILLIS
+import me.ditom.downwind.download.DownloadHistory
 import me.ditom.downwind.download.DownloadJournal
 import me.ditom.downwind.download.DownloadPlan
 import me.ditom.downwind.download.DownloadRecord
 import me.ditom.downwind.download.JobHandle
-import me.ditom.downwind.download.Recovered
+import me.ditom.downwind.download.JobPhase
 import me.ditom.downwind.download.RetainedJob
 import me.ditom.downwind.download.RetainedStreamTransfer
 import me.ditom.downwind.download.StreamRecord
-import me.ditom.downwind.download.discardDownload
 import me.ditom.downwind.download.recoverDownloads
 import me.ditom.downwind.download.DownloadOutcome
 import me.ditom.downwind.download.DownloadResult
@@ -88,6 +89,20 @@ internal data class YouTubeFormat(
         videoCodec == VideoCodec.H264 -> "$quality-${audio.tag}.mp4"
         else -> "$quality-${videoCodec.id}-${audio.tag}.${if (webm) "webm" else "mp4"}"
     }
+
+    companion object {
+        /** The choice a [filenameSuffix] names, without its size, or null for another string. */
+        fun fromSuffix(suffix: String): YouTubeFormat? {
+            val parts = suffix.substringBeforeLast('.').split('-')
+            val quality = Regex("([0-9]{3,4})p([0-9]{2})?").matchEntire(parts.first())
+            val audio = AudioCodec.entries.firstOrNull { suffix.substringBeforeLast('.').endsWith(it.tag) } ?: return null
+            val format = if (quality == null) YouTubeFormat(audio) else {
+                val codec = VideoCodec.entries.firstOrNull { it.id == parts.getOrNull(1) } ?: VideoCodec.H264
+                YouTubeFormat(audio, codec, quality.groupValues[1].toInt(), quality.groupValues[2].toIntOrNull() ?: 0)
+            }
+            return format.takeIf { it.filenameSuffix == suffix }
+        }
+    }
 }
 
 internal data class YouTubeMetadata(
@@ -111,15 +126,6 @@ internal data class YouTubePlan(
     val itags: Map<TransferRole, String>,
     val identities: Map<TransferRole, String> = emptyMap(),
 )
-
-/** A download kept for Resume: [keptBytes] of [totalBytes] are already on the device. */
-internal data class RetainedDownload(val record: DownloadRecord, val keptBytes: Long, val totalBytes: Long) {
-    /** Every stream is complete, so Resume needs no network. */
-    val offline get() = record.complete
-}
-
-/** What reopening found: files committed by jobs that died before reporting, and a job kept for Resume. */
-internal data class DownloadRecovery(val saved: List<Recovered.Saved>, val retained: RetainedDownload?)
 
 internal enum class ListingFailure {
     UNSUPPORTED_URL, NETWORK, TIMEOUT, UNREVIEWED_PLAYER, ACCESS, WEBVIEW, RUNTIME, EXTRACTION,
@@ -146,14 +152,14 @@ internal class YouTubeEngine private constructor(private val context: Context) {
     private val python = PythonRuntime.engine
     private val coordinator = python.referenceDownloadCoordinator(MediaPublisher(context.contentResolver), FINALIZATION_MS)
     private val mediaTools = NativeMediaTools(File(context.applicationInfo.nativeLibraryDir))
-    private val journal = DownloadJournal(File(context.noBackupFilesDir, "jobs"))
-    private val publications = MediaStorePublications(context.contentResolver, context.packageName)
+    val journal = DownloadJournal(File(context.noBackupFilesDir, "jobs"))
+    val history = DownloadHistory(File(context.noBackupFilesDir, "history"))
+    val publications = MediaStorePublications(context.contentResolver, context.packageName)
 
-    /** The job kept for Resume. Written on the Python dispatcher, which also runs every job. */
-    @Volatile var retained: RetainedDownload? = null
-        private set
+    /** Jobs that were accepted and have not reported. The engine cannot change while one exists. */
+    private val jobs = AtomicInteger()
 
-    // Used only on the Python dispatcher, which also serializes engine changes with jobs.
+    // Used only on the listing thread, which serializes engine changes with every metadata lookup.
     private val engines by lazy {
         val key = context.assets.open("yt-dlp-release-key.asc").use { it.readBytes().decodeToString() }
         val bundled = context.assets.open("python-wheels.zip").use { EngineStore.zipVersion(it) }
@@ -164,16 +170,17 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         )
     }
 
-    fun engineStatus(onResult: (InstalledEngine) -> Unit) = python.worker.execute { onResult(engines.active()) }
+    fun engineStatus(onResult: (InstalledEngine) -> Unit) = python.listings.execute { onResult(engines.active()) }
 
-    fun rollbackEngine(onResult: (InstalledEngine) -> Unit) = python.worker.execute {
-        val engine = engines.rollback()
+    fun rollbackEngine(onResult: (InstalledEngine) -> Unit) = python.listings.execute {
+        // A running job has imported the engine it started with.
+        val engine = if (jobs.get() > 0) engines.active() else engines.rollback()
         Log.i(TAG, "engine rollback active=${engine.version} bundled=${engine.bundled}")
         onResult(engine)
     }
 
     /** Detection only, so that a scheduled check can reuse it without installing anything. */
-    fun checkForUpdate(onResult: (UpdateCheck) -> Unit) = python.worker.execute {
+    fun checkForUpdate(onResult: (UpdateCheck) -> Unit) = python.listings.execute {
         val result = try {
             val latest = EngineReleases.latestVersion()
             if (EngineVersion.isNewer(latest, engines.active().version)) UpdateCheck.Available(latest)
@@ -187,8 +194,10 @@ internal class YouTubeEngine private constructor(private val context: Context) {
 
     /** Download, authenticate, solve known challenges offline in the isolated runtime, then switch. */
     fun installUpdate(version: String, cancellation: CancellationSignal, onResult: (UpdateInstall) -> Unit) =
-        python.worker.execute {
-            val result = install(version, cancellation)
+        python.listings.execute {
+            val result = if (jobs.get() > 0) {
+                UpdateInstall.Failed("Wait for the running download before updating the engine.")
+            } else install(version, cancellation)
             Log.i(TAG, "engine update version=$version result=$result")
             onResult(result)
         }
@@ -250,11 +259,12 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             onResult(ListingResult.Failed(ListingFailure.UNSUPPORTED_URL))
             return
         }
-        python.worker.execute {
+        python.listings.execute {
             val started = SystemClock.elapsedRealtime()
             var engine = engines.active()
-            // A WebView or app update changes what a downloaded engine was checked against.
-            if (!engine.bundled) {
+            // A WebView or app update changes what a downloaded engine was checked against. The check and
+            // any rollback wait until no job is running.
+            if (!engine.bundled && jobs.get() == 0) {
                 val usable = engines.recheck(runtimeIdentity(), { cancellation.isCanceled }) {
                     checkEngine(it.version, it.file, cancellation) == ENGINE_CHECK_PASS
                 }
@@ -268,7 +278,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             val report = python.readMetadata(context, "internal_youtube.py", YouTubeUrl.canonical(videoId), cancellation, admitPlayers = true, report = {
                 if (it.startsWith("Player admission ") || it.startsWith("Sandbox ")) Log.i(TAG, it)
             }, engine = engine.file)
-            if (!engine.bundled && report.lineSequence().any { it == "Engine load failed" }) {
+            if (!engine.bundled && jobs.get() == 0 && report.lineSequence().any { it == "Engine load failed" }) {
                 val restored = engines.rollback()
                 Log.w(TAG, "engine load failed, now active=${restored.version}")
                 onEngineFallback(restored)
@@ -296,25 +306,16 @@ internal class YouTubeEngine private constructor(private val context: Context) {
     }
 
     /**
-     * Starts a download of [format]. With [resume], the job continues the kept record of the same video and
-     * format: a stream keeps its bytes only when the new listing names the same itag, exact size and
-     * non-empty `lmt`; any other stream starts again from zero.
+     * The persistent record of a download of [format]. With [previous], a record of the same video and
+     * format, a stream keeps its bytes only when this listing names the same itag, exact size and non-empty
+     * `lmt`; any other stream starts again from zero. Null when the listing does not offer [format].
      */
-    fun download(
-        listing: YouTubeListing,
-        format: YouTubeFormat,
-        onUpdate: (DownloadUpdate) -> Unit,
-        onResult: (DownloadResult) -> Unit,
-        resume: DownloadRecord? = null,
-    ): DownloadStart {
-        val selection = listing.planFor(format) ?: return DownloadStart.Unavailable
-        val previous = resume?.takeIf { it.source == listing.videoId && it.format == format.filenameSuffix }
-        if (resume != null && previous == null) return DownloadStart.Unavailable
-        val plan = selection.plan
-        val sources = plan.sources()
-        // Without an upstream identity, kept bytes cannot be matched later: a fresh key prevents reuse.
-        val nonce = UUID.randomUUID().toString().substring(0, 8)
-        val streams = sources.map { request ->
+    fun record(listing: YouTubeListing, format: YouTubeFormat, previous: DownloadRecord? = null): DownloadRecord? {
+        val selection = listing.planFor(format) ?: return null
+        if (previous != null && (previous.source != listing.videoId || previous.format != format.filenameSuffix)) {
+            return null
+        }
+        val streams = selection.plan.sources().map { request ->
             val itag = selection.itags.getValue(request.role)
             val identity = selection.identities[request.role].orEmpty()
             val bytes = checkNotNull(request.expectedBytes)
@@ -322,17 +323,39 @@ internal class YouTubeEngine private constructor(private val context: Context) {
                 ?.takeIf { it.key == itag && it.bytes == bytes && identity.isNotEmpty() && it.identity == identity }
                 ?: StreamRecord(request.role, itag, bytes, identity)
         }
-        val keys = streams.associate { it.role to if (it.identity.isEmpty()) "${it.key}-n$nonce" else "${it.key}-${it.identity}" }
-        val record = DownloadRecord(
+        val now = System.currentTimeMillis()
+        return DownloadRecord(
             id = previous?.id ?: UUID.randomUUID().toString(),
-            createdAtMillis = previous?.createdAtMillis ?: System.currentTimeMillis(),
+            createdAtMillis = previous?.createdAtMillis ?: now,
             source = listing.videoId,
             format = format.filenameSuffix,
             title = listing.metadata.title.filterNot { it.isISOControl() }.take(300).ifBlank { "YouTube video" },
             displayName = "Downwind-${listing.videoId}-${format.filenameSuffix}",
             mimeType = format.mimeType,
             streams = streams,
+            order = previous?.order ?: now,
+            updatedAtMillis = now,
         )
+    }
+
+    /** Starts the queued job [queued] with the sources of a fresh [listing] of its video. */
+    fun download(
+        listing: YouTubeListing,
+        format: YouTubeFormat,
+        queued: DownloadRecord,
+        onUpdate: (DownloadUpdate) -> Unit,
+        onResult: (DownloadResult) -> Unit,
+    ): Pair<DownloadStart, JobHandle?> {
+        val selection = listing.planFor(format)
+        val record = record(listing, format, queued)
+        if (selection == null || record == null) return DownloadStart.Unavailable to null
+        val plan = selection.plan
+        val sources = plan.sources()
+        // Without an upstream identity, kept bytes cannot be matched later: a fresh key prevents reuse.
+        val nonce = UUID.randomUUID().toString().substring(0, 8)
+        val keys = record.streams.associate {
+            it.role to if (it.identity.isEmpty()) "${it.key}-n$nonce" else "${it.key}-${it.identity}"
+        }
         val base = python.retainedRangeTransfer(context, sources, selection.itags, keys, bootCount())
         return startRetained(record, plan, online = true, base, format.filenameSuffix, onUpdate, onResult)
     }
@@ -342,12 +365,12 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         record: DownloadRecord,
         onUpdate: (DownloadUpdate) -> Unit,
         onResult: (DownloadResult) -> Unit,
-    ): DownloadStart {
-        if (!record.complete) return DownloadStart.Unavailable
+    ): Pair<DownloadStart, JobHandle?> {
+        if (!record.complete) return DownloadStart.Unavailable to null
         fun source(role: TransferRole) = record.streams.firstOrNull { it.role == role }?.let {
             TransferRequest("https://retained.invalid/${role.name.lowercase()}", it.bytes, 30_000, it.bytes, role)
         }
-        val audio = source(TransferRole.AUDIO_ONLY) ?: return DownloadStart.Unavailable
+        val audio = source(TransferRole.AUDIO_ONLY) ?: return DownloadStart.Unavailable to null
         val plan = source(TransferRole.VIDEO_ONLY)
             ?.let { DownloadPlan.Merge(it, audio, webm = record.mimeType == "video/webm") }
             ?: DownloadPlan.SaveAudio(audio, opus = record.mimeType == "audio/ogg")
@@ -363,7 +386,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         label: String,
         onUpdate: (DownloadUpdate) -> Unit,
         onResult: (DownloadResult) -> Unit,
-    ): DownloadStart {
+    ): Pair<DownloadStart, JobHandle?> {
         val sources = plan.sources()
         val inputBytes = sources.sumOf { it.maxBytes }
         val outputLimit = minOf(MAX_OUTPUT, inputBytes + maxOf(4 * MIB, inputBytes / 10))
@@ -371,7 +394,8 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         val processor = MediaPostprocessor(context.cacheDir, mediaTools, outputLimit,
             stageTimeoutMillis = (60_000 + inputBytes / (4 * MIB) * 1000).toInt(),
             inputByteLimit = MAX_STREAM, inputRoots = listOf(journal.root))
-        val job = RetainedJob(journal, JobHandle(journal, record), publications)
+        val job = RetainedJob(journal, JobHandle(journal, record.copy(phase = JobPhase.RUNNING)), publications,
+            history)
         val retainedTransfer = job.transfer(online, base)
         val transfer = DownloadTransfer { request, transferJob, update ->
             // Kept bytes already occupy their share of the space the job needs.
@@ -382,6 +406,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             }
         }
         val started = SystemClock.elapsedRealtime()
+        jobs.incrementAndGet()
         val start = coordinator.start(
             displayName = record.displayName,
             plan = plan,
@@ -392,8 +417,12 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             publication = job.publication,
             onUpdate = onUpdate,
             onResult = { raw ->
-                val result = job.finish(raw)
-                retained = if (result.retainedForResume) describe(job.handle.record()) else null
+                // finish() must not be able to leave the engine marked busy.
+                val result = try {
+                    job.finish(raw)
+                } finally {
+                    jobs.decrementAndGet()
+                }
                 val bytes = when (val outcome = result.outcome) {
                     is DownloadOutcome.Saved -> outcome.publication.bytes
                     is DownloadOutcome.SavedWithoutMetadata -> outcome.publication.bytes
@@ -407,59 +436,41 @@ internal class YouTubeEngine private constructor(private val context: Context) {
                 onResult(result)
             },
         )
-        if (start is DownloadStart.Accepted) {
-            // Recorded before the stop takes effect, so a cancelled job is never offered for Resume.
-            start.job.onCancel = { job.handle.markCancelling() }
-            retained = null
+        if (start !is DownloadStart.Accepted) {
+            jobs.decrementAndGet()
+            return start to null
         }
-        return start
+        // Recorded before the stop takes effect, so a cancelled job is never offered for Resume.
+        start.job.onCancel = { job.handle.markCancelling() }
+        start.job.onPause = { job.handle.markPausing() }
+        return start to job.handle
     }
 
     /**
-     * Brings kept jobs to a consistent state after process death or reopening and removes stale private
-     * staging. Runs on the dispatcher, so never alongside a job.
+     * Brings the journal and history to a consistent state after process death and removes stale private
+     * staging. Runs on the job thread, so never alongside a job.
      */
-    fun recover(onResult: (DownloadRecovery) -> Unit) = python.worker.execute {
+    fun recover() {
         context.cacheDir.listFiles().orEmpty().filter {
             it.isDirectory && (it.name.startsWith("transfer-") || it.name.startsWith("postprocess-"))
         }.forEach { it.deleteRecursively() }
-        val found = try {
-            recoverDownloads(journal, publications, System.currentTimeMillis())
+        try {
+            val saved = recoverDownloads(journal, publications, history, System.currentTimeMillis())
+            val kept = journal.entries().mapNotNull { it.second }
+            Log.i(TAG, "download recovery jobs=${kept.size} kept_bytes=${kept.sumOf(journal::keptBytes)} " +
+                "saved=${saved.size}")
         } catch (error: Exception) {
             Log.w(TAG, "download recovery failed: ${error.javaClass.simpleName}")
-            emptyList()
         }
-        val kept = found.filterIsInstance<Recovered.Retained>().firstOrNull()?.let { describe(it.record) }
-        retained = kept
-        val saved = found.filterIsInstance<Recovered.Saved>()
-        Log.i(TAG, "download recovery retained=${kept != null} kept_bytes=${kept?.keptBytes ?: 0} " +
-            "phase_reason=${kept?.record?.reason ?: "none"} saved=${saved.size}")
-        onResult(DownloadRecovery(saved, kept))
     }
 
-    /** Removes the kept job, its data and any pending entry it recorded. Committed files stay. */
-    fun discardRetained(onDone: () -> Unit) = python.worker.execute {
-        retained?.let {
-            val removed = discardDownload(journal, publications, it.record)
-            Log.i(TAG, "download discarded complete=$removed")
-        }
-        retained = null
-        onDone()
-    }
-
-    private fun describe(record: DownloadRecord): RetainedDownload {
-        val kept = keptBytes(record)
-        return RetainedDownload(record, kept, record.streams.sumOf { it.bytes })
-    }
-
-    private fun keptBytes(record: DownloadRecord) = record.streams.sumOf { stream ->
-        val directory = journal.streamDirectory(record.id, stream.role)
-        val file = if (stream.completed != null) File(directory, RetainedJob.MEDIA) else File(directory, RetainedJob.MEDIA + ".part")
-        if (file.isFile) minOf(file.length(), stream.bytes) else 0L
-    }
+    /** Where [recover] runs. */
+    val recoveryExecutor get() = python.worker
 
     private fun bootCount(): Int? =
         Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1).takeIf { it >= 0 }
+
+    private fun keptBytes(record: DownloadRecord) = journal.keptBytes(record)
 
     private fun hasSpace(input: Long, output: Long): Boolean = try {
         // The kept inputs stay until the job is saved, while the merged file and its pending copy exist

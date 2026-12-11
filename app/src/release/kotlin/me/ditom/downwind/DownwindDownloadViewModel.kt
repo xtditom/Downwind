@@ -9,13 +9,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
-import me.ditom.downwind.background.BackgroundDownloads
-import me.ditom.downwind.background.RECOVERED_MESSAGE
-import me.ditom.downwind.background.DownloadState
-import me.ditom.downwind.background.SavedDownload
-import me.ditom.downwind.download.DownloadResult
-import me.ditom.downwind.download.DownloadStart
-import me.ditom.downwind.download.DownloadUpdate
+import java.util.concurrent.Executors
+import me.ditom.downwind.background.Downloads
+import me.ditom.downwind.download.AddResult
+import me.ditom.downwind.download.HistoryEntry
+import me.ditom.downwind.download.QueueState
 import me.ditom.downwind.engine.InstalledEngine
 import me.ditom.downwind.engine.ListingFailure
 import me.ditom.downwind.engine.ListingResult
@@ -25,36 +23,44 @@ import me.ditom.downwind.engine.YouTubeEngine
 import me.ditom.downwind.engine.YouTubeFormat
 import me.ditom.downwind.engine.YouTubeListing
 import me.ditom.downwind.engine.YouTubeMetadata
-import me.ditom.downwind.engine.YouTubeUrl
+
+internal enum class Screen(val label: String) { ADD("Download"), QUEUE("Queue"), HISTORY("History") }
 
 internal class DownwindDownloadViewModel(application: Application) : AndroidViewModel(application) {
     private val engine = YouTubeEngine.get(application)
+    private val downloads = Downloads.manager(application)
+    private val runner = Downloads.runner(application)
     private val main = Handler(Looper.getMainLooper())
+    private val files = Executors.newSingleThreadExecutor()
     private var closed = false
     private var listing: YouTubeListing? = null
     private var fetchCancellation: CancellationSignal? = null
-    private var working = false
-    private var downloading = false
-    private var lastDownload: DownloadState? = null
+    private var checkedHistory: List<HistoryEntry> = emptyList()
     private val stopObserving: () -> Unit
+    private val stopReports: () -> Unit
 
+    var screen by mutableStateOf(Screen.ADD)
+        private set
     var url by mutableStateOf("")
         private set
     var metadata by mutableStateOf<YouTubeMetadata?>(null)
         private set
     var selected by mutableStateOf<YouTubeFormat?>(null)
         private set
-    var saved by mutableStateOf<SavedDownload?>(null)
-        private set
     var message by mutableStateOf<String?>(null)
         private set
-    var update by mutableStateOf<DownloadUpdate?>(null)
-        private set
-    var canDownload by mutableStateOf(false)
-        private set
+    /** A lookup or engine change started on this screen. Downloads do not make the screen busy. */
     var busy by mutableStateOf(false)
         private set
     var cancelling by mutableStateOf(false)
+        private set
+    var queue by mutableStateOf(QueueState())
+        private set
+    /** The last job that ended while this screen was open. */
+    var notice by mutableStateOf<String?>(null)
+        private set
+    /** History entries whose file is no longer readable. */
+    var missing by mutableStateOf(emptySet<String>())
         private set
     var installedEngine by mutableStateOf<InstalledEngine?>(null)
         private set
@@ -62,30 +68,133 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
         private set
     var engineMessage by mutableStateOf<String?>(null)
         private set
-    /** A stopped download whose data is kept: offer Resume and Discard. */
-    var interrupted by mutableStateOf(false)
-        private set
 
     init {
-        engine.engineStatus { onMain { installedEngine = it } }
-        // The download belongs to the process, not to this screen. Reflect it, including one that
-        // started or finished while the screen was closed.
-        stopObserving = BackgroundDownloads.observe(::showDownload)
-        engine.recover { recovery ->
+        refreshEngine()
+        // The queue belongs to the process, not to this screen. Reflect it, including jobs that started or
+        // finished while the screen was closed.
+        stopReports = downloads.observeReports { notice = "${it.title}: ${it.message}" }
+        stopObserving = downloads.observe(::show)
+    }
+
+    private fun show(state: QueueState) {
+        queue = state
+        if (state.history != checkedHistory) refreshFiles()
+    }
+
+    fun open(next: Screen) {
+        screen = next
+        if (next == Screen.HISTORY) refreshFiles()
+    }
+
+    /** Files can be moved or deleted by other apps at any time. */
+    fun refreshFiles() {
+        val history = queue.history
+        checkedHistory = history
+        val resolver = getApplication<Application>().contentResolver
+        files.execute {
+            val gone = history.filterNot { entry ->
+                runCatching { resolver.openFileDescriptor(entry.uri.toUri(), "r")?.use { true } }.getOrNull() == true
+            }.map { it.id }.toSet()
+            onMain { missing = gone }
+        }
+    }
+
+    fun setVideoUrl(value: String) {
+        if (busy) return
+        url = value.take(2048)
+        clearListing()
+        message = null
+    }
+
+    fun fetch() {
+        if (busy) return
+        clearListing()
+        busy = true
+        engineMessage = null
+        message = "Fetching video information…"
+        val cancellation = CancellationSignal()
+        fetchCancellation = cancellation
+        engine.fetch(url, cancellation, onEngineFallback = { restored ->
             onMain {
-                recovery.saved.lastOrNull()?.let { saved ->
-                    val uri = saved.uri.toUri()
-                    val name = saved.displayName ?: saved.record.displayName
-                    BackgroundDownloads.showRecovered(DownloadState.Finished(saved.record.title,
-                        if (saved.verified) "Saved $name to Downloads/Downwind." else
-                            "A file from this download is in Downloads/Downwind, but it could not be verified.",
-                        SavedDownload(uri, saved.record.mimeType)))
-                }
-                recovery.retained?.let {
-                    BackgroundDownloads.showRecovered(DownloadState.Interrupted(it.record.title, RECOVERED_MESSAGE))
+                installedEngine = restored
+                engineMessage = "The updated engine stopped working. Using yt-dlp ${restored.version}."
+            }
+        }) { outcome ->
+            onMain {
+                fetchCancellation = null
+                finishWork()
+                message = if (cancellation.isCanceled) "Fetch cancelled." else when (outcome) {
+                    ListingResult.Cancelled -> "Fetch cancelled."
+                    is ListingResult.Failed -> outcome.reason.message()
+                    is ListingResult.Found -> showListing(outcome.listing)
                 }
             }
         }
+    }
+
+    private fun showListing(found: YouTubeListing): String? {
+        listing = found
+        metadata = found.metadata
+        selected = found.metadata.formats.firstOrNull()
+        return if (selected == null) "This video has no formats supported by this build." else null
+    }
+
+    fun select(format: YouTubeFormat) {
+        if (!busy && format in metadata?.formats.orEmpty()) selected = format
+    }
+
+    /** Call after the notification permission request, whatever its answer: progress also shows here. */
+    fun add() {
+        val available = listing ?: return
+        val format = selected ?: return
+        if (busy || !queue.ready) return
+        val record = engine.record(available, format) ?: return
+        runner.offer(record.id, available)
+        when (downloads.add(record)) {
+            AddResult.ADDED -> {
+                url = ""
+                clearListing()
+                message = null
+                notice = null
+                screen = Screen.QUEUE
+            }
+            AddResult.DUPLICATE -> message = "This video and format is already in the queue."
+            AddResult.FULL -> message = "The queue is full. Remove some entries first."
+        }
+    }
+
+    fun cancelFetch() {
+        // Update checks and engine restores are short and have nothing to cancel.
+        val fetch = fetchCancellation ?: return
+        if (cancelling) return
+        cancelling = true
+        message = "Cancelling…"
+        fetch.cancel()
+    }
+
+    fun startQueue() = act { downloads.startQueue() }
+
+    fun pause(id: String) = act { downloads.pause(id) }
+
+    fun resume(id: String) = act { downloads.resume(id) }
+
+    fun cancel(id: String) = act { downloads.cancel(id) }
+
+    fun remove(id: String) = act { downloads.remove(id) }
+
+    fun move(id: String, up: Boolean) = act { downloads.move(id, up) }
+
+    fun removeHistory(id: String) = downloads.removeHistory(id)
+
+    private fun act(action: () -> Unit) {
+        notice = null
+        action()
+    }
+
+    fun openFailed() {
+        notice = "Android could not open this file. It may have been moved or deleted."
+        refreshFiles()
     }
 
     fun checkForUpdate() {
@@ -93,7 +202,7 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
         startEngineWork("Checking for an engine update…")
         engine.checkForUpdate { outcome ->
             onMain {
-                finishOperation()
+                finishWork()
                 availableUpdate = (outcome as? UpdateCheck.Available)?.version
                 engineMessage = when (outcome) {
                     is UpdateCheck.Available -> "yt-dlp ${outcome.version} is available."
@@ -106,17 +215,15 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
 
     fun installUpdate() {
         val version = availableUpdate ?: return
-        if (busy) return
+        if (busy || !beginEngineChange()) return
         startEngineWork("Downloading and checking yt-dlp $version…")
-        // A listing belongs to the engine that produced it.
-        clearListing()
-        saved = null
         val cancellation = CancellationSignal()
         fetchCancellation = cancellation
         engine.installUpdate(version, cancellation) { outcome ->
+            endEngineChange()
             onMain {
                 fetchCancellation = null
-                finishOperation()
+                finishWork()
                 message = null
                 engineMessage = when (outcome) {
                     is UpdateInstall.Installed -> {
@@ -131,12 +238,12 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
     }
 
     fun rollbackEngine() {
-        if (busy) return
+        if (busy || !beginEngineChange()) return
         startEngineWork("Restoring the earlier engine…")
-        clearListing()
         engine.rollbackEngine { restored ->
+            endEngineChange()
             onMain {
-                finishOperation()
+                finishWork()
                 installedEngine = restored
                 availableUpdate = null
                 engineMessage = "Using yt-dlp ${restored.version}."
@@ -144,154 +251,36 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
         }
     }
 
+    private fun beginEngineChange(): Boolean {
+        if (!downloads.beginEngineChange()) {
+            engineMessage = "Wait for the running download, or pause it, before changing the engine."
+            return false
+        }
+        // A listing belongs to the engine that produced it.
+        clearListing()
+        runner.forgetListings()
+        return true
+    }
+
+    /** Runs even when this screen has closed, so the queue is never left held. */
+    private fun endEngineChange() {
+        main.post { downloads.endEngineChange() }
+    }
+
     private fun startEngineWork(status: String) {
-        setWorking(true)
+        busy = true
         message = null
         engineMessage = status
     }
 
-    fun setVideoUrl(value: String) {
-        if (busy) return
-        url = value.take(2048)
-        clearListing()
-        message = null
-    }
-
-    fun fetch() {
-        if (busy) return
-        list(url) { found ->
-            listing = found
-            metadata = found.metadata
-            val formats = found.metadata.formats
-            canDownload = formats.isNotEmpty() && !interrupted
-            selected = formats.firstOrNull()
-            if (formats.isEmpty()) "This video has no formats supported by this build."
-            else if (interrupted) "Resume or discard the interrupted download first." else null
-        }
-    }
-
-    /** Continues the kept download: offline when every stream is complete, otherwise after a new listing. */
-    fun resume() {
-        val kept = engine.retained ?: return
-        if (busy || !interrupted) return
-        if (kept.offline) {
-            startDownload(kept.record.title, kept.record.mimeType) { onUpdate, onResult ->
-                engine.resumeOffline(kept.record, onUpdate, onResult)
-            }
-            return
-        }
-        list(YouTubeUrl.canonical(kept.record.source)) { found ->
-            val format = found.metadata.formats.firstOrNull { it.filenameSuffix == kept.record.format }
-            if (format == null) {
-                "YouTube no longer offers this format for the video. Discard the interrupted download or try later."
-            } else {
-                startDownload(kept.record.title, kept.record.mimeType) { onUpdate, onResult ->
-                    engine.download(found, format, onUpdate, onResult, resume = kept.record)
-                }
-                message
-            }
-        }
-    }
-
-    fun discard() {
-        if (busy || !interrupted) return
-        setWorking(true)
-        message = "Removing the interrupted download…"
-        engine.discardRetained {
-            onMain {
-                finishOperation()
-                BackgroundDownloads.clearInterrupted()
-                message = "The interrupted download was removed."
-            }
-        }
-    }
-
-    /** Lists [address]; [onFound] applies the listing and returns the message to show. */
-    private fun list(address: String, onFound: (YouTubeListing) -> String?) {
-        clearListing()
-        setWorking(true)
-        engineMessage = null
-        message = "Fetching video information…"
-        val cancellation = CancellationSignal()
-        fetchCancellation = cancellation
-        engine.fetch(address, cancellation, onEngineFallback = { restored ->
-            onMain {
-                installedEngine = restored
-                engineMessage = "The updated engine stopped working. Using yt-dlp ${restored.version}."
-            }
-        }) { outcome ->
-            onMain {
-                fetchCancellation = null
-                finishOperation()
-                if (cancellation.isCanceled) {
-                    message = "Fetch cancelled."
-                    return@onMain
-                }
-                message = when (outcome) {
-                    ListingResult.Cancelled -> "Fetch cancelled."
-                    is ListingResult.Failed -> outcome.reason.message()
-                    is ListingResult.Found -> onFound(outcome.listing)
-                }
-            }
-        }
-    }
-
-    fun select(format: YouTubeFormat) {
-        if (!busy && canDownload && format in metadata?.formats.orEmpty()) selected = format
-    }
-
-    /** Call after the notification permission request, whatever its answer: progress also shows here. */
-    fun download() {
-        val available = listing ?: return
-        val format = selected ?: return
-        if (busy) return
-        if (engine.retained != null) {
-            message = "Resume or discard the interrupted download first."
-            return
-        }
-        startDownload(metadata?.title ?: "YouTube video", format.mimeType) { onUpdate, onResult ->
-            engine.download(available, format, onUpdate, onResult)
-        }
-    }
-
-    private fun startDownload(
-        title: String,
-        mimeType: String,
-        launch: (onUpdate: (DownloadUpdate) -> Unit, onResult: (DownloadResult) -> Unit) -> DownloadStart,
-    ) {
-        saved = null
-        when (BackgroundDownloads.start(getApplication(), title, mimeType, launch)) {
-            is DownloadStart.Accepted -> {
-                // The signed endpoints are scoped to one user-initiated attempt.
-                listing = null
-                canDownload = false
-            }
-            DownloadStart.Busy -> message = "Another download is running."
-            DownloadStart.Unavailable -> message = "The downloader is unavailable. Reopen Downwind and try again."
-        }
-    }
-
-    fun cancel() {
-        if (downloading) {
-            BackgroundDownloads.cancel()
-            return
-        }
-        // Update checks and engine restores are short and have nothing to cancel.
-        val fetch = fetchCancellation ?: return
-        if (cancelling) return
-        cancelling = true
-        message = "Cancelling…"
-        fetch.cancel()
-    }
-
-    fun openFailed() {
-        message = "Android could not open this file. It is in Downloads/Downwind."
-    }
+    private fun refreshEngine() = engine.engineStatus { onMain { installedEngine = it } }
 
     override fun onCleared() {
         closed = true
         stopObserving()
-        // An active download continues in the foreground service; only a listing or update is abandoned.
+        stopReports()
+        files.shutdown()
+        // Downloads continue in the foreground service; only a listing or update is abandoned.
         fetchCancellation?.cancel()
     }
 
@@ -299,52 +288,11 @@ internal class DownwindDownloadViewModel(application: Application) : AndroidView
         listing = null
         metadata = null
         selected = null
-        canDownload = false
     }
 
-    private fun setWorking(value: Boolean) {
-        working = value
-        busy = working || downloading
-    }
-
-    private fun finishOperation() {
-        setWorking(false)
+    private fun finishWork() {
+        busy = false
         cancelling = false
-    }
-
-    private fun showDownload(state: DownloadState) {
-        val previous = lastDownload
-        lastDownload = state
-        interrupted = state is DownloadState.Interrupted
-        when (state) {
-            DownloadState.Idle -> Unit
-            is DownloadState.Interrupted -> {
-                downloading = false
-                busy = working
-                cancelling = false
-                update = null
-                canDownload = false
-                if (previous != state) message = state.message
-            }
-            is DownloadState.Running -> {
-                downloading = true
-                busy = true
-                cancelling = state.cancelling
-                update = state.update
-                message = if (state.cancelling) "Cancelling…" else "Preparing download…"
-            }
-            is DownloadState.Finished -> {
-                downloading = false
-                busy = working
-                cancelling = false
-                update = null
-                // Show a result once: when it arrives, or when this screen opens after it arrived.
-                if (previous != state) {
-                    message = state.message
-                    saved = state.saved
-                }
-            }
-        }
     }
 
     private fun onMain(action: () -> Unit) {
