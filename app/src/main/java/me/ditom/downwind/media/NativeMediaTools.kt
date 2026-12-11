@@ -114,7 +114,8 @@ internal class NativeMediaTools(
 
     private fun readProgress(source: InputStream, latest: AtomicLong): ByteArray = source.buffered().use { input ->
         val line = StringBuilder()
-        var remaining = 128 * 1024
+        // Not accumulated. About 3 KB per second of FFmpeg run time, so this allows a very long copy.
+        var remaining = 32 * 1024 * 1024
         while (true) {
             val byte = input.read()
             if (byte == -1) break

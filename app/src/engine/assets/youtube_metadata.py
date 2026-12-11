@@ -587,17 +587,21 @@ def format_summary(formats):
 
 def reference_pair(formats, *, qualified_only=False):
     from downwind_transfer import TransferError
-    from downwind_media import RANGE_AUDIO_CODECS, RANGE_VIDEO_HEIGHTS, authorize_reference
+    from downwind_media import RANGE_AUDIO_CODECS, RANGE_VIDEO, authorize_reference
     from downwind_https import RANGE_STREAM_LIMIT
 
     pair = []
-    avc = r"avc1\.[0-9A-Fa-f]{6}"
+    # SDR 8-bit profiles only. HDR and 10-bit variants are never offered.
+    video_codecs = {"h264": r"avc1\.[0-9A-Fa-f]{6}", "vp9": r"vp9|vp09\.00(?:\.[0-9]{2}){1,7}",
+                    "av1": r"av01\.0\.[0-9]{2}[MH]\.08(?:\.[0-9]{1,3}){0,6}"}
     size_limit = RANGE_STREAM_LIMIT if qualified_only else 32 * 1024 * 1024
-    profiles = [(itag, "mp4", avc, "none", height) for itag, height in RANGE_VIDEO_HEIGHTS.items()]
-    profiles += [(itag, "m4a", "none", re.escape(codec), None) for itag, codec in RANGE_AUDIO_CODECS.items()]
+    profiles = [(itag, "webm" if codec == "vp9" else "mp4", video_codecs[codec], "none", codec, height)
+                for itag, (codec, height) in RANGE_VIDEO.items()]
+    profiles += [(itag, "webm" if codec == "opus" else "m4a", "none", re.escape(codec), codec, None)
+                 for itag, codec in RANGE_AUDIO_CODECS.items()]
     if not qualified_only:
         profiles = [entry for entry in profiles if entry[0] in ("160", "140")]
-    for itag, ext, video, audio, height in profiles:
+    for itag, ext, video, audio, codec, height in profiles:
         matches = [row for row in formats if row.get("format_id") == itag and not row.get("has_drm")
                    and not row.get("fragments") and row.get("protocol") in (None, "https")
                    and row.get("ext") == ext and label(row.get("vcodec"), video) and label(row.get("acodec"), audio)]
@@ -617,8 +621,13 @@ def reference_pair(formats, *, qualified_only=False):
             raise Stop("reference_media_destination_denied") from None
         entry = {"itag": itag, "bytes": size, "url": row["url"]}
         if qualified_only:
-            # The itag fixes the quality tier. Widescreen and vertical pictures have other pixel heights.
-            entry.update(height=height, audio_codec=RANGE_AUDIO_CODECS.get(itag))
+            # The itag fixes the quality tier. Widescreen and vertical pictures have other pixel sizes,
+            # which only the device's decoder check uses.
+            entry.update(height=height, video_codec=codec if height else None,
+                         audio_codec=None if height else codec,
+                         fps=positive_number(row.get("fps"), 1000),
+                         picture_width=positive_number(row.get("width"), 32768, integer=True),
+                         picture_height=positive_number(row.get("height"), 32768, integer=True))
         pair.append(entry)
     return pair
 

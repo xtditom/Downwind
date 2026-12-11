@@ -32,7 +32,7 @@ import me.ditom.downwind.probe.ReviewedReferencePlayers
 import me.ditom.downwind.probe.SolverProgram
 
 /** Largest stream the range downloader accepts. Matches RANGE_STREAM_LIMIT in downwind_https.py. */
-internal const val RANGE_STREAM_BYTES = 96L * 1024 * 1024
+internal const val RANGE_STREAM_BYTES = 4L * 1024 * 1024 * 1024
 
 internal fun interface EvaluationTransport {
     fun evaluate(source: ByteArray): ByteArray
@@ -285,7 +285,11 @@ internal class PythonEngine(
             report("Player admission rejected reason=$reason size=${source.size} executable_sha256=${digest ?: "unavailable"}")
             return false
         }
-        report("Player admission accepted profile=${profile ?: "dynamic"} size=${source.size}")
+        // Which kinds of challenge the job asks for, never their values. A quote inside the player is escaped.
+        val text = String(source, Charsets.ISO_8859_1)
+        val challenges = listOf("n", "sig").filter { text.contains("{\"type\": \"$it\", \"challenges\"") }
+        report("Player admission accepted profile=${profile ?: "dynamic"} size=${source.size} " +
+            "challenges=${challenges.joinToString(",").ifEmpty { "unrecognized" }}")
         return true
     }
 

@@ -14,8 +14,8 @@ internal enum class TransferRole {
     fun accepts(codecs: Set<String>) = when (this) {
         PROGRESSIVE -> codecs.isNotEmpty() && codecs.all { it == "h264" || it == "aac" }
         COMBINED -> codecs == setOf("h264", "aac")
-        VIDEO_ONLY -> codecs == setOf("h264")
-        AUDIO_ONLY -> codecs == setOf("aac")
+        VIDEO_ONLY -> codecs.size == 1 && codecs.first() in setOf("h264", "vp9", "av1")
+        AUDIO_ONLY -> codecs == setOf("aac") || codecs == setOf("opus")
     }
 }
 
@@ -29,7 +29,8 @@ internal data class TransferRequest(
     override fun toString() = "TransferRequest(role=$role, maxBytes=$maxBytes, timeoutMillis=$timeoutMillis)"
 
     companion object {
-        const val MAX_TIMEOUT_MILLIS = 900_000L
+        // One stream's budget. A job that outlasts it, or its signed URL, is kept for Resume.
+        const val MAX_TIMEOUT_MILLIS = 2 * 60 * 60 * 1000L
         const val DEFAULT_MAX_BYTES = 32L * 1024 * 1024
     }
 }

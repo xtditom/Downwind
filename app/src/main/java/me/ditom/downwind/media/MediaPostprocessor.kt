@@ -88,26 +88,31 @@ internal class MediaPostprocessor(
                     val audio = input(request.audio)
                     val videoInfo = inspect(video, cache, ::checkpoint, MediaPostprocessFailure.INVALID_MEDIA)
                     val audioInfo = inspect(audio, cache, ::checkpoint, MediaPostprocessFailure.INVALID_MEDIA)
-                    if (videoInfo.codecs != mapOf("video" to "h264") || videoInfo.brand in setOf("qt", "M4A") ||
-                        audioInfo.codecs != mapOf("audio" to "aac")
-                    ) fail(MediaPostprocessFailure.INCOMPATIBLE_INPUT)
-                    Plan(listOf(video, audio), listOf("0:v:0", "1:a:0"), "mp4", "video.mp4",
+                    // Stream copy only, so each pair must already suit one container.
+                    val webm = videoInfo.codecs == mapOf("video" to "vp9") && audioInfo.codecs == mapOf("audio" to "opus")
+                    val mp4 = videoInfo.codecs.keys == setOf("video") && videoInfo.codecs["video"] in setOf("h264", "av1") &&
+                        videoInfo.brand !in setOf("qt", "M4A") && audioInfo.codecs == mapOf("audio" to "aac")
+                    if (!webm && !mp4) fail(MediaPostprocessFailure.INCOMPATIBLE_INPUT)
+                    Plan(listOf(video, audio), listOf("0:v:0", "1:a:0"), if (webm) "webm" else "mp4",
+                        if (webm) "video.webm" else "video.mp4",
                         videoInfo.codecs + audioInfo.codecs, maxOf(videoInfo.durationMs, audioInfo.durationMs))
                 }
                 is MediaPostprocessRequest.ExtractAudio -> {
                     val source = input(request.source)
                     val info = inspect(source, cache, ::checkpoint, MediaPostprocessFailure.INVALID_MEDIA)
-                    if (info.codecs["audio"] != "aac" || info.codecs.any { (kind, codec) ->
+                    val opus = info.codecs == mapOf("audio" to "opus")
+                    if (!opus && (info.codecs["audio"] != "aac" || info.codecs.any { (kind, codec) ->
                         kind != "audio" && (kind != "video" || codec != "h264")
-                    }) fail(MediaPostprocessFailure.INCOMPATIBLE_INPUT)
-                    Plan(listOf(source), listOf("0:a:0"), "ipod", "audio.m4a", mapOf("audio" to "aac"),
+                    })) fail(MediaPostprocessFailure.INCOMPATIBLE_INPUT)
+                    Plan(listOf(source), listOf("0:a:0"), if (opus) "opus" else "ipod",
+                        if (opus) "audio.opus" else "audio.m4a", mapOf("audio" to if (opus) "opus" else "aac"),
                         info.audioDurationMs ?: info.durationMs.takeIf { info.codecs.size == 1 })
                 }
             }
             val file = staging.file(plan.name)
             val args = listOf("-hide_banner", "-loglevel", "error", "-nostdin", "-n", "-xerror",
-                "-max_alloc", "33554432", "-progress", "pipe:1", "-nostats", "-stats_period", "0.1") +
-                plan.inputs.flatMap { LOCAL_MOV + listOf("-i", it.absolutePath) } +
+                "-max_alloc", MAX_ALLOC, "-progress", "pipe:1", "-nostats", "-stats_period", "0.1") +
+                plan.inputs.flatMap { localInput(it) + listOf("-i", it.absolutePath) } +
                 plan.maps.flatMap { listOf("-map", it) } + listOf("-map_metadata", "-1", "-map_chapters", "-1",
                     "-c", "copy", "-fs", (outputByteLimit + 1).toString(), "-f", plan.muxer, file.absolutePath)
             val result = try {
@@ -159,7 +164,8 @@ internal class MediaPostprocessor(
 
     private fun inspect(file: File, work: File, checkpoint: () -> Unit, failure: MediaPostprocessFailure): Probe {
         // Same MOV, file-protocol, packet and duration checks as progressive staging, plus stream roles and brand.
-        val result = tools.run(MediaTool.FFPROBE, listOf("-v", "error", "-max_alloc", "33554432") + LOCAL_MOV +
+        val demuxer = localInput(file)
+        val result = tools.run(MediaTool.FFPROBE, listOf("-v", "error", "-max_alloc", MAX_ALLOC) + demuxer +
             listOf("-count_packets", "-show_entries",
                 "format=duration:format_tags=major_brand:stream=codec_type,codec_name,duration,nb_read_packets,nb_frames",
                 "-of", "json", file.absolutePath), work, checkpoint)
@@ -168,7 +174,9 @@ internal class MediaPostprocessor(
             val json = JSONObject(result.output.toString(Charsets.UTF_8))
             val format = json.getJSONObject("format")
             val duration = durationMs(format.getString("duration")) ?: fail(failure)
-            val brand = format.getJSONObject("tags").getString("major_brand").trim().ifEmpty { fail(failure) }
+            // Only MOV-family files carry a brand.
+            val brand = if (demuxer !== LOCAL_MOV) "" else
+                format.getJSONObject("tags").getString("major_brand").trim().ifEmpty { fail(failure) }
             val streams: JSONArray = json.getJSONArray("streams")
             if (streams.length() !in 1..2) fail(MediaPostprocessFailure.INCOMPATIBLE_INPUT.takeIf {
                 failure == MediaPostprocessFailure.INVALID_MEDIA
@@ -189,6 +197,17 @@ internal class MediaPostprocessor(
         }
     }
 
+    /** Picks the demuxer from the file's own magic: Matroska/WebM, Ogg, or the MOV family. */
+    private fun localInput(file: File): List<String> {
+        val magic = ByteArray(4)
+        file.inputStream().use { it.read(magic) }
+        return when {
+            magic.contentEquals(EBML) -> LOCAL_MATROSKA
+            magic.contentEquals(OGG) -> LOCAL_OGG
+            else -> LOCAL_MOV
+        }
+    }
+
     private fun durationMs(value: String): Long? = value.toDoubleOrNull()
         ?.takeIf { it.isFinite() && it in 0.001..86_400.0 }?.let { (it * 1_000).roundToLong() }
 
@@ -200,5 +219,11 @@ internal class MediaPostprocessor(
         const val MAX_OUTPUT_BYTES = 64L * 1024 * 1024
         val LOCAL_MOV = listOf("-protocol_whitelist", "file", "-format_whitelist", "mov", "-enable_drefs", "0",
             "-use_absolute_path", "0")
+        val LOCAL_MATROSKA = listOf("-protocol_whitelist", "file", "-format_whitelist", "matroska")
+        val LOCAL_OGG = listOf("-protocol_whitelist", "file", "-format_whitelist", "ogg")
+        val EBML = byteArrayOf(0x1a, 0x45, 0xdf.toByte(), 0xa3.toByte())
+        val OGG = "OggS".encodeToByteArray()
+        // The largest single allocation. A muxer's packet index grows with duration and frame rate.
+        const val MAX_ALLOC = "134217728"
     }
 }

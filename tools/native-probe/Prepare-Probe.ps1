@@ -127,7 +127,7 @@ if (-not $Production) {
     & (Join-Path $PSScriptRoot 'New-TlsFixtures.ps1') -Destination (Join-Path $Assets 'tls-probe')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'javascript-probe') -Destination $Assets -Recurse
     $fixtures = (New-Item -ItemType Directory -Path (Join-Path $pythonAssets 'media-fixtures')).FullName
-    foreach ($fixture in @('h264.mp4', 'aac.m4a', 'vp9.webm', 'opus.webm', 'combined.mp4', 'aac.mp4')) {
+    foreach ($fixture in @('h264.mp4', 'aac.m4a', 'vp9.webm', 'opus.webm', 'combined.mp4', 'aac.mp4', 'av1.mp4')) {
         Copy-Item -LiteralPath (Join-Path $MediaFixtures $fixture) -Destination $fixtures
     }
     Copy-Item -LiteralPath (Join-Path $verifiedQuickJs 'licenses') -Destination (Join-Path $Assets 'quickjs-licenses') -Recurse

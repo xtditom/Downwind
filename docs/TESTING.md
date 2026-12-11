@@ -58,6 +58,8 @@ adb shell am start -n me.ditom.downwind/.MainActivity
 
 Use the primary Infinix for physical-device smoke tests and real engine runs. Use an API 29 device or compatible emulator for minimum-version behavior. For the 16 KB release requirement, inspect packaged native binaries and applicable APK ZIP alignment, confirm a page size of `16384`, then install and run the end-to-end engine flow in an `arm64-v8a` 16 KB environment. [Android 16 KB verification](https://developer.android.com/guide/practices/page-sizes)
 
+**Realme C25s (ColorOS).** The shell cannot grant runtime permissions or write secure settings, so `BackgroundDownloadDeviceTest` and ingress throttling do not work there. The phone has a PIN: turn the screen off only for a job that is already running. [Results](DOWNLOAD_CAPABILITIES.md#realme-c25s-qualification)
+
 ## Regression and release checks
 
 - Keep the automated suite independent of YouTube availability. Run real end-to-end smoke tests with authorized test media. After each engine update, verify extraction, stream handling, output playback and cleanup on the device.

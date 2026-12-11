@@ -1,6 +1,8 @@
 package me.ditom.downwind.engine
 
 import android.content.Context
+import android.media.MediaCodecList
+import android.media.MediaFormat
 import android.provider.Settings
 import android.os.CancellationSignal
 import android.os.Environment
@@ -12,6 +14,8 @@ import androidx.core.net.toUri
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlin.math.roundToInt
+import me.ditom.downwind.download.MAX_FINALIZATION_MILLIS
 import me.ditom.downwind.download.DownloadJournal
 import me.ditom.downwind.download.DownloadPlan
 import me.ditom.downwind.download.DownloadRecord
@@ -37,11 +41,53 @@ import me.ditom.downwind.transfer.TransferFailure
 import me.ditom.downwind.transfer.TransferResult
 import org.json.JSONObject
 
-internal data class YouTubeFormat(val height: Int?, val heAac: Boolean) {
-    private val audio = if (heAac) "HE-AAC" else "AAC-LC"
-    val mimeType = if (height == null) "audio/mp4" else "video/mp4"
-    val label = if (height == null) "$audio audio · M4A" else "${height}p video + $audio · MP4"
-    val filenameSuffix = if (height == null) "${audio.lowercase()}.m4a" else "${height}p-${audio.lowercase()}.mp4"
+/** [mime] is the Android decoder type. */
+internal enum class VideoCodec(val id: String, val label: String, val mime: String) {
+    H264("h264", "H.264", "video/avc"),
+    VP9("vp9", "VP9", "video/x-vnd.on2.vp9"),
+    AV1("av1", "AV1", "video/av01"),
+}
+
+internal enum class AudioCodec(val id: String, val label: String, val tag: String) {
+    AAC_LC("mp4a.40.2", "AAC-LC", "aac-lc"),
+    HE_AAC("mp4a.40.5", "HE-AAC", "he-aac"),
+    OPUS("opus", "Opus", "opus"),
+}
+
+/**
+ * One download choice. A null [videoCodec] is audio only. [height] is the source's quality tier and [fps]
+ * its frame rate. [recommended] marks one choice per quality and per common audio codec; the rest are
+ * alternative codecs. [playable] is false when this device lists no decoder for the picture.
+ */
+internal data class YouTubeFormat(
+    val audio: AudioCodec,
+    val videoCodec: VideoCodec? = null,
+    val height: Int? = null,
+    val fps: Int = 0,
+    val bytes: Long = 0,
+    val recommended: Boolean = true,
+    val playable: Boolean = true,
+) {
+    // VP9 pairs with Opus in WebM, H.264 and AV1 with AAC in MP4: stream copy, no transcoding.
+    private val webm = videoCodec == VideoCodec.VP9
+    private val opus = audio == AudioCodec.OPUS
+    private val quality = if (height == null) "" else "${height}p" + if (fps > 30) "$fps" else ""
+    val mimeType = when {
+        videoCodec == null -> if (opus) "audio/ogg" else "audio/mp4"
+        webm -> "video/webm"
+        else -> "video/mp4"
+    }
+    val label = when {
+        videoCodec == null -> "${audio.label} audio · ${if (opus) "OGG" else "M4A"}"
+        videoCodec == VideoCodec.H264 -> "$quality video + ${audio.label} · MP4"
+        else -> "$quality ${videoCodec.label} video + ${audio.label} · ${if (webm) "WebM" else "MP4"}"
+    }
+    /** Also the identity a kept download is resumed under. H.264 and AAC names match earlier builds. */
+    val filenameSuffix = when {
+        videoCodec == null -> "${audio.tag}.${if (opus) "opus" else "m4a"}"
+        videoCodec == VideoCodec.H264 -> "$quality-${audio.tag}.mp4"
+        else -> "$quality-${videoCodec.id}-${audio.tag}.${if (webm) "webm" else "mp4"}"
+    }
 }
 
 internal data class YouTubeMetadata(
@@ -302,7 +348,9 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             TransferRequest("https://retained.invalid/${role.name.lowercase()}", it.bytes, 30_000, it.bytes, role)
         }
         val audio = source(TransferRole.AUDIO_ONLY) ?: return DownloadStart.Unavailable
-        val plan = source(TransferRole.VIDEO_ONLY)?.let { DownloadPlan.Merge(it, audio) } ?: DownloadPlan.SaveAudio(audio)
+        val plan = source(TransferRole.VIDEO_ONLY)
+            ?.let { DownloadPlan.Merge(it, audio, webm = record.mimeType == "video/webm") }
+            ?: DownloadPlan.SaveAudio(audio, opus = record.mimeType == "audio/ogg")
         val never = RetainedStreamTransfer { _, _, _, _ -> TransferResult.Failure(TransferFailure.POLICY_DENIED) }
         return startRetained(record, plan, online = false, never, record.format, onUpdate, onResult)
     }
@@ -319,7 +367,9 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         val sources = plan.sources()
         val inputBytes = sources.sumOf { it.maxBytes }
         val outputLimit = minOf(MAX_OUTPUT, inputBytes + maxOf(4 * MIB, inputBytes / 10))
-        val processor = MediaPostprocessor(context.cacheDir, mediaTools, outputLimit, stageTimeoutMillis = 60_000,
+        // Processing and publication read and copy the whole file, so their allowances grow with it.
+        val processor = MediaPostprocessor(context.cacheDir, mediaTools, outputLimit,
+            stageTimeoutMillis = (60_000 + inputBytes / (4 * MIB) * 1000).toInt(),
             inputByteLimit = MAX_STREAM, inputRoots = listOf(journal.root))
         val job = RetainedJob(journal, JobHandle(journal, record), publications)
         val retainedTransfer = job.transfer(online, base)
@@ -337,7 +387,8 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             plan = plan,
             transfer = transfer,
             processor = processor,
-            timeoutMillis = sources.sumOf { it.timeoutMillis } + FINALIZATION_MS,
+            timeoutMillis = sources.sumOf { it.timeoutMillis } +
+                minOf(FINALIZATION_MS + inputBytes / (2 * MIB) * 1000, MAX_FINALIZATION_MILLIS),
             publication = job.publication,
             onUpdate = onUpdate,
             onResult = { raw ->
@@ -411,9 +462,9 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1).takeIf { it >= 0 }
 
     private fun hasSpace(input: Long, output: Long): Boolean = try {
-        // Merge holds inputs and output. Publication holds the output and its pending copy.
-        val cacheNeeded = maxOf(input + output, 2 * output) + 32 * MIB
-        StatFs(context.cacheDir.path).availableBytes >= cacheNeeded &&
+        // The kept inputs stay until the job is saved, while the merged file and its pending copy exist
+        // beside them. [input] is what is still to be downloaded.
+        StatFs(context.cacheDir.path).availableBytes >= input + 2 * output + 64 * MIB &&
             StatFs(Environment.getExternalStorageDirectory().path).availableBytes >= output + 32 * MIB
     } catch (_: IllegalArgumentException) {
         false
@@ -424,9 +475,11 @@ internal class YouTubeEngine private constructor(private val context: Context) {
     private fun parseListing(videoId: String, report: JSONObject): YouTubeListing {
         check(report.getString("status") == "ok" && report.getString("video_id") == videoId)
         val sources = report.getJSONArray("private_pair")
-        check(sources.length() <= 8)
-        val video = sortedMapOf<Int, Source>()
-        val audio = sortedMapOf<Boolean, Source>()
+        check(sources.length() <= MAX_SOURCES)
+        // Keyed by quality tier, high frame rate or not, and codec. The extractor lists each itag once.
+        val video = sortedMapOf<Triple<Int, Int, VideoCodec>, Picture>(
+            compareBy<Triple<Int, Int, VideoCodec>> { it.first }.thenBy { it.second }.thenBy { it.third })
+        val audio = sortedMapOf<AudioCodec, Source>()
         for (index in 0 until sources.length()) {
             val row = sources.getJSONObject(index)
             val itag = row.getString("itag")
@@ -434,30 +487,48 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             val role = if (height > 0) TransferRole.VIDEO_ONLY else TransferRole.AUDIO_ONLY
             val request = referenceSource(row, itag, role, MAX_STREAM, budgetBytesPerSecond = 96 * 1024L)
             val source = Source(itag, request, representation(request.url))
-            when (role) {
-                TransferRole.VIDEO_ONLY -> {
-                    check(VIDEO_HEIGHTS[itag] == height && video.put(height, source) == null)
-                }
-                else -> {
-                    val codec = row.getString("audio_codec")
-                    check(AUDIO_CODECS[itag] == codec && audio.put(codec == "mp4a.40.5", source) == null)
-                }
+            if (role == TransferRole.VIDEO_ONLY) {
+                val codec = VideoCodec.entries.first { it.id == row.getString("video_codec") }
+                check(VIDEO_ITAGS.getValue(codec)[itag] == height)
+                val fps = row.optDouble("fps", 30.0).roundToInt()
+                val pictureHeight = row.optInt("picture_height", height)
+                val pictureWidth = row.optInt("picture_width", pictureHeight * 16 / 9)
+                val picture = Picture(source, fps, decodes(codec, pictureWidth, pictureHeight, fps))
+                check(video.put(Triple(height, if (fps > 30) 1 else 0, codec), picture) == null)
+            } else {
+                val codec = AudioCodec.entries.first { it.id == row.getString("audio_codec") }
+                check(AUDIO_ITAGS[itag] == codec && audio.put(codec, source) == null)
             }
         }
+        // One recommended codec per quality: one this device decodes, then the most widely playable.
+        val preferred = video.entries.groupBy { it.key.first to it.key.second }.values.mapNotNull { choices ->
+            choices.filter { pairs(it.key.third, audio.keys).isNotEmpty() }
+                .minWithOrNull(compareBy({ !it.value.playable }, { it.key.third }))?.key
+        }.toSet()
         val plans = buildMap {
-            for ((height, picture) in video) {
-                for ((heAac, sound) in audio) {
-                    if (picture.request.maxBytes + sound.request.maxBytes > MAX_INPUT) continue
-                    put(YouTubeFormat(height, heAac), YouTubePlan(
-                        DownloadPlan.Merge(picture.request, sound.request),
-                        mapOf(TransferRole.VIDEO_ONLY to picture.itag, TransferRole.AUDIO_ONLY to sound.itag),
-                        mapOf(TransferRole.VIDEO_ONLY to picture.identity, TransferRole.AUDIO_ONLY to sound.identity),
+            for ((key, picture) in video) {
+                val (height, _, codec) = key
+                val sounds = pairs(codec, audio.keys)
+                for (sound in sounds) {
+                    val track = audio.getValue(sound)
+                    val bytes = picture.source.request.maxBytes + track.request.maxBytes
+                    if (bytes > MAX_INPUT) continue
+                    val format = YouTubeFormat(sound, codec, height, picture.fps, bytes,
+                        recommended = key in preferred && sound == sounds.first(), playable = picture.playable)
+                    put(format, YouTubePlan(
+                        DownloadPlan.Merge(picture.source.request, track.request, webm = codec == VideoCodec.VP9),
+                        mapOf(TransferRole.VIDEO_ONLY to picture.source.itag, TransferRole.AUDIO_ONLY to track.itag),
+                        mapOf(TransferRole.VIDEO_ONLY to picture.source.identity,
+                            TransferRole.AUDIO_ONLY to track.identity),
                     ))
                 }
             }
-            for ((heAac, sound) in audio) {
-                put(YouTubeFormat(null, heAac), YouTubePlan(
-                    DownloadPlan.SaveAudio(sound.request), mapOf(TransferRole.AUDIO_ONLY to sound.itag),
+            for ((codec, sound) in audio) {
+                val format = YouTubeFormat(codec, bytes = sound.request.maxBytes,
+                    recommended = codec != AudioCodec.HE_AAC || AudioCodec.AAC_LC !in audio)
+                put(format, YouTubePlan(
+                    DownloadPlan.SaveAudio(sound.request, opus = codec == AudioCodec.OPUS),
+                    mapOf(TransferRole.AUDIO_ONLY to sound.itag),
                     mapOf(TransferRole.AUDIO_ONLY to sound.identity),
                 ))
             }
@@ -469,10 +540,23 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             formats = plans.keys.toList(),
         )
         Log.i(TAG, "listing formats extracted=${metadata.formatCount} offered=" +
-            plans.keys.joinToString(",") { it.filenameSuffix })
+            plans.keys.joinToString(",") { it.filenameSuffix + (if (it.playable) "" else "!") })
         return YouTubeListing(videoId, metadata, plans)
     }
 
+    /** The audio codecs that share a container with [codec], best first. */
+    private fun pairs(codec: VideoCodec, available: Set<AudioCodec>) =
+        (if (codec == VideoCodec.VP9) listOf(AudioCodec.OPUS) else listOf(AudioCodec.AAC_LC, AudioCodec.HE_AAC))
+            .filter { it in available }
+
+    /** Whether Android lists a decoder for this picture. Unknown counts as yes: the label only warns. */
+    private fun decodes(codec: VideoCodec, width: Int, height: Int, fps: Int): Boolean = runCatching {
+        val format = MediaFormat.createVideoFormat(codec.mime, width, height)
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format) != null
+    }.getOrDefault(true)
+
+    private data class Picture(val source: Source, val fps: Int, val playable: Boolean)
     private data class Source(val itag: String, val request: TransferRequest, val identity: String)
 
     /** The source's `lmt` (last modification time) query value, or "" when absent or ambiguous. */
@@ -498,12 +582,21 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         private val lmt = Regex("[0-9]{1,20}")
         private const val MIB = 1024L * 1024
         private const val MAX_STREAM = RANGE_STREAM_BYTES
-        private const val MAX_INPUT = 112 * MIB
-        private const val MAX_OUTPUT = 128 * MIB
+        private const val MAX_INPUT = 4096 * MIB
+        private const val MAX_OUTPUT = MAX_INPUT + MAX_INPUT / 10
+        private const val MAX_SOURCES = 32
         private const val FINALIZATION_MS = 120_000L
         private const val DOWNLOAD_NANOS = 120_000_000_000L
-        private val VIDEO_HEIGHTS = mapOf("160" to 144, "133" to 240, "134" to 360, "135" to 480, "136" to 720, "137" to 1080)
-        private val AUDIO_CODECS = mapOf("140" to "mp4a.40.2", "139" to "mp4a.40.5")
+        // Must match RANGE_VIDEO and RANGE_AUDIO_CODECS in downwind_media.py.
+        private val VIDEO_ITAGS = mapOf(
+            VideoCodec.H264 to mapOf("160" to 144, "133" to 240, "134" to 360, "135" to 480, "136" to 720,
+                "137" to 1080, "298" to 720, "299" to 1080),
+            VideoCodec.VP9 to mapOf("278" to 144, "242" to 240, "243" to 360, "244" to 480, "247" to 720,
+                "248" to 1080, "271" to 1440, "313" to 2160, "302" to 720, "303" to 1080, "308" to 1440, "315" to 2160),
+            VideoCodec.AV1 to mapOf("394" to 144, "395" to 240, "396" to 360, "397" to 480, "398" to 720,
+                "399" to 1080, "400" to 1440, "401" to 2160),
+        )
+        private val AUDIO_ITAGS = mapOf("140" to AudioCodec.AAC_LC, "139" to AudioCodec.HE_AAC, "251" to AudioCodec.OPUS)
         private var instance: YouTubeEngine? = null
 
         @Synchronized

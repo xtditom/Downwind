@@ -181,7 +181,7 @@ class DownloadService : Service() {
         const val RESULT_ID = 2
         private const val PROGRESS_MAX = 1000
         // Longer than the largest job deadline the engine accepts; released as soon as the service stops.
-        private const val WAKE_LOCK_MILLIS = 45 * 60 * 1000L
+        private const val WAKE_LOCK_MILLIS = 5 * 60 * 60 * 1000L
 
         fun start(context: Context) {
             try {

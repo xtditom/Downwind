@@ -11,8 +11,24 @@ from urllib.parse import parse_qsl, urlsplit
 from downwind_transfer import TransferError, stage_resumable
 
 
-RANGE_VIDEO_HEIGHTS = {"160": 144, "133": 240, "134": 360, "135": 480, "136": 720, "137": 1080}
-RANGE_AUDIO_CODECS = {"140": "mp4a.40.2", "139": "mp4a.40.5"}
+# itag -> (codec family, quality tier). The itag also fixes the container: VP9 is WebM, the others MP4.
+# SDR 8-bit only. 298/299 and 302/303/308/315 are the high-frame-rate itags; AV1 itags cover both rates.
+RANGE_VIDEO = {
+    **{itag: ("h264", height) for itag, height in
+       (("160", 144), ("133", 240), ("134", 360), ("135", 480), ("136", 720), ("137", 1080),
+        ("298", 720), ("299", 1080))},
+    **{itag: ("vp9", height) for itag, height in
+       (("278", 144), ("242", 240), ("243", 360), ("244", 480), ("247", 720), ("248", 1080), ("271", 1440),
+        ("313", 2160), ("302", 720), ("303", 1080), ("308", 1440), ("315", 2160))},
+    **{itag: ("av1", height) for itag, height in
+       (("394", 144), ("395", 240), ("396", 360), ("397", 480), ("398", 720), ("399", 1080), ("400", 1440),
+        ("401", 2160))},
+}
+RANGE_AUDIO_CODECS = {"140": "mp4a.40.2", "139": "mp4a.40.5", "251": "opus"}
+
+
+def range_content_type(kind, codec):
+    return kind + ("/webm" if codec in ("vp9", "opus") else "/mp4")
 
 
 def resumable_scenario(scenario):
@@ -63,10 +79,10 @@ def run(native_dir, filename, url, limit, scenario, poll_job):
     from downwind_https import RangeBody
 
     mode, itag, key, boot = resumable_scenario(scenario) or ("", "", "", None)
-    if mode == "INTERNAL_RANGE_VIDEO" and itag in RANGE_VIDEO_HEIGHTS:
-        content_type = "video/mp4"
+    if mode == "INTERNAL_RANGE_VIDEO" and itag in RANGE_VIDEO:
+        content_type = range_content_type("video", RANGE_VIDEO[itag][0])
     elif mode == "INTERNAL_RANGE_AUDIO" and itag in RANGE_AUDIO_CODECS:
-        content_type = "audio/mp4"
+        content_type = range_content_type("audio", RANGE_AUDIO_CODECS[itag])
     else:
         return json.dumps({"failure": "POLICY_DENIED"})
     evidence = {"itag": itag, "requests": 0, "redirects": 0, "expected_bytes": limit, "range_requested": True}

@@ -8,8 +8,10 @@ import me.ditom.downwind.transfer.TransferRole
 /** Sources come from a trusted adapter. The plan fixes the expected stream roles and output kind. */
 internal sealed interface DownloadPlan {
     data class Progressive(val source: TransferRequest) : DownloadPlan
-    data class Merge(val video: TransferRequest, val audio: TransferRequest) : DownloadPlan
-    data class SaveAudio(val source: TransferRequest) : DownloadPlan
+    /** [webm] for a VP9 and Opus pair; otherwise H.264 or AV1 with AAC in MP4. */
+    data class Merge(val video: TransferRequest, val audio: TransferRequest, val webm: Boolean = false) : DownloadPlan
+    /** [opus] saves an Opus source as an Ogg Opus file; otherwise AAC as M4A. */
+    data class SaveAudio(val source: TransferRequest, val opus: Boolean = false) : DownloadPlan
     data class ExtractAudio(val source: TransferRequest) : DownloadPlan
 
     fun sources(): List<TransferRequest> = when (this) {
@@ -21,8 +23,10 @@ internal sealed interface DownloadPlan {
 
     val outputMime: String
         get() = when (this) {
-            is Progressive, is Merge -> "video/mp4"
-            is SaveAudio, is ExtractAudio -> "audio/mp4"
+            is Progressive -> "video/mp4"
+            is Merge -> if (webm) "video/webm" else "video/mp4"
+            is SaveAudio -> if (opus) "audio/ogg" else "audio/mp4"
+            is ExtractAudio -> "audio/mp4"
         }
 }
 

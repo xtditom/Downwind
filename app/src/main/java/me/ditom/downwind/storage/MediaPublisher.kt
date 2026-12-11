@@ -139,7 +139,8 @@ internal class MediaPublisher(
         onProgress: (Long) -> Unit = {},
     ): ByteArray {
         val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(8192)
+        // Progress is reported once per buffer, so the buffer grows with the file.
+        val buffer = ByteArray((expectedBytes / 256).coerceIn(8L * 1024, 256L * 1024).toInt())
         var bytes = 0L
         while (true) {
             checkpoint()

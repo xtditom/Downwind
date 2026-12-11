@@ -5,8 +5,10 @@ import android.os.Handler
 import android.os.Looper
 import me.ditom.downwind.download.DownloadJob
 import me.ditom.downwind.download.DownloadResult
+import me.ditom.downwind.download.DownloadStage
 import me.ditom.downwind.download.DownloadStart
 import me.ditom.downwind.download.DownloadUpdate
+import me.ditom.downwind.transfer.TransferRole
 
 internal sealed interface DownloadState {
     data object Idle : DownloadState
@@ -52,8 +54,9 @@ internal object BackgroundDownloads {
         checkMain()
         if (state is DownloadState.Running) return DownloadStart.Busy
         val id = ++generation
+        val throttle = ProgressThrottle()
         val start = launch(
-            { update -> main.post { if (id == generation) progress(update) } },
+            { update -> if (throttle.admits(update)) main.post { if (id == generation) progress(update) } },
             { result -> main.post { if (id == generation) finish(title, mimeType, result) } },
         )
         if (start is DownloadStart.Accepted) {
@@ -106,6 +109,28 @@ internal object BackgroundDownloads {
     private fun publish(next: DownloadState) {
         state = next
         listeners.toList().forEach { it(next) }
+    }
+
+    /**
+     * A large file reports progress thousands of times. Changes of stage or stream and a finished count
+     * always pass; other updates at most ten a second. Used from the engine's thread only.
+     */
+    private class ProgressThrottle {
+        private var stage: DownloadStage? = null
+        private var stream: TransferRole? = null
+        private var postedAt = 0L
+
+        fun admits(update: DownloadUpdate): Boolean {
+            val now = System.nanoTime()
+            val complete = update.progress?.let { it.downloadedBytes == it.totalBytes } == true
+            if (update.stage == stage && update.stream == stream && !complete && now - postedAt < 100_000_000) {
+                return false
+            }
+            stage = update.stage
+            stream = update.stream
+            postedAt = now
+            return true
+        }
     }
 
     private fun checkMain() = check(Looper.myLooper() == Looper.getMainLooper()) { "Main thread only" }

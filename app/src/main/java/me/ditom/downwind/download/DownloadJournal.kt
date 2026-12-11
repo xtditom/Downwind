@@ -125,13 +125,13 @@ internal class DownloadJournal(val root: File) {
         const val RETENTION_MILLIS = 7L * 24 * 60 * 60 * 1000
         private const val VERSION = "1"
         private const val MAX_RECORD_BYTES = 16 * 1024
-        private const val MAX_STREAM_BYTES = 1L shl 30
+        private const val MAX_STREAM_BYTES = 4L shl 30
         private val uuid = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
         private val token = Regex("[A-Za-z0-9._-]{1,64}")
         private val digits = Regex("[0-9]{1,20}")
         private val hex = Regex("[0-9a-f]{64}")
-        private val codecs = setOf("h264", "aac")
-        private val mimeTypes = setOf("video/mp4", "audio/mp4")
+        private val codecs = setOf("h264", "vp9", "av1", "aac", "opus")
+        private val mimeTypes = setOf("video/mp4", "audio/mp4", "video/webm", "audio/ogg")
         private val roleSets = setOf(
             listOf(TransferRole.VIDEO_ONLY, TransferRole.AUDIO_ONLY), listOf(TransferRole.AUDIO_ONLY),
         )

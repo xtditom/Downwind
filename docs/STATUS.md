@@ -1,22 +1,20 @@
 # Development status
 
-**Current milestone** — Phase 1.2E.26 made `release` the downloader and hardened the build and engine updates.
+**Current milestone** — Phase 1.2E.27 qualified a second phone and added higher resolutions, more codecs and large downloads. [Capabilities, limits and evidence](DOWNLOAD_CAPABILITIES.md)
 
 *What changed.*
-- `release` carries the engine: ARM64 only, app-wide R8, no JavaScript engine, probes or fixtures. `internal` is the same build signed with the debug key. Debug keeps the placeholder UI and probes.
-- A downloaded engine must solve a known `n` and `sig` challenge in the sandbox before activation, and again after a WebView or app update.
-- Gradle verifies dependency signatures and checksums.
+- VP9 (WebM, with Opus) and AV1 (MP4, with AAC) up to 2160p, 60 fps variants including H.264 720p60 and 1080p60, and Opus audio. Stream copy only.
+- Limits rose from 112 MiB to 4 GiB per job, with time, storage and wake-lock allowances to match.
+- The screen shows one choice per quality with its size, and warns when the device lists no decoder.
 
-*Measured (ARM64).* Release APK 18.0 MB unsigned, from 39.6 MB without R8. Installed code on the Infinix 36,607 KiB, from 57,727. Static 16 KB check passed.
+*Evidence (Realme C25s, Android 13, `internal` build).*
+- The committed build passed listing, background download, resume, signed update, rollback and audio-only saving.
+- New build, live: 2160p60 VP9 (1.48 GB) resumed after force-stop, and again with the screen off in deep Doze; offline resume of a 1440p60 merge; 1080p60, AV1, Opus and cancel passed.
+- 34 JVM tests, the affected device tests, both lints (21 findings, unchanged), the release APK check and the static 16 KB check passed. Release APK 18,021,753 B.
 
-*Evidence.*
-- 30 JVM tests passed. `lintDebug` and `lintRelease` each report 21 findings in existing categories. The new APK check passes the release APK and fails the first R8 build.
-- Infinix, debug build: the engine check passed the bundled and signed 2026.12.06 engines and rejected a throwing solver, altered answers and the Phase 1.2E.25 strict-mode defect. Engine recovery and sandbox refusal tests passed; one opt-in case was skipped.
-- Infinix, release APK with debug-key signature, live: listing, 720p in the background, force-stop and resume, cancel, signed update, recheck after reinstall, 144p and rollback passed. Saved files were byte-identical to earlier exports.
-- API 29 emulator (x86_64, WebView 74): listing and update were refused cleanly. The ARM64 engine did not run there.
-- Fixed during the phase: app-wide R8 had removed both JNI callbacks while the build still succeeded.
+*Not verified.* A live `sig` challenge, downloads over 1.5 GB, low-storage refusal on a device, and this build on the Infinix. `BackgroundDownloadDeviceTest` cannot run on the Realme.
 
-*Device state.* The earlier debug and test APKs and the settings were restored, the 24 earlier exports are unchanged, and three test exports remain in `Downloads/Downwind`. The restored app's Python files come from the test builds.
+*Device state.* Downwind was not installed before and was uninstalled afterwards. Stay-awake, Wi-Fi, Doze, battery reporting and the log buffer were restored. Earlier files in `Download` are unchanged; ten test exports (about 2.6 GB) remain in `Downloads/Downwind`.
 
 Not committed. [Release engine](RELEASE_ENGINE.md) · [Engine updates](ENGINE_UPDATES.md) · [JavaScript sandbox](JAVASCRIPT_SANDBOX.md)
 

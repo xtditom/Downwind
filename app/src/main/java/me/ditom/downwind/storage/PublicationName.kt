@@ -17,6 +17,8 @@ internal class PublicationName private constructor(val displayName: String, val 
             val mimeType = when (name.substringAfterLast('.').lowercase(Locale.ROOT)) {
                 "mp4" -> "video/mp4"
                 "m4a" -> "audio/mp4"
+                "webm" -> "video/webm"
+                "opus" -> "audio/ogg"
                 else -> return null
             }
             return PublicationName(name, mimeType)

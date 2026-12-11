@@ -55,6 +55,23 @@ class DownloadJournalTest {
     )
 
     @Test
+    fun largeWebmAndOpusRecordsRoundTrip() {
+        val large = record().copy(
+            format = "2160p60-vp9-opus.webm", displayName = "Downwind-aqz-KE-bpKQ-2160p60-vp9-opus.webm",
+            mimeType = "video/webm",
+            streams = listOf(
+                StreamRecord(TransferRole.VIDEO_ONLY, "315", 3_000_000_000, "1700000000000000",
+                    CompletedStream(sha, 635_000, setOf("vp9"), false)),
+                StreamRecord(TransferRole.AUDIO_ONLY, "251", 10_000_000, "1700000000000001",
+                    CompletedStream(sha, 635_000, setOf("opus"), false)),
+            ),
+        )
+        journal.save(large)
+        assertEquals(large, journal.load(large.id))
+        assertFalse(DownloadJournal.valid(large.withStream(large.streams[0].copy(bytes = (4L shl 30) + 1))))
+    }
+
+    @Test
     fun recordsRoundTripAndRejectAnythingUnexpected() {
         val saved = record().copy(phase = JobPhase.PUBLISHING, publishStartedAtSeconds = 1_800_000_000,
             pendingUri = "content://media/external_primary/downloads/42", outputSha256 = sha, outputBytes = 105_397_360)

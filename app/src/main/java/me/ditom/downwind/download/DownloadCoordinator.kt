@@ -89,6 +89,9 @@ internal fun interface DownloadStager {
     fun stage(job: TransferJob, onUpdate: (DownloadUpdate) -> Unit): TransferResult
 }
 
+/** Longest allowance for processing and publication after the transfers, for the largest accepted input. */
+internal const val MAX_FINALIZATION_MILLIS = 45 * 60 * 1000L
+
 internal class DownloadCoordinator(
     private val worker: Executor,
     private val publisher: MediaPublisher,
@@ -269,7 +272,8 @@ internal class DownloadCoordinator(
         publication: PublicationListener = PublicationListener.NONE,
         prepare: (DownloadJob, (DownloadUpdate) -> Unit) -> Preparation,
     ): DownloadStart {
-        require(timeoutMillis in 1..minOf(maxTimeoutMillis, 2 * TransferRequest.MAX_TIMEOUT_MILLIS + 120_000))
+        require(timeoutMillis in 1..minOf(maxTimeoutMillis,
+            2 * TransferRequest.MAX_TIMEOUT_MILLIS + MAX_FINALIZATION_MILLIS))
         if (!active.compareAndSet(false, true)) return DownloadStart.Busy
         if (unreapedChild.get()) {
             active.set(false)

@@ -1,6 +1,6 @@
 # Release build and engine
 
-First assessed in Phase 1.2E.24. Updated in 1.2E.25 and in 1.2E.26, when the `release` build gained the engine (all on December 11, 2026). Nothing here is a release approval, and nothing has been published.
+First assessed in Phase 1.2E.24. Updated in 1.2E.25, in 1.2E.26, when the `release` build gained the engine, and in 1.2E.27 (all on December 11, 2026). Nothing here is a release approval, and nothing has been published.
 
 ## State
 
@@ -96,7 +96,7 @@ The emulator test shows the Java and Kotlin code, the manifest and the WebView c
 - Update to yt-dlp 2026.12.06 through the new [known-answer check](ENGINE_UPDATES.md#engine-updates); the check ran once more after a reinstall and not on the next listing.
 - 144p on 2026.12.06: 5,111,115 B, byte-identical. Rollback to the bundled engine. No crash.
 
-Audio-only saving was not run on the release build.
+Audio-only saving was not run in this phase. Phase 1.2E.27 ran it, and repeated the live checks on a Realme C25s ([results](DOWNLOAD_CAPABILITIES.md#realme-c25s-qualification)). The sizes above predate that phase's 11 KB increase.
 
 ## Component currency
 

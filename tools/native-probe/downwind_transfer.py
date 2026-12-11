@@ -91,8 +91,13 @@ class ProgressiveDownloader(YoutubeDL):
 
 
 def inspect_media(executable, target, checkpoint):
-    command = [str(executable), "-v", "error", "-max_alloc", "33554432", "-protocol_whitelist", "file",
-               "-format_whitelist", "mov", "-enable_drefs", "0", "-count_packets", "-show_entries",
+    with open(target, "rb") as source:
+        matroska = source.read(4) == b"\x1a\x45\xdf\xa3"
+    # Only the two containers the downloader stages: MOV-family, or Matroska/WebM by its EBML magic.
+    # External references are a MOV demuxer option, so it is passed only there.
+    container = ["-format_whitelist", "matroska"] if matroska else ["-format_whitelist", "mov", "-enable_drefs", "0"]
+    command = [str(executable), "-v", "error", "-max_alloc", "134217728", "-protocol_whitelist", "file",
+               *container, "-count_packets", "-show_entries",
                "format=duration:format_tags=major_brand:stream=codec_type,codec_name,nb_read_packets,nb_frames",
                "-of", "json", str(target)]
     checkpoint()
@@ -130,14 +135,14 @@ def inspect_media(executable, target, checkpoint):
         duration = float(format_info["duration"])
         m4a = format_info.get("tags", {}).get("major_brand", "").strip() == "M4A"
         streams = info["streams"]
-        supported = {"video": "h264", "audio": "aac"}
+        supported = {"video": ("h264", "vp9", "av1"), "audio": ("aac", "opus")}
         if not math.isfinite(duration) or not 0.001 <= duration <= 86400 or not 1 <= len(streams) <= 2:
             raise ValueError
         codecs = set()
         for stream in streams:
             codec = stream["codec_name"]
             packets = int(stream["nb_read_packets"])
-            if (codec != supported.get(stream["codec_type"]) or codec in codecs or packets <= 0
+            if (codec not in supported.get(stream["codec_type"], ()) or codec in codecs or packets <= 0
                     or ("nb_frames" in stream and packets != int(stream["nb_frames"]))):
                 raise ValueError
             codecs.add(codec)

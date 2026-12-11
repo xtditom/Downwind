@@ -22,6 +22,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicReference
+import me.ditom.downwind.transfer.TransferResult
+import me.ditom.downwind.storage.StagedMedia
+import me.ditom.downwind.storage.MediaStaging
+import me.ditom.downwind.download.DownloadStager
 import me.ditom.downwind.download.DownloadCoordinator
 import me.ditom.downwind.download.DownloadOutcome
 import me.ditom.downwind.download.DownloadResult
@@ -224,6 +228,65 @@ class MediaPostprocessingDeviceTest {
                 worker.shutdownNow()
                 deleteOwned(owned)
             }
+        }
+    }
+
+    /** VP9 with Opus stays WebM, AV1 with AAC stays MP4 and Opus alone becomes Ogg, all by stream copy. */
+    @Test fun copiesNewCodecPairsIntoTheirContainers(): Unit = ActivityScenario.launch(MainActivity::class.java).use {
+        val owned = mutableSetOf<Uri>()
+        val worker = Executors.newSingleThreadExecutor()
+        try {
+            withFixtures { root, h264, aac ->
+                fun copy(name: String) = File(root, name).also { output ->
+                    context.assets.open("python-probe/media-fixtures/$name").use { input ->
+                        output.outputStream().use { input.copyTo(it) }
+                    }
+                }
+                val vp9 = copy("vp9.webm")
+                val opus = copy("opus.webm")
+                val av1 = copy("av1.mp4")
+                val processor = MediaPostprocessor(root, NativeMediaTools(libraryDir))
+                val coordinator = DownloadCoordinator(worker, publisher(owned))
+                fun publish(staged: StagedMedia, name: String, mime: String) = staged.use { output ->
+                    val done = CountDownLatch(1)
+                    val result = AtomicReference<DownloadResult>()
+                    coordinator.start(name, DownloadStager { _, _ ->
+                        TransferResult.Staged(output.file, output.media, MediaStaging.borrow(output.file.parentFile!!))
+                    }, {}) {
+                        result.set(it)
+                        done.countDown()
+                    }
+                    assertTrue(done.await(35, SECONDS))
+                    val item = saved(result.get())
+                    assertEquals(mime, item.mimeType)
+                    assertPublished(item, output.file.inputStream().use { digest(it.readBytes()) })
+                    Log.i(TAG, "Published PASS name=${item.displayName} mime=${item.mimeType} bytes=${item.bytes} " +
+                        "tracks=${PostprocessedMediaEvidence.tracks { it.setDataSource(context, item.uri, null) }}")
+                }
+
+                completed(processor.stage(MediaPostprocessRequest.Merge(vp9, opus))).let { merged ->
+                    assertEquals(setOf("vp9", "opus"), merged.media.codecs)
+                    assertEquals(setOf("video/x-vnd.on2.vp9", "audio/opus"), privateTracks(merged.file).keys)
+                    publish(merged, "Downwind-Check-${UUID.randomUUID()}.webm", "video/webm")
+                }
+                completed(processor.stage(MediaPostprocessRequest.Merge(av1, aac))).let { merged ->
+                    assertEquals(setOf("av1", "aac"), merged.media.codecs)
+                    assertEquals(setOf("video/av01", "audio/mp4a-latm"), privateTracks(merged.file).keys)
+                    publish(merged, "Downwind-Check-${UUID.randomUUID()}.mp4", "video/mp4")
+                }
+                completed(processor.stage(MediaPostprocessRequest.ExtractAudio(opus))).let { sound ->
+                    assertEquals(setOf("opus"), sound.media.codecs)
+                    assertEquals(setOf("audio/opus"), privateTracks(sound.file).keys)
+                    publish(sound, "Downwind-Check-${UUID.randomUUID()}.opus", "audio/ogg")
+                }
+                expect(MediaPostprocessFailure.INCOMPATIBLE_INPUT, processor.stage(MediaPostprocessRequest.Merge(vp9, aac)))
+                expect(MediaPostprocessFailure.INCOMPATIBLE_INPUT, processor.stage(MediaPostprocessRequest.Merge(h264, opus)))
+                expect(MediaPostprocessFailure.INCOMPATIBLE_INPUT, processor.stage(MediaPostprocessRequest.Merge(av1, opus)))
+                assertNoStaging(root)
+            }
+        } finally {
+            worker.shutdownNow()
+            deleteOwned(owned)
         }
     }
 

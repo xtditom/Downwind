@@ -21,3 +21,4 @@ New-Fixture 'combined.mp4' @('-i', $videoPath, '-i', $audioPath, '-map', '0:v:0'
 New-Fixture 'aac.mp4' @('-i', $audioPath, '-map', '0:a:0', '-c', 'copy', '-f', 'mp4')
 New-Fixture 'vp9.webm' ($video + @('-c:v', 'libvpx-vp9', '-crf', '38', '-b:v', '0'))
 New-Fixture 'opus.webm' ($audio + @('-c:a', 'libopus', '-b:a', '32k'))
+New-Fixture 'av1.mp4' ($video + @('-c:v', 'libaom-av1', '-cpu-used', '8', '-crf', '45', '-b:v', '0', '-pix_fmt', 'yuv420p'))

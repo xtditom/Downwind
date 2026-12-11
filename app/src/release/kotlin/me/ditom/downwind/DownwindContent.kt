@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,7 +28,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,8 +80,11 @@ internal fun DownwindContent(activity: ComponentActivity, modifier: Modifier) {
             }
             val details = listOfNotNull(duration, "${metadata.formats.size} download options from ${metadata.formatCount} formats")
             Text(details.joinToString(" · "))
+            // One choice per quality at first; other codecs on request.
+            var showAll by remember(metadata) { mutableStateOf(false) }
+            val shown = metadata.formats.filter { showAll || it.recommended || it == model.selected }
             Column(Modifier.selectableGroup()) {
-                metadata.formats.forEach { format ->
+                shown.forEach { format ->
                     val selected = model.selected == format
                     Row(
                         Modifier.fillMaxWidth().selectable(
@@ -89,8 +97,18 @@ internal fun DownwindContent(activity: ComponentActivity, modifier: Modifier) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         RadioButton(selected = selected, onClick = null, enabled = !model.busy && model.canDownload)
-                        Text(format.label)
+                        Column {
+                            Text("${format.label} · ${Formatter.formatShortFileSize(activity, format.bytes)}")
+                            if (!format.playable) {
+                                Text("This device may not play it", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                     }
+                }
+            }
+            if (metadata.formats.any { !it.recommended }) {
+                TextButton(onClick = { showAll = !showAll }) {
+                    Text(if (showAll) "Show fewer options" else "Show all codecs")
                 }
             }
             if (metadata.formats.isNotEmpty()) {
