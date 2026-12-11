@@ -22,12 +22,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import me.ditom.downwind.LibraryViewModel
+import me.ditom.downwind.R
 import me.ditom.downwind.download.HistoryEntry
+import me.ditom.downwind.engine.YouTubeFormat
 
 @Composable
 internal fun HistoryScreen(activity: ComponentActivity, model: LibraryViewModel) {
@@ -70,11 +73,14 @@ internal fun HistoryScreen(activity: ComponentActivity, model: LibraryViewModel)
 @Composable
 private fun HistoryRow(activity: ComponentActivity, model: LibraryViewModel, entry: HistoryEntry, onRemove: () -> Unit) {
     val missing = entry.id in model.missing
+    val experience = LocalExperience.current
     ItemCard {
         SectionTitle(entry.title)
-        Hint("${formatLabel(entry.format)} · ${fileSize(entry.bytes)}")
+        Hint("${storedTitle(entry.format, experience.terminology)} · ${fileSize(entry.bytes)}")
+        if (experience.details.codecs) YouTubeFormat.fromSuffix(entry.format)?.let { Hint(codecLine(it)) }
         Hint("Completed ${dateTime(entry.completedAtMillis)}")
         Hint(entry.displayName)
+        if (experience.details.technical) Hint(stringResource(R.string.format_media_type, entry.mimeType))
         if (missing) Text("File missing. It was moved or deleted.", color = MaterialTheme.colorScheme.error)
         else if (!entry.verified) Text("This file could not be verified.", color = MaterialTheme.colorScheme.error)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

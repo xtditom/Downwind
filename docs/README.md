@@ -9,6 +9,7 @@ These describe the project as it is. Update them as milestones change the facts.
 | [STATUS](STATUS.md) | Current checkpoint, approved scope, limitations, blockers, next step |
 | [REQUIREMENTS](REQUIREMENTS.md) | Product vision, requirements, design intentions, scope limits |
 | [ARCHITECTURE](ARCHITECTURE.md) | Decisions and their reasons, components, boundaries |
+| [DESIGN_SYSTEM](DESIGN_SYSTEM.md) | Profiles, navigation and screen behaviour; what is approved, provisional, deferred and undecided |
 | [ROADMAP](ROADMAP.md) | Milestones, their state and acceptance criteria |
 | [TESTING](TESTING.md) | Build, test and device procedures |
 | [RELEASE_ENGINE](RELEASE_ENGINE.md) | Release build, open blockers and owner decisions, component pins |

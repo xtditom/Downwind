@@ -15,6 +15,7 @@ Downwind is a native Android app (`me.ditom.downwind`) with a Kotlin and Compose
 | Download | Let the user submit a supported YouTube URL and start a download for content they are permitted to save. Give a clear error for invalid, unsupported or unavailable input. |
 | Input | One link field, Paste action and Android share target serve every supported platform. Nothing downloads before the user reviews it. The clipboard is read only when the user asks. |
 | Progress and control | Run one download at a time by default. Show real progress where available, provide cancellation, and show actionable failure messages. Report success only after the completed output is accessible to the user. |
+| Experience | Offer Simple, Advanced and Full profiles that differ in how much they show, never in what the app can do. Ask once, recommend Simple, and let the user change it at any time without affecting downloads or the selected format ([design system](DESIGN_SYSTEM.md#approved-decisions)). |
 | Local processing | Use yt-dlp with Python and a compatible JavaScript runtime and EJS components. Use FFmpeg and FFprobe for media processing and inspection. Preserve the original streams where the chosen output format allows it. |
 | Storage | Save completed files where the user can access them. Contain temporary data and clean up incomplete work after cancellation, failure or interruption according to the chosen retry policy. |
 | Appearance | Provide true-black OLED, standard dark and light themes. See [design intentions](#design-intentions). |
@@ -30,8 +31,8 @@ Downwind is a native Android app (`me.ditom.downwind`) with a Kotlin and Compose
 
 ## Design intentions
 
-- The 1.2E.29 screens (Home, Queue, History, Settings) are a functional foundation, not the design. Default Material 3 styling, generic icons and strings in Kotlin are placeholders. System, light and standard dark exist; OLED does not.
-- The next intended milestone, subject to owner approval, is professional UI/UX design and visual identity: customized Material 3, the project's own identity, true-black OLED, text moved into resources and an accessibility pass including screen readers and small screens.
+- The application structure and interaction design of 1.2E.30A are approved ([design system](DESIGN_SYSTEM.md)). The visual design is not: default Material 3 styling and generic or provisional icons are placeholders. System, light and standard dark exist; OLED does not.
+- The next intended milestone, subject to owner approval, is professional UI/UX design and visual identity: customized Material 3, the project's own identity, true-black OLED, the remaining text moved into resources and an accessibility pass including screen readers and small screens.
 - Do not imitate another application's proprietary interface.
 - Preserve readability, usable touch targets and accessible labels across themes. Offer only settings that work.
 - The redesign replaces screens without substantial changes to the engine or download management ([boundaries](ARCHITECTURE.md#application-layer-and-platform-boundary)).

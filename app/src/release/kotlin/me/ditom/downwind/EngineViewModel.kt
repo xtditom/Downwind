@@ -14,12 +14,18 @@ import me.ditom.downwind.engine.InstalledEngine
 import me.ditom.downwind.engine.UpdateCheck
 import me.ditom.downwind.engine.UpdateInstall
 import me.ditom.downwind.engine.YouTubeEngine
+import me.ditom.downwind.presentation.CheckOutcome
+import me.ditom.downwind.presentation.UpdateCheckRecord
 
-/** Engine versions, update and rollback. Created only once Settings is opened. */
-internal class SettingsViewModel(application: Application) : AndroidViewModel(application) {
+/**
+ * Engine versions, update and rollback, shared by Settings and the Status Center. Creating it starts nothing:
+ * the engine files are read only when [refresh] is called.
+ */
+internal class EngineViewModel(application: Application) : AndroidViewModel(application) {
     private val engine = YouTubeEngine.get(application)
     private val downloads = Downloads.manager(application)
     private val runner = Downloads.runner(application)
+    private val checks = UpdateCheckStore(application)
     private val main = Handler(Looper.getMainLooper())
     private var closed = false
     private var installation: CancellationSignal? = null
@@ -40,29 +46,52 @@ internal class SettingsViewModel(application: Application) : AndroidViewModel(ap
     /** True while an update is downloading and can still be cancelled. */
     var cancellable by mutableStateOf(false)
         private set
+    var lastCheck by mutableStateOf(checks.read())
+        private set
+    /** True while the engine version is being read or an update check is running. */
+    val checking get() = reading || checkingUpdate
+    private var reading by mutableStateOf(false)
+    private var checkingUpdate by mutableStateOf(false)
 
     init {
         stopObserving = downloads.observe { queue = it }
     }
 
-    /** A lookup can fall back to an earlier engine, so this is read again each time Settings is shown. */
-    fun refresh() = engine.engineStatus { active, bundled ->
-        onMain {
-            installedEngine = active
-            bundledVersion = bundled
+    /** A lookup can fall back to an earlier engine, so this is read again each time it is shown. */
+    fun refresh() {
+        reading = true
+        engine.engineStatus { active, bundled ->
+            onMain {
+                reading = false
+                installedEngine = active
+                bundledVersion = bundled
+            }
         }
     }
 
     fun checkForUpdate() {
         if (busy) return
         start("Checking for an engine update…")
+        checkingUpdate = true
         engine.checkForUpdate { outcome ->
             onMain {
                 busy = false
+                checkingUpdate = false
                 availableUpdate = (outcome as? UpdateCheck.Available)?.version
+                remember(
+                    UpdateCheckRecord(
+                        System.currentTimeMillis(),
+                        when (outcome) {
+                            is UpdateCheck.Available -> CheckOutcome.NEWER_AVAILABLE
+                            UpdateCheck.UpToDate -> CheckOutcome.NO_NEWER
+                            UpdateCheck.Failed -> CheckOutcome.FAILED
+                        },
+                        availableUpdate,
+                    ),
+                )
                 message = when (outcome) {
                     is UpdateCheck.Available -> "yt-dlp ${outcome.version} is available."
-                    UpdateCheck.UpToDate -> "The engine is up to date."
+                    UpdateCheck.UpToDate -> "No newer engine version was found."
                     UpdateCheck.Failed -> "Could not check for updates. Check your connection and try again."
                 }
             }
@@ -86,6 +115,8 @@ internal class SettingsViewModel(application: Application) : AndroidViewModel(ap
                     is UpdateInstall.Installed -> {
                         installedEngine = outcome.engine
                         availableUpdate = null
+                        // What the last check found was about the engine this one replaced.
+                        remember(null)
                         "Updated to yt-dlp ${outcome.engine.version}."
                     }
                     is UpdateInstall.Failed -> outcome.message
@@ -110,9 +141,15 @@ internal class SettingsViewModel(application: Application) : AndroidViewModel(ap
                 busy = false
                 installedEngine = restored
                 availableUpdate = null
+                remember(null)
                 message = "Using yt-dlp ${restored.version}."
             }
         }
+    }
+
+    private fun remember(record: UpdateCheckRecord?) {
+        lastCheck = record
+        checks.write(record)
     }
 
     private fun beginChange(): Boolean {

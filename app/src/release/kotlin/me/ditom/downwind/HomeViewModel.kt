@@ -21,6 +21,7 @@ import me.ditom.downwind.engine.YouTubeEngine
 import me.ditom.downwind.engine.YouTubeFormat
 import me.ditom.downwind.engine.YouTubeListing
 import me.ditom.downwind.engine.shareArrival
+import me.ditom.downwind.presentation.defaultChoice
 
 internal sealed interface Lookup {
     data object Idle : Lookup
@@ -48,7 +49,11 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         private set
     var selected by mutableStateOf<YouTubeFormat?>(null)
         private set
-    var showAll by mutableStateOf(false)
+    /** Simple's "More options for this download". Lasts as long as the listing; the profile is untouched. */
+    var temporaryAdvanced by mutableStateOf(false)
+        private set
+    /** Quality groups whose other formats are shown. */
+    var expandedGroups by mutableStateOf(emptySet<String>())
         private set
     /** Something that happened to the link or the last request, until the next action. */
     var message by mutableStateOf<String?>(null)
@@ -131,7 +136,8 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
             ListingResult.Cancelled -> Lookup.Idle
             is ListingResult.Failed -> Lookup.Failed(result.reason.message())
             is ListingResult.Found -> {
-                selected = result.listing.metadata.formats.firstOrNull()
+                // Chosen once, when the listing arrives. A profile change never reselects.
+                selected = defaultChoice(result.listing.metadata.formats)
                 Lookup.Ready(result.listing)
             }
         }
@@ -142,8 +148,12 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         if (format in listing.metadata.formats) selected = format
     }
 
-    fun toggleShowAll() {
-        showAll = !showAll
+    fun toggleTemporaryAdvanced() {
+        temporaryAdvanced = !temporaryAdvanced
+    }
+
+    fun toggleGroup(key: String) {
+        expandedGroups = if (key in expandedGroups) expandedGroups - key else expandedGroups + key
     }
 
     fun requestConfirmation() {
@@ -206,7 +216,8 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         gate.supersede()
         lookup = Lookup.Idle
         selected = null
-        showAll = false
+        temporaryAdvanced = false
+        expandedGroups = emptySet()
         confirming = false
     }
 

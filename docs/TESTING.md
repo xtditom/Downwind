@@ -32,7 +32,9 @@ The offline transport checks (`downwind_https_checks.py`, including redirects) r
 
 **Queue and history.** `DownloadQueueTest` (JVM) covers queue order, the manager's start and stop rules and the speed estimate. `DownloadQueueDeviceTest` runs the real queue, merge, publication and history with offline fixtures from [FixtureQueue](../app/src/androidTest/java/me/ditom/downwind/FixtureQueue.kt). Its process-death case is opt-in: run `#processDeath` with `-e queuePhase kill` (reports "Process crashed"), then `#recoveryAfterProcessDeath` with `-e queuePhase verify`.
 
-**Intake and shell.** `IntakeTest` (JVM) covers link extraction, the replace rule, stale lookups, the engine-generation guard and theme parsing. `IntakeDeviceTest` covers real share intents and the stored theme. The release screens have no automated UI test, because instrumented tests run against debug. Check them through the `internal` build: the four destinations, Back, rotation, process death, shares cold and running (`am start -a android.intent.action.SEND -t text/plain -p me.ditom.downwind --es android.intent.extra.TEXT ...`), a share from the YouTube app, Paste and both notification taps. `uiautomator` reports no bounds for the bottom-bar labels on the Infinix.
+**Intake and shell.** `IntakeTest` (JVM) covers link extraction, the replace rule, stale lookups, the engine-generation guard and theme parsing. `ExperienceTest` (JVM) covers the [presentation rules](DESIGN_SYSTEM.md): profile visibility, quality names, grouping, preselection, status states, the default tab, tips and motion. `IntakeDeviceTest` covers real share intents and the stored theme. The release screens have no automated UI test, because instrumented tests run against debug. Check them through the `internal` build: the welcome screen, dock, Extras, Settings, About, both Downloads tabs, a profile switch during a download, Back, rotation, process death, shares cold and running (`am start -a android.intent.action.SEND -t text/plain -p me.ditom.downwind --es android.intent.extra.TEXT ...`), a share from the YouTube app, Paste and both notification taps. `uiautomator` clips bounds at the Infinix's bottom gesture inset, so dock items look shorter in a dump than on screen.
+
+The welcome screen appears only while no profile is stored, and clearing app data is the only way back to it. Take any screenshots of it before choosing.
 
 **Download recovery.** `DownloadJournalTest` (JVM) covers the journal, retention rules and publication recovery. The offline transport checks include the resumable writer (`ResumableChecks`). `DownloadRecoveryDeviceTest` runs in the V8 debug build. Its interruption, cancellation, changed-source and seeded publication cases run by default.
 
@@ -55,12 +57,14 @@ Add focused unit tests as behavior is introduced. Cover supported URLs, state tr
 
 **Leave the device as it was.** Before installing, save the installed app and test APKs with their SHA-256 and note any setting you will change. Afterwards reinstall them, compare the hashes, restore settings and permissions, remove the app data the run created, leave earlier files in `Downloads/Downwind` alone and list new test exports in the checkpoint.
 
+**Owner's installation.** When the installed build holds the owner's data and cannot be backed up (`internal` is not debuggable), upgrade it in place with `adb install -r` only with approval: record queue, history, settings and the `Downloads/Downwind` listing first, remove only the entries the run created, through the app, and do not run instrumented tests, which would replace it with the debug build.
+
 **Infinix pitfalls.**
 - The vendor freezer freezes an app with no visible activity within seconds, so an instrumented run hangs without an error. Keep an activity in front and put a time limit on the command.
 - It also freezes an instrumented process with the screen off. Check screen-off behavior with the `internal` build through the app.
 - Turning the screen off locks the phone with the owner's passcode and stops UI automation. Start the job first and ask the owner to unlock.
 - Revoking a runtime permission kills the app process, so restore permissions after `am instrument`, not inside a test.
-- To slow a transfer for a test, set the global setting `ingress_rate_limit_bytes_per_second` after the listing and restore it to `-1`.
+- To slow a transfer for a test, set the global setting `ingress_rate_limit_bytes_per_second` after the listing and restore it to `-1`. Too low a value makes a lookup time out or a transfer miss its deadline; the job is then Interrupted with its data kept, and Resume continues it.
 
 Live runs need [approval](../AGENTS.md#owner-approval) and authorized media; the videos used so far are named in the evidence documents.
 

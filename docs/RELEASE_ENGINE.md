@@ -13,12 +13,12 @@ Debug keeps the placeholder UI, the probes and the reference runtimes.
 | Blocker | State |
 | --- | --- |
 | Release signing | No key or signing configuration. Key custody and signature schemes are an owner decision. |
-| Licenses and notices | Not reviewed. The APK carries the CPython, FFmpeg, OpenSSL, yt-dlp, EJS and certifi license files, but shows none of them in the app, and no notice was checked for AndroidX or Guava. GPL-3.0 is still a proposal. Six [icons](#bundled-icons) also need their notice. |
+| Licenses and notices | Not reviewed. The APK carries the CPython, FFmpeg, OpenSSL, yt-dlp, EJS and certifi license files, but shows none of them in the app, and no notice was checked for AndroidX or Guava. GPL-3.0 is still a proposal. Four [icons](#bundled-icons) also need their notice. |
 | Android 10 with the real engine | Not run. Only the refusal path ran on API 29, on x86_64 ([below](#android-compatibility-phase-12e26)). |
 | 16 KB page size | Static check only. No 16 KB device or emulator ran the app. |
 | Android 14 and later | Foreground-service time limits are untested. The test device is API 33. |
 | Android 17 (the target SDK) | Its [read-only rule for native libraries](https://developer.android.com/about/versions/17/behavior-changes-17) names `System.load()`. CPython loads its extension modules with `dlopen` from private writable storage. Whether that is affected was not tested. |
-| Product UI | A functional four-screen shell with system, light and dark themes (1.2E.29). The visual design, OLED theme and the accessibility pass (roadmap 1.4) are not done. |
+| Product UI | The experience structure with system, light and dark themes (1.2E.30A, [design system](DESIGN_SYSTEM.md)). The visual design, OLED theme and the accessibility pass (roadmap 1.4) are not done. |
 | Reproducibility | Two clean release builds were not compared. [Scheduled](ROADMAP.md) before public release. |
 | Build inputs | The pinned archives, wheels and fixtures under `.native-work/` are untracked and exist only on the owner's machine. Sources and digests are documented ([Python](PYTHON_PROBE.md), [native](NATIVE_BUILD.md)), but no single procedure restores them for a new checkout, and CI does not build the APK. [Scheduled](ROADMAP.md) before public release. |
 
@@ -29,7 +29,9 @@ Smaller known items:
 
 ## Bundled icons
 
-Material Symbols, outlined, 24 px: `home`, `download`, `history`, `settings`, `content_paste` and `close`. Source: `symbols/android/` in [google/material-design-icons](https://github.com/google/material-design-icons) at `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7`, Copyright Google LLC, Apache License 2.0. The only change is the removed `android:tint` attribute. They are in [app/src/release/res/drawable](../app/src/release/res/drawable) and were added in 1.2E.29.
+Material Symbols, outlined, 24 px: `home`, `download`, `content_paste` and `close`. Source: `symbols/android/` in [google/material-design-icons](https://github.com/google/material-design-icons) at `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7`, Copyright Google LLC, Apache License 2.0. The only change is the removed `android:tint` attribute. They are in [app/src/release/res/drawable](../app/src/release/res/drawable) and were added in 1.2E.29; 1.2E.30A removed `history` and `settings`.
+
+The other drawables there (`ic_back`, `ic_expand`, `ic_extras` and the four `ic_status_*`) are provisional shapes drawn for Downwind in 1.2E.30A.
 
 ## Size
 

@@ -120,6 +120,10 @@ internal class YouTubeListing(
     val generation: Int,
 ) {
     fun planFor(format: YouTubeFormat) = plans[format]
+
+    /** The source stream identifiers behind a choice, picture first. No addresses. */
+    fun streamIds(format: YouTubeFormat): List<String> =
+        plans[format]?.itags?.entries?.sortedBy { it.key.name != "VIDEO_ONLY" }?.map { it.value }.orEmpty()
 }
 
 /** [identities] hold each source's `lmt`, the upstream representation it names, or "" when absent. */

@@ -2,6 +2,41 @@
 
 Completed checkpoints, newest first, as they were recorded. Statements about limitations, approvals, uncommitted work and next steps are historical; the [current checkpoint](STATUS.md) supersedes them. Phases before 1.2E.11 are in the [earlier timeline](#earlier-phases).
 
+## Historical Phase 1.2E.29 checkpoint
+
+**Current milestone** — Phase 1.2E.29, application shell and Android integration, December 11, 2026. The implementation and the follow-up documentation consolidation are approved by the owner and committed as `e402a5b`.
+
+**The app today** — public single YouTube videos, typed, pasted or shared in; video or audio formats up to 2160p; a sequential queue with pause, resume and recovery, where failed and cancelled jobs stay to be retried or removed; a History of completed downloads; engine updates with rollback; System, Light and Dark themes. `arm64-v8a`, Android 10+. Unpublished; the `release` APK is unsigned.
+
+**Approved scope** — nothing further. Each milestone below needs approval before it starts.
+
+*What changed.*
+- Home, Queue, History and Settings. Downloads are confirmed before queuing, and destructive queue and history actions ask first. Engine controls moved to Settings; System, Light and Dark themes are remembered.
+- `text/plain` share target and a Paste button. A shared link is only put up for review.
+- Notifications open Queue or History; a saved download's notification also has **Open**.
+- Backups hold the preferences file only. `MainActivity` is `singleTask`. No new permission, dependency or native change. Six Material Symbols icons added.
+
+*Evidence (Infinix X6837, Android 13).*
+- 58 JVM tests passed. `lintDebug` and `lintRelease` each report 21 findings. Release APK check and static 16 KB check passed. Release APK 18,315,021 B (+136,344 B). Installed size was not measured.
+- Device tests: 6 passed, 3 skipped (two process-death queue cases and the screen-off case, all opt-in). Recovery, coordinator, publication, multistream and postprocessing tests were not rerun.
+- `internal` build, live: theme after restart; Back, rotation, process death; shares cold, running, invalid, ambiguous, empty and from the YouTube app; Paste; stale and cancelled lookups; add during a download; duplicate refusal; both notification taps; notification Pause, Resume, Cancel; History open and share choosers, remove and missing file; update found while downloading but not installable.
+- Downloads saved: 720p, 1080p60, 1440p60 VP9 (532,088,304 B, as before) and a queued 240p.
+
+*Not verified.* Engine install and rollback through the new Settings screen (their engine calls are unchanged), **Don't keep activities** recreation (the activity was not destroyed), opening a file in a viewer past the chooser, screen reader use, small screens, a physical backup or restore, and the earlier gaps: screen-off with a queue, 1.2E.27 record upgrade, low storage, Android 15 limit, live `sig` challenge, over 1.5 GB.
+
+*Known limitations.*
+- Some code is still YouTube-specific ([list](ARCHITECTURE.md#application-layer-and-platform-boundary)).
+- A lookup and a queued job's own listing take turns, so **Pause** can wait for the lookup.
+- Kept partial data expires after 7 days; there is no total cap across stopped jobs.
+- Opening the app icon again closes a file viewer opened from History, because the activity is `singleTask`.
+- The Infinix opens a share from YouTube in a floating window.
+
+*Device state.* The earlier debug and test APKs (hashes matched) and settings were restored, and this run's queue, history and preferences were removed. Earlier files in `Downloads/Downwind` are unchanged. New test exports, about 1.65 GB: `Downwind-aqz-KE-bpKQ-1080p60-aac-lc.mp4` and ` (1)`, `-1440p60-vp9-opus (1).webm` and ` (2)`, `Downwind-jNQXAC9IVRw-240p-aac-lc (1).mp4`. The run's 720p export was deleted to test the missing-file mark.
+
+*Owner's installation (December 11, 2026).* At the owner's request the `internal` build of this checkpoint (`1.0-internal`) was installed over the debug build and left on the Infinix for personal use and UI/UX evaluation. It replaces the restore above. Treat its queue, history and settings as the owner's data: save and restore them around any later device run, and do not uninstall it without asking. The old debug test APK is still installed. The same APK was then installed on the Realme C25s, which had no Downwind installed; the same rule applies there.
+
+**Next step then** — Commit and UI/UX direction, which led to Phase 1.2E.30A.
+
 ## Historical Phase 1.2E.28 checkpoint
 
 **Current milestone** — Phase 1.2E.28 replaced the single kept job with a persistent download queue and added a download history. [Design](ARCHITECTURE.md#queue-history-and-recovery)

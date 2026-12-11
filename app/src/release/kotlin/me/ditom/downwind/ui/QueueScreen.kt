@@ -20,10 +20,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import me.ditom.downwind.LibraryViewModel
+import me.ditom.downwind.R
 import me.ditom.downwind.background.describe
 import me.ditom.downwind.background.reasonMessage
 import me.ditom.downwind.download.ActiveDownload
@@ -31,6 +33,7 @@ import me.ditom.downwind.download.JobPhase
 import me.ditom.downwind.download.QueueItem
 import me.ditom.downwind.download.QueueState
 import me.ditom.downwind.download.StopKind
+import me.ditom.downwind.engine.YouTubeFormat
 
 @Composable
 internal fun QueueScreen(model: LibraryViewModel, onHome: () -> Unit) {
@@ -118,9 +121,15 @@ private fun QueueEntry(
     val record = item.record
     val phase = record.phase
     val id = record.id
+    val experience = LocalExperience.current
     ItemCard {
         SectionTitle(record.title)
-        Hint("${formatLabel(record.format)} · ${fileSize(item.totalBytes)}")
+        Hint("${storedTitle(record.format, experience.terminology)} · ${fileSize(item.totalBytes)}")
+        if (experience.details.codecs) YouTubeFormat.fromSuffix(record.format)?.let { Hint(codecLine(it)) }
+        if (experience.details.technical) {
+            val ids = record.streams.joinToString(" + ") { it.key }
+            Hint(stringResource(R.string.format_stream_ids, ids))
+        }
         if (active != null) {
             ActiveProgress(active)
         } else {

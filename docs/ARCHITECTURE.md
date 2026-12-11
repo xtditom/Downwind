@@ -28,19 +28,24 @@ Components are wired with simple constructors. Background and recovery behavior 
 | Publish through a pending MediaStore entry | No partial file appears as finished, without storage permissions. | [Publication](MEDIA_PUBLICATION.md) |
 | `release` is the downloader; `internal` is it with the debug key; `debug` keeps the probes | Probes and fixtures cannot leak into the shipped build. | [Release engine](RELEASE_ENGINE.md) |
 | Shares and notification taps only change what is shown; backups hold preferences only | No action without review, and no private state leaves the device. | [Application layer](#application-layer-and-platform-boundary) |
-| Hand-rolled navigation and vector icons | Four destinations do not justify a new dependency. | [Application layer](#application-layer-and-platform-boundary) |
+| Hand-rolled navigation and vector icons | Two destinations and a panel do not justify a new dependency. | [Application layer](#application-layer-and-platform-boundary) |
+| Experience profiles are presentation rules in one package | One place to decide visibility, and no way for a profile to change what a download does. | [Design system](DESIGN_SYSTEM.md#profiles-implemented) |
 
 *Superseded.* QuickJS-NG was first chosen as the evaluator; it could not finish the larger workloads within its limits. Bellard QuickJS failed a security review. A source-built Node/V8 replaced them in the internal build until 1.2E.25. The QuickJS-NG and V8 code that remains is debug reference only. Player-by-player review gave way to bounded admission in 1.2E.21, and the single resumable job to the queue in 1.2E.28.
 
 ## Application layer and platform boundary
 
-*Shell (since 1.2E.29, `app/src/release`).* Four destinations: Home, Queue, History and Settings, with a bottom bar, or a rail in wide and landscape windows. Back returns to Home, then leaves. Each screen has an activity-scoped view model; the destination and the link text are saved across process death. A listing is not, because it holds signed media addresses. Navigation and icons use existing dependencies and vector drawables.
+*Shell (since 1.2E.30A, `app/src/release`).* Two destinations, Home and Downloads (Queue and History tabs), a left panel (Extras) and two screens opened from it (Settings, About), behind a floating dock or a side rail. [Behaviour](DESIGN_SYSTEM.md#screens-implemented). Each area has an activity-scoped view model; the destination, tab, open panel and the link text are saved across process death. A listing is not, because it holds signed media addresses. Navigation and icons use existing dependencies and vector drawables.
+
+*Presentation rules (since 1.2E.30A).* What a profile shows, how formats are grouped and preselected, the status state, the default tab and the motion level are plain Kotlin in [`presentation`](../app/src/engine/kotlin/me/ditom/downwind/presentation) with no Compose or string dependency, so JVM tests cover them. They live in `app/src/engine` because they read engine types and debug unit tests cannot see `app/src/release`. A profile only changes presentation: it reaches no engine, queue or storage code.
+
+*Status (since 1.2E.30A).* The Status Center reads Android's connectivity report (`ACCESS_NETWORK_STATE`) on resume, when opened and on Refresh, with no callback or polling. It reads the stored engine status without starting Python. The result of a user-started update check is kept in `shared_prefs/status.xml`, which is not backed up.
 
 *Intake.* [SharedLink](../app/src/engine/kotlin/me/ditom/downwind/engine/SharedLink.kt) is the one recognizer for pasted and shared text. It accepts one supported video link, rebuilt from its ID. [LaunchRequests](../app/src/main/java/me/ditom/downwind/LaunchRequests.kt) takes each share or notification intent once, and such an intent only changes what is shown. A shared link never replaces other input without asking. `MainActivity` is `singleTask`.
 
 *Stale results.* `LookupGate` drops the result of a superseded lookup. A listing carries the `EngineGeneration` it was read under and cannot be queued after the engine changed or while it is changing.
 
-*Preferences and backup.* `AppPreferences` stores the theme in `shared_prefs/preferences.xml`. The backup and data-extraction rules include that file alone. Never store private data in it.
+*Preferences and backup.* `AppPreferences` stores the theme, experience profile, quality-name style, motion choice and tips switch in `shared_prefs/preferences.xml`. The backup and data-extraction rules include that file alone. Never store private data in it.
 
 *What must stay true.*
 - `DownloadManager`, queue, history, transfer, media and storage code (`src/main`) has no engine or Compose-screen dependency.
@@ -49,7 +54,7 @@ Components are wired with simple constructors. Background and recovery behavior 
 
 *Still YouTube-specific.* To be separated by the first milestone that adds a platform, not before:
 - Journal and history records identify content by video ID and format name, with no platform field. Add one, reading a missing value as YouTube.
-- Home and its view model use `YouTubeEngine`, `YouTubeListing` and `YouTubeFormat`; `formatLabel` in the shared UI helpers does too.
+- Home, its view model, the format picker, the shared format labels and the `presentation` package use `YouTubeEngine`, `YouTubeListing` or `YouTubeFormat`.
 - `SharedLink` and `EngineJobRunner` rebuild YouTube URLs from a video ID.
 - Some wording names YouTube, including `notStartedMessage` in `DownloadManager`.
 
