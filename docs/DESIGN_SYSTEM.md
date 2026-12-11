@@ -42,7 +42,7 @@ Approved by the owner on December 11, 2026, after Phase 1.2E.30A. Recording them
 
 ## Visual identity: AeroFlow Fusion (Phase 1.2E.30C)
 
-Approved by the owner and built in stages, each reviewed before the next. **Stage 1 (branding and foundations) is implemented; Stages 2 to 5 are approved but not built.** A passing build is not visual approval: screenshots are reviewed on a device after each visual stage.
+Approved by the owner and built in stages, each reviewed before the next. **Stages 1 (branding and foundations) and 2 (components and infrastructure) are implemented; Stages 3 to 5 are approved but not built.** A passing build is not visual approval: screenshots are reviewed on a device after each visual stage.
 
 ### Approved
 
@@ -71,13 +71,26 @@ Approved by the owner and built in stages, each reviewed before the next. **Stag
 - **Preferences** ([Appearance.kt](../app/src/main/java/me/ditom/downwind/Appearance.kt)): `theme` now accepts OLED; `accent`, `accentCustom`, `dynamicColor`, `gradients`, `typography` and `density` are stored in the same backed-up file. Missing or unknown values become defaults, nothing is migrated, and **Reset appearance** (`resetAppearance`) removes only these seven keys. OLED is selectable in Settings now; the other controls have no screen until Stage 2, so none is shown.
 - **Window.** The window background and the Android 12+ splash background are neutral, and the activity paints the exact theme background before the first frame.
 
+### Implemented in Stage 2
+
+- **Selection language.** Selected dock items, segments and previews use a neutral lift (the text colour at 9 to 10 % alpha) and a thin accent edge; the label stays the normal text colour. The accent is never a large fill outside the primary button, which keeps the interface black, white and graphite.
+- **Surfaces.** The dock and the Extras panel are translucent: the surface colour at 92 % (98.5 % for the panel, so content behind never shows through), a hairline, a static sheen of at most 4 % and one soft shadow. OLED uses a solid raised colour. It is alpha only; there is no blur.
+- **AeroFlow dock** ([Dock.kt](../app/src/release/kotlin/me/ditom/downwind/ui/Dock.kt)). One body for the bottom dock and the side rail. The marker has two edges on different springs, so it stretches toward the new destination and settles; Reduced motion fades per item and Off snaps. The icon lifts 2 dp, the Downloads icon nudges once when a job is added, labels are hidden at font scale 1.5 or more, the dock hides while the keyboard is open. The active-download strip is hidden on the Queue tab and, in landscape, sits at the bottom of the content.
+- **Extras.** Panel width is 85 % of the window up to 360 dp, in any orientation. The pictorial logo (64 dp), wordmark, version and "Unpublished prototype" head it; a segmented control switches the profile. Settings and About are branch trees: a drawn trunk with connectors, always open, no arrows. Focus starts inside, cannot leave until the panel closes (the scrim is not focusable) and returns to the dock's Extras item.
+- **Settings.** One scrolling page (Appearance, Experience, Engine & Updates); a category chosen in Extras scrolls to the top and its heading takes accessibility focus. **Appearance:** theme, accent swatches (ring and check for the selected one; Monochrome and Custom are marked by shape), a Custom dialog (hex field with validation, hue slider; the stored value is never altered, display colours are adjusted for contrast), dynamic colours (Android 12+, accent only, off by default, the stored accent is kept and dimmed), gradients, typography, density, an inert live preview and **Reset appearance** with confirmation. Reset removes only the seven appearance keys; profile, motion, haptics and tips stay. **Experience:** profile, quality names, motion, haptic feedback and tips.
+- **Segmented control.** Slides (Follow system), fades (Reduced) or snaps (Off); stacks vertically at font scale 1.5 or more so words never break mid-word.
+- **Typography.** Manrope (variable weight; Medium, SemiBold, Bold) for headlines, titles and labels in the **Downwind** choice; **System** uses the system font throughout. Provenance: [release engine](RELEASE_ENGINE.md#manrope-font).
+- **Motion and haptics.** [MotionSpec](../app/src/engine/kotlin/me/ditom/downwind/presentation/MotionSpec.kt): Follow system keeps a duration, Reduced scales it to 60 % and removes travel, Off is zero; Android's animation setting still forces Off. Haptic feedback has its own switch (on by default); it ticks on selections, toggles on switches and confirms on actions, through the system's haptic feedback so Android's setting applies.
+- **Thumbnails.** Infrastructure only ([architecture](ARCHITECTURE.md#application-layer-and-platform-boundary)); no screen shows one and there is no switch yet.
+- **Theme root.** The theme provides the default content colour, so bare text and icons follow the theme.
+
 ### Still to build
 
-Stage 2: components, Manrope, the AeroFlow dock, the Extras trees and focus containment, Appearance settings, motion and haptics, the thumbnail store. Stage 3: Welcome, Home, Status Center, format selection and the review sheet. Stage 4: Queue, History, Settings, About, Privacy Policy and Licenses pages. Stage 5: consistency, accessibility, performance and device verification.
+Stage 3: Welcome, Home, Status Center, format selection, the review sheet, the **Show thumbnails** switch and thumbnails on those screens. Stage 4: Queue, History, About, Privacy Policy and Licenses pages. Stage 5: consistency, accessibility, performance and device verification. The density setting reaches Home, Downloads, Queue and History only when those screens move to the spacing tokens.
 
 ### Provisional
 
-Every colour value except the approved accent seeds, plus spacing, radii, elevations, translucency, durations and type weights. They change freely after device review; the tests pin only the contrast each pair must keep.
+Every colour value except the approved accent seeds, plus spacing, radii, elevations, translucency, marker strength, durations, type weights and the primary button gradient. They change freely after device review; the tests pin only the contrast each pair must keep.
 
 ### Deferred
 
@@ -142,6 +155,7 @@ The popup shows the connectivity Android reports, the engine version and whether
 | Screen changes | short fade | none | none |
 | Extras panel | slide and fade | fade | instant |
 | Tips | rotate with a fade | rotate, instant | no rotation |
+| Dock and segmented markers | stretch and settle, slide | fade | snap |
 
 Progress indicators for real work still move.
 

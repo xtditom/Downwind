@@ -113,11 +113,15 @@ class ColorMathTest {
     }
 
     @Test
-    fun lightHuesKeepTheirOwnColourAndABlackLabelOnDarkSurfaces() {
+    fun lightHuesStayInTheirHueWithASofterFillAndABlackLabelOnDarkSurfaces() {
         val amber = 0xFFF59E0B.toInt()
         for (kind in listOf(ThemeKind.DARK, ThemeKind.OLED)) {
             val roles = deriveAccent(amber, palette(kind))
-            assertEquals(amber, roles.accent)
+            // The fill is calmer than the seed (less saturated) but keeps the hue and the lightness.
+            val seedHsl = ColorMath.toHsl(amber)
+            val fillHsl = ColorMath.toHsl(roles.accent)
+            assertTrue(fillHsl.s < seedHsl.s)
+            assertTrue(kotlin.math.abs(fillHsl.h - seedHsl.h) < 3f)
             assertEquals(ColorMath.BLACK, roles.onAccent)
         }
         // On a light surface the same amber must first be deepened to stay visible as a fill (3:1).

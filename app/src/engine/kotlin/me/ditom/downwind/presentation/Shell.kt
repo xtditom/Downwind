@@ -16,6 +16,13 @@ internal fun activeJobCount(queue: QueueState): Int {
     return 1 + queue.items.count { it.record.id != active.id && it.record.phase == JobPhase.QUEUED }
 }
 
+/**
+ * Whether the running-download strip is shown. It points at the queue, so it is hidden while the queue itself is
+ * what is on screen, and while a full-screen page (Settings, About) covers the destinations.
+ */
+internal fun stripVisible(hasActive: Boolean, destinationsShown: Boolean, queueOnScreen: Boolean) =
+    hasActive && destinationsShown && !queueOnScreen
+
 /** Local tips. Each describes something the app does today. */
 internal enum class Tip(val profiles: Set<ExperienceProfile> = ExperienceProfile.entries.toSet()) {
     SHARE,

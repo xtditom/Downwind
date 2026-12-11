@@ -3,6 +3,7 @@ package me.ditom.downwind.ui.theme
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -20,6 +21,7 @@ import me.ditom.downwind.DensityChoice
 
 /** Colours that Material 3 has no role for. Read them through [Downwind]. */
 internal class DownwindColors(
+    val kind: ThemeKind,
     val hairline: Color,
     val outline: Color,
     val success: Color,
@@ -97,6 +99,7 @@ internal fun DownwindTheme(appearance: Appearance, systemDark: Boolean, content:
     val scheme = remember(palette, roles) { colorScheme(palette, roles) }
     val tokens = remember(palette, roles, appearance.gradients) {
         DownwindColors(
+            kind = palette.kind,
             hairline = palette.hairline.c(), outline = palette.outline.c(),
             success = palette.success.c(), warning = palette.warning.c(), error = palette.error.c(),
             info = palette.info.c(), unknown = palette.unknown.c(),
@@ -106,6 +109,9 @@ internal fun DownwindTheme(appearance: Appearance, systemDark: Boolean, content:
     }
     val spacing = remember(appearance.density) { Spacing(appearance.density) }
     CompositionLocalProvider(LocalDownwindColors provides tokens, LocalSpacing provides spacing) {
-        MaterialTheme(colorScheme = scheme, typography = SystemTypography, content = content)
+        MaterialTheme(colorScheme = scheme, typography = typography(appearance.typography)) {
+            // Text outside a Surface would otherwise default to black; this keeps it the theme's own ink.
+            CompositionLocalProvider(LocalContentColor provides scheme.onBackground, content = content)
+        }
     }
 }

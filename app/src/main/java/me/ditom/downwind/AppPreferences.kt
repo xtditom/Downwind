@@ -46,6 +46,7 @@ internal class AppPreferences(private val stored: SharedPreferences) {
     private var terminologyState by mutableStateOf(Terminology.parse(stored.getString(TERMINOLOGY, null)))
     private var motionState by mutableStateOf(MotionChoice.parse(stored.getString(MOTION, null)))
     private var tipsState by mutableStateOf(stored.getBoolean(TIPS, true))
+    private var hapticsState by mutableStateOf(readFlag(HAPTICS, true))
 
     /** Theme, accent, typography and density. Change it with [changeAppearance]; [resetAppearance] restores defaults. */
     val appearance: Appearance get() = appearanceState
@@ -108,6 +109,16 @@ internal class AppPreferences(private val stored: SharedPreferences) {
             stored.edit { putBoolean(TIPS, value) }
         }
 
+    /** Haptic feedback. Android's own touch-feedback setting still decides whether the phone vibrates. */
+    var haptics: Boolean
+        get() = hapticsState
+        set(value) {
+            hapticsState = value
+            stored.edit { putBoolean(HAPTICS, value) }
+        }
+
+    private fun readFlag(key: String, default: Boolean) = Reader(stored).flag(key, default)
+
     private class Reader(private val stored: SharedPreferences) : PreferenceReader {
         override fun string(key: String) = try {
             stored.getString(key, null)
@@ -128,6 +139,7 @@ internal class AppPreferences(private val stored: SharedPreferences) {
         private const val TERMINOLOGY = "terminology"
         private const val MOTION = "motion"
         private const val TIPS = "tips"
+        private const val HAPTICS = "haptics"
         private var instance: AppPreferences? = null
 
         fun get(context: Context) = instance ?: AppPreferences(

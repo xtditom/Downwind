@@ -10,3 +10,5 @@ c99bdb98d229b0fbeceac93ea57787800d868d8746a4180a23f6bc1517d338c6  app/src/main/r
 919c02688dbc05599994917fdf27f1db58e6d210ba91ccc88f96fcd7595565c1  app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.webp (31536 bytes)
 3dac27ac8c6c5942170bbda72b92ec3953289b3a04f3dbc7def0ecdd1f640727  app/src/main/res/mipmap-xxxhdpi/ic_launcher_monochrome.webp (6680 bytes)
 cbad94aedeb82d4d231b20500ae89e07abe36579f3eb00ed3ec262d566805333  app/src/release/res/drawable-nodpi/brand_logo.webp (37228 bytes)
+cc8eadb5554dc68f1b67deac6ee65305311fa0b5f2d5fd960412b595c8b618c9  app/src/main/res/font/manrope.ttf (57292 bytes, from prepare_font.py)
+58172e0c0fac2cda8a37b348164bb55e44b0e69051e557e92b1d3f6910141f7b  app/src/main/assets/licenses/Manrope-OFL.txt (upstream OFL.txt, unchanged)

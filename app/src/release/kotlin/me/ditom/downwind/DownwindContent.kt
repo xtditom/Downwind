@@ -6,6 +6,8 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -30,6 +32,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -42,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -61,9 +66,13 @@ import me.ditom.downwind.engine.SharedLink
 import me.ditom.downwind.presentation.DownloadsTab
 import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.activeJobCount
+import me.ditom.downwind.presentation.defaultTab
+import me.ditom.downwind.presentation.motionMillis
 import me.ditom.downwind.presentation.statusLevel
+import me.ditom.downwind.presentation.stripVisible
 import me.ditom.downwind.ui.AboutScreen
 import me.ditom.downwind.ui.ActiveDownloadStrip
+import me.ditom.downwind.ui.DockActions
 import me.ditom.downwind.ui.DownloadsScreen
 import me.ditom.downwind.ui.ExtrasPanel
 import me.ditom.downwind.ui.FloatingDock
@@ -74,7 +83,10 @@ import me.ditom.downwind.ui.SideDock
 import me.ditom.downwind.ui.StatusButton
 import me.ditom.downwind.ui.StatusDialog
 import me.ditom.downwind.ui.WelcomeScreen
+import me.ditom.downwind.ui.components.LocalHaptics
+import me.ditom.downwind.ui.components.rememberHaptics
 import me.ditom.downwind.ui.rememberExperience
+import me.ditom.downwind.ui.theme.MotionTokens
 
 private val models = viewModelFactory {
     initializer { ShellViewModel(createSavedStateHandle()) }
@@ -116,12 +128,15 @@ internal fun DownwindContent(activity: ComponentActivity) {
         WelcomeScreen { preferences.profile = it }
         return
     }
-    CompositionLocalProvider(LocalExperience provides rememberExperience(activity, preferences)) {
+    CompositionLocalProvider(
+        LocalExperience provides rememberExperience(activity, preferences),
+        LocalHaptics provides rememberHaptics(preferences.haptics),
+    ) {
         Shell(activity, shell, home, library, preferences)
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun Shell(
     activity: ComponentActivity,
@@ -181,7 +196,19 @@ private fun Shell(
     val jobs = activeJobCount(library.queue)
     val active = library.queue.active
     val openQueue = { shell.openDownloads(DownloadsTab.QUEUE) }
-    val openDownloads = { shell.openDownloads() }
+    val extrasFocus = remember { FocusRequester() }
+    val dock = DockActions(shell::openHome, { shell.openDownloads() }, shell::openExtras, extrasFocus)
+    // The strip points at the queue, so it is hidden while the queue itself is what is on screen.
+    val queueShown = shell.primary == Primary.DOWNLOADS && (shell.tab ?: defaultTab(library.queue)) == DownloadsTab.QUEUE
+    val strip = active?.takeIf { stripVisible(true, primaryShown, queueShown) }
+    // The dock gives way to the keyboard so the link field and its button stay in view.
+    val keyboard = WindowInsets.isImeVisible
+    // Closing Extras by itself puts focus back on the dock's Extras item.
+    var wasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(shell.extrasOpen) {
+        if (wasOpen && !shell.extrasOpen && shell.overlay == Overlay.NONE) runCatching { extrasFocus.requestFocus() }
+        wasOpen = shell.extrasOpen
+    }
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -204,39 +231,45 @@ private fun Shell(
                                 Icon(painterResource(R.drawable.ic_back), stringResource(R.string.nav_back))
                             }
                         },
+                        colors = barColors(),
                     )
                     shell.primary == Primary.HOME -> CenterAlignedTopAppBar(
-                        title = { Text(stringResource(R.string.brand_wordmark)) },
+                        title = { Text(stringResource(R.string.brand_wordmark), style = MaterialTheme.typography.titleLarge) },
                         actions = { StatusButton(level) { status = true } },
+                        colors = barColors(),
                     )
-                    else -> TopAppBar(title = { Text(stringResource(R.string.nav_downloads)) })
+                    else -> TopAppBar(
+                        title = { Text(stringResource(R.string.nav_downloads)) },
+                        colors = barColors(),
+                    )
                 }
             },
             snackbarHost = { SnackbarHost(snackbars) },
             contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout),
             bottomBar = {
-                if (!rail && primaryShown) Column(
+                if (!rail && primaryShown && !keyboard) Column(
                     Modifier.fillMaxWidth().windowInsetsPadding(
                         WindowInsets.navigationBars.union(WindowInsets.displayCutout)
                             .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
                     ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    active?.let { ActiveDownloadStrip(it, openQueue) }
-                    FloatingDock(shell.primary, jobs, shell::openHome, openDownloads, shell::openExtras)
+                    strip?.let { ActiveDownloadStrip(it, openQueue) }
+                    FloatingDock(shell.primary, jobs, dock)
                 }
             },
         ) { padding ->
             Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
                 if (rail && primaryShown) {
-                    SideDock(shell.primary, jobs, shell::openHome, openDownloads, shell::openExtras)
+                    SideDock(shell.primary, jobs, dock)
                 }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (rail && primaryShown) active?.let { ActiveDownloadStrip(it, openQueue) }
                     // One key per screen, so no two states of the fade ever share saved state.
                     Crossfade(
                         targetState = if (primaryShown) shell.primary.name else shell.overlay.name,
-                        animationSpec = if (experience.motion == MotionLevel.FULL) tween(150) else snap(),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        animationSpec = if (experience.motion == MotionLevel.NONE) snap()
+                        else tween(motionMillis(MotionTokens.SCREEN_TRANSITION, experience.motion)),
                         label = "screen",
                     ) { screen ->
                         // Each screen keeps its own scroll position while another is shown.
@@ -253,6 +286,8 @@ private fun Shell(
                             }
                         }
                     }
+                    // With a side rail the strip sits under the content, where a bottom dock would have had it.
+                    if (rail) strip?.let { ActiveDownloadStrip(it, openQueue) }
                 }
             }
         }
@@ -275,3 +310,11 @@ private fun Shell(
         )
     }
 }
+
+/** Bars share the screen's background, so no lighter band shows above the content. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun barColors() = TopAppBarDefaults.topAppBarColors(
+    containerColor = MaterialTheme.colorScheme.background,
+    scrolledContainerColor = MaterialTheme.colorScheme.background,
+)

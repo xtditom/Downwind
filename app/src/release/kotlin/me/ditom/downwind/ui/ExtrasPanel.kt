@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,39 +13,44 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -58,10 +64,18 @@ import me.ditom.downwind.ExperienceProfile
 import me.ditom.downwind.R
 import me.ditom.downwind.SettingsCategory
 import me.ditom.downwind.presentation.MotionLevel
+import me.ditom.downwind.presentation.motionMillis
+import me.ditom.downwind.ui.components.BranchItem
+import me.ditom.downwind.ui.components.BranchTree
+import me.ditom.downwind.ui.components.SegmentedControl
+import me.ditom.downwind.ui.components.frosted
+import me.ditom.downwind.ui.theme.Downwind
+import me.ditom.downwind.ui.theme.MotionTokens
+import me.ditom.downwind.ui.theme.Radii
 
 /**
- * A panel from the left over the current destination. It is built on its own transitions, so that the motion
- * setting controls every part of opening and closing it.
+ * A frosted panel from the left over the current destination. It is built on its own transitions, so that the motion
+ * setting controls every part of opening and closing it. While it is open, focus stays inside it.
  */
 @Composable
 internal fun ExtrasPanel(
@@ -73,8 +87,9 @@ internal fun ExtrasPanel(
     onAbout: (AboutSection?) -> Unit,
 ) {
     val motion = LocalExperience.current.motion
-    val fade = if (motion == MotionLevel.NONE) EnterTransition.None else fadeIn(tween(150))
-    val fadeAway = if (motion == MotionLevel.NONE) ExitTransition.None else fadeOut(tween(150))
+    val millis = motionMillis(MotionTokens.EXTRAS_SLIDE, motion)
+    val fade = if (motion == MotionLevel.NONE) EnterTransition.None else fadeIn(tween(millis))
+    val fadeAway = if (motion == MotionLevel.NONE) ExitTransition.None else fadeOut(tween(millis))
     val slide = motion == MotionLevel.FULL
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(open, enter = fade, exit = fadeAway) {
@@ -82,14 +97,16 @@ internal fun ExtrasPanel(
             Box(
                 Modifier.fillMaxSize()
                     .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f))
+                    // Touch and a screen reader can dismiss from here; keyboard focus stays inside the panel.
+                    .focusProperties { canFocus = false }
                     .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
                     .semantics { contentDescription = close },
             )
         }
         AnimatedVisibility(
             open,
-            enter = if (slide) fade + slideInHorizontally(tween(200)) { -it } else fade,
-            exit = if (slide) fadeAway + slideOutHorizontally(tween(200)) { -it } else fadeAway,
+            enter = if (slide) fade + slideInHorizontally(tween(millis, easing = FastOutSlowInEasing)) { -it } else fade,
+            exit = if (slide) fadeAway + slideOutHorizontally(tween(millis, easing = FastOutSlowInEasing)) { -it } else fadeAway,
         ) {
             Panel(activity, preferences, onDismiss, onSettings, onAbout)
         }
@@ -105,61 +122,68 @@ private fun Panel(
     onAbout: (AboutSection?) -> Unit,
 ) {
     val title = stringResource(R.string.extras_title)
-    var settingsOpen by rememberSaveable { mutableStateOf(false) }
-    var aboutOpen by rememberSaveable { mutableStateOf(false) }
-    Surface(
-        Modifier.fillMaxHeight().fillMaxWidth(0.85f).widthIn(max = 360.dp).semantics { paneTitle = title },
-        tonalElevation = 3.dp,
-        shadowElevation = 8.dp,
+    val spacing = Downwind.spacing
+    val first = remember { FocusRequester() }
+    // Focus starts at the first control, so a keyboard or switch user lands inside the panel.
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { first.requestFocus() }
+    }
+    val shape = RoundedCornerShape(topEnd = Radii.dock, bottomEnd = Radii.dock)
+    // Most of a narrow window, but never wider than 360 dp, however wide the window is.
+    val window = LocalWindowInfo.current.containerSize
+    val panelWidth = with(LocalDensity.current) { minOf((window.width * 0.85f).toDp(), 360.dp) }
+    Column(
+        Modifier.fillMaxHeight().width(panelWidth)
+            .semantics { paneTitle = title }
+            .frosted(shape, opacity = 0.985f)
+            // Focus can move around inside the panel, never out to the screen behind it.
+            .focusProperties { onExit = { cancelFocusChange() } }
+            .focusGroup()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
+            .verticalScroll(rememberScrollState())
+            .padding(spacing.l),
+        verticalArrangement = Arrangement.spacedBy(spacing.s),
     ) {
-        Column(
-            Modifier.windowInsetsPadding(
-                WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
-            ).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                // The pictorial logo appears only here, in its own colours: it is never tinted by the accent.
-                Image(painterResource(R.drawable.brand_logo), contentDescription = null, modifier = Modifier.size(64.dp))
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(
-                        stringResource(R.string.brand_wordmark),
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Hint(stringResource(R.string.extras_version, rememberVersion(activity)))
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(painterResource(R.drawable.ic_close), stringResource(R.string.extras_close))
-                }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // The pictorial logo appears only here, in its own colours: it is never tinted by the accent.
+            Image(painterResource(R.drawable.brand_logo), contentDescription = null, modifier = Modifier.size(64.dp))
+            Column(Modifier.weight(1f).padding(start = spacing.m)) {
+                Text(
+                    stringResource(R.string.brand_wordmark),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Hint(stringResource(R.string.extras_version, rememberVersion(activity)))
+                Hint(stringResource(R.string.about_status))
             }
-            SectionTitle(stringResource(R.string.profile_title))
-            ChoiceGroup(
-                ExperienceProfile.entries, preferences.profile ?: ExperienceProfile.SIMPLE,
-                label = { stringResource(it.title) },
-                onSelect = { preferences.profile = it },
-            )
-            HorizontalDivider()
-            val settings = stringResource(R.string.nav_settings)
-            OpenOrExpandRow(
-                settings, settingsOpen,
-                stringResource(if (settingsOpen) R.string.extras_hide else R.string.extras_show, settings),
-                onOpen = { onSettings(null) },
-                onToggle = { settingsOpen = !settingsOpen },
-            )
-            if (settingsOpen) SettingsCategory.entries.forEach { category ->
-                TextButton(onClick = { onSettings(category) }) { Text(stringResource(category.title)) }
-            }
-            val about = stringResource(R.string.nav_about)
-            OpenOrExpandRow(
-                about, aboutOpen,
-                stringResource(if (aboutOpen) R.string.extras_hide else R.string.extras_show, about),
-                onOpen = { onAbout(null) },
-                onToggle = { aboutOpen = !aboutOpen },
-            )
-            if (aboutOpen) AboutSection.entries.forEach { section ->
-                TextButton(onClick = { onAbout(section) }) { Text(stringResource(section.title)) }
+            IconButton(onClick = onDismiss, modifier = Modifier.focusRequester(first)) {
+                Icon(painterResource(R.drawable.ic_close), stringResource(R.string.extras_close))
             }
         }
+        Spacer(Modifier.height(spacing.xs))
+        SectionTitle(stringResource(R.string.profile_title))
+        SegmentedControl(
+            ExperienceProfile.entries, preferences.profile ?: ExperienceProfile.SIMPLE,
+            label = { stringResource(it.title) },
+            onSelect = { preferences.profile = it },
+        )
+        HorizontalDivider(Modifier.padding(vertical = spacing.s), color = Downwind.colors.hairline)
+        val settings = stringResource(R.string.nav_settings)
+        BranchTree(
+            title = settings, description = settings, onOpen = { onSettings(null) },
+            children = SettingsCategory.entries.map { category ->
+                val name = stringResource(category.title)
+                BranchItem(name, stringResource(R.string.tree_child_in, name, settings)) { onSettings(category) }
+            },
+        )
+        val about = stringResource(R.string.nav_about)
+        BranchTree(
+            title = about, description = about, onOpen = { onAbout(null) },
+            children = AboutSection.entries.map { section ->
+                val name = stringResource(section.title)
+                BranchItem(name, stringResource(R.string.tree_child_in, name, about)) { onAbout(section) }
+            },
+        )
     }
 }

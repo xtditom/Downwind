@@ -27,6 +27,14 @@ The script writes, all as lossless WebP:
 
 The adaptive icon background is plain black (`ic_launcher_background` in `values/colors.xml`), matching the approved black-background version. Rerunning the script reproduces the same bytes with the same Pillow version; compare against [outputs.sha256](outputs.sha256).
 
+## Font
+
+[prepare_font.py](prepare_font.py) subsets the Manrope variable font (Latin, Latin-1 and the interface's punctuation; the weight axis is kept) into `app/src/main/res/font/manrope.ttf` and copies the licence to `app/src/main/assets/licenses/Manrope-OFL.txt`. It refuses input whose SHA-256 differs from the pinned digests, and it writes the same bytes on every run. Provenance and licence terms: [release engine](../../docs/RELEASE_ENGINE.md#manrope-font). The upstream files are kept untracked under `.native-work/phase-1.2E.30C/manrope/`.
+
+```powershell
+.native-work\branding-venv\Scripts\python.exe -I tools\branding\prepare_font.py "<Manrope[wght].ttf>" "<OFL.txt>"
+```
+
 ## Rules
 
 - The logo keeps its original colours. It is never tinted by the accent colour or the theme.

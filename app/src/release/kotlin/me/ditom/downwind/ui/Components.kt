@@ -2,7 +2,6 @@ package me.ditom.downwind.ui
 
 import android.text.format.DateUtils
 import android.text.format.Formatter
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,7 +14,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -33,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import me.ditom.downwind.R
+import me.ditom.downwind.ui.components.LocalHaptics
 
 @Composable
 internal fun SectionTitle(text: String, modifier: Modifier = Modifier) {
@@ -97,9 +96,10 @@ internal fun <T> ChoiceGroup(
 
 @Composable
 internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val haptics = LocalHaptics.current
     Row(
         Modifier.fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = { haptics.toggle(it); onChange(it) })
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -128,23 +128,6 @@ internal fun ExpandableSection(
             Modifier.padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) { content() }
-    }
-}
-
-/** A row that opens something, with a separate control to list its shortcuts. */
-@Composable
-internal fun OpenOrExpandRow(
-    title: String, expanded: Boolean, expandLabel: String, onOpen: () -> Unit, onToggle: () -> Unit,
-) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f).clickable(role = Role.Button, onClick = onOpen).padding(vertical = 14.dp),
-        )
-        IconButton(onClick = onToggle) {
-            Icon(painterResource(R.drawable.ic_expand), expandLabel, Modifier.rotate(if (expanded) 180f else 0f))
-        }
     }
 }
 

@@ -20,6 +20,10 @@ private fun AccentChoice.presetSeed(): Int? = when (this) {
     AccentChoice.MONOCHROME, AccentChoice.CUSTOM -> null
 }
 
+/** The colour shown on the accent's swatch, or null for Monochrome. Custom shows its colour, or Aero Blue until one is set. */
+internal fun AccentChoice.swatchSeed(custom: Int?): Int? =
+    if (this == AccentChoice.CUSTOM) custom ?: AERO_BLUE_SEED else presetSeed()
+
 /**
  * Dynamic colour (when on and supported) replaces the accent. Otherwise the chosen preset or the custom colour is used.
  * Custom without a valid stored colour falls back to Aero Blue. Nothing stored is changed or discarded by this.
@@ -54,8 +58,11 @@ internal class AccentRoles(
 )
 
 private const val MAX_DARKENING = 0.12f
-private const val GRADIENT_HUE_SHIFT = -10f
-private const val GRADIENT_LIGHTNESS_STEP = 0.04f
+private const val GRADIENT_HUE_SHIFT = -6f
+private const val GRADIENT_LIGHTNESS_STEP = 0.03f
+
+/** Button fills keep this share of the seed's saturation, so the one coloured control on a graphite screen stays calm. */
+private const val FILL_SATURATION = 0.82f
 
 internal fun deriveAccent(seed: Int?, palette: Palette): AccentRoles {
     val surfaces = intArrayOf(palette.background, palette.surface, palette.raised)
@@ -71,7 +78,9 @@ internal fun deriveAccent(seed: Int?, palette: Palette): AccentRoles {
         )
     }
     val strong = ColorMath.ensureContrast(seed, ColorMath.TEXT_CONTRAST, *surfaces)
-    var fill = ColorMath.ensureContrast(seed, ColorMath.COMPONENT_CONTRAST, palette.background, palette.surface)
+    val hslSeed = ColorMath.toHsl(seed)
+    val calmSeed = ColorMath.fromHsl(hslSeed.h, hslSeed.s * FILL_SATURATION, hslSeed.l)
+    var fill = ColorMath.ensureContrast(calmSeed, ColorMath.COMPONENT_CONTRAST, palette.background, palette.surface)
     var onAccent = ColorMath.WHITE
     if (ColorMath.contrast(ColorMath.WHITE, fill) < ColorMath.TEXT_CONTRAST) {
         // Prefer a white label on a slightly deeper fill; lighter hues keep black text on their own colour.

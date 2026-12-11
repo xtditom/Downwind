@@ -1,0 +1,148 @@
+package me.ditom.downwind.ui.components
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import me.ditom.downwind.presentation.MotionLevel
+import me.ditom.downwind.presentation.animates
+import me.ditom.downwind.presentation.motionMillis
+import me.ditom.downwind.presentation.travels
+import me.ditom.downwind.ui.LocalExperience
+import me.ditom.downwind.ui.theme.Borders
+import me.ditom.downwind.ui.theme.Downwind
+import me.ditom.downwind.ui.theme.MinTouchTarget
+import me.ditom.downwind.ui.theme.MotionTokens
+import me.ditom.downwind.ui.theme.Radii
+
+/**
+ * One choice among a few short options, with a selection marker that slides to the new option. Under reduced motion
+ * the marker fades instead; with motion off it changes at once. The selected option is also the bolder label, so
+ * colour is not the only cue.
+ */
+@Composable
+internal fun <T> SegmentedControl(
+    options: List<T>,
+    selected: T,
+    label: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val motion = LocalExperience.current.motion
+    val haptics = LocalHaptics.current
+    val scheme = MaterialTheme.colorScheme
+    val colors = Downwind.colors
+    val shape = RoundedCornerShape(Radii.medium)
+    val millis = motionMillis(MotionTokens.TAB_INDICATOR, motion)
+    val slide = animateFloatAsState(
+        options.indexOf(selected).coerceAtLeast(0).toFloat(),
+        if (motion.travels) tween(millis, easing = FastOutSlowInEasing) else snap(),
+        label = "segment",
+    )
+    val fades = options.map {
+        animateFloatAsState(
+            if (it == selected) 1f else 0f,
+            if (motion == MotionLevel.REDUCED && motion.animates) tween(millis) else snap(),
+            label = "segmentFade",
+        )
+    }
+    val inset = 3.dp
+    fun DrawScope.marker(topLeft: Offset, box: Size, alpha: Float) {
+        val corner = CornerRadius((Radii.medium - inset).toPx())
+        // A neutral lift with a hairline of the accent: the accent marks the choice without filling it.
+        drawRoundRect(scheme.onSurface.copy(alpha = 0.10f), topLeft, box, corner, alpha = alpha)
+        drawRoundRect(scheme.primary.copy(alpha = 0.55f), topLeft, box, corner, style = Stroke(1.dp.toPx()), alpha = alpha)
+    }
+    fun Modifier.frame() = this.fillMaxWidth().clip(shape).background(scheme.surfaceVariant)
+        .border(Borders.hairline, colors.hairline, shape)
+    // At large font sizes the options no longer fit side by side without breaking words, so they stack.
+    if (LocalDensity.current.fontScale >= STACK_FROM_FONT_SCALE) {
+        Column(modifier.frame().selectableGroup()) {
+            options.forEach { option ->
+                val on = option == selected
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
+                        .drawBehind {
+                            val pad = inset.toPx()
+                            if (on) marker(Offset(pad, pad), Size(size.width - 2 * pad, size.height - 2 * pad), 1f)
+                        }
+                        .selectable(selected = on, role = Role.RadioButton) {
+                            if (!on) haptics.tick()
+                            onSelect(option)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        label(option), style = MaterialTheme.typography.labelLarge,
+                        color = if (on) scheme.onSurface else scheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        return
+    }
+    Row(
+        modifier.frame()
+            .drawBehind {
+                val pad = inset.toPx()
+                val width = size.width / options.size
+                val box = Size(width - 2 * pad, size.height - 2 * pad)
+                if (motion.travels) marker(Offset(slide.value * width + pad, pad), box, 1f)
+                else fades.forEachIndexed { index, fade ->
+                    if (fade.value > 0f) marker(Offset(index * width + pad, pad), box, fade.value)
+                }
+            }
+            .selectableGroup(),
+    ) {
+        options.forEach { option ->
+            val on = option == selected
+            Box(
+                Modifier.weight(1f).heightIn(min = MinTouchTarget)
+                    .selectable(selected = on, role = Role.RadioButton) {
+                        if (!on) haptics.tick()
+                        onSelect(option)
+                    }
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label(option),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (on) scheme.onSurface else scheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                )
+            }
+        }
+    }
+}
+
+private const val STACK_FROM_FONT_SCALE = 1.5f
