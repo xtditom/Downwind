@@ -12,7 +12,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -29,9 +28,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import me.ditom.downwind.R
 import me.ditom.downwind.ui.components.LocalHaptics
+import me.ditom.downwind.ui.theme.Downwind
 
 @Composable
 internal fun SectionTitle(text: String, modifier: Modifier = Modifier) {
@@ -51,20 +52,13 @@ internal fun Hint(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun EmptyState(title: String, hint: String, action: Pair<String, () -> Unit>? = null) {
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 48.dp),
+        Modifier.fillMaxWidth().padding(vertical = Downwind.spacing.xxl + Downwind.spacing.l),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(Downwind.spacing.s),
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Hint(hint)
         action?.let { (label, run) -> TextButton(onClick = run) { Text(label) } }
-    }
-}
-
-@Composable
-internal fun ItemCard(content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
     }
 }
 
@@ -80,9 +74,9 @@ internal fun <T> ChoiceGroup(
                 Modifier.fillMaxWidth()
                     .selectable(selected = option == selected, role = Role.RadioButton) { onSelect(option) }
                     .heightIn(min = 48.dp)
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = Downwind.spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(Downwind.spacing.m),
             ) {
                 RadioButton(selected = option == selected, onClick = null)
                 Column {
@@ -102,7 +96,7 @@ internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> U
             .toggleable(value = checked, role = Role.Switch, onValueChange = { haptics.toggle(it); onChange(it) })
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Downwind.spacing.m),
     ) {
         Text(label, Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = null)
@@ -125,8 +119,8 @@ internal fun ExpandableSection(
             Icon(painterResource(R.drawable.ic_expand), null, Modifier.rotate(if (expanded) 180f else 0f))
         }
         if (expanded) Column(
-            Modifier.padding(bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.padding(bottom = Downwind.spacing.s),
+            verticalArrangement = Arrangement.spacedBy(Downwind.spacing.s),
         ) { content() }
     }
 }
@@ -135,7 +129,7 @@ internal fun ExpandableSection(
 @Composable
 internal fun ConfirmDialog(
     title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit,
-    dismiss: String = "Keep",
+    dismiss: String = stringResource(R.string.dialog_keep),
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,

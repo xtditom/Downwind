@@ -97,9 +97,19 @@ Approved by the owner and built in stages, each reviewed before the next. **Stag
 - **Show thumbnails.** In Experience, on by default, in every profile, not part of Reset appearance. The hint names the host. Off removes the thumbnail box and cancels in-flight requests.
 - **Surfaces.** `frosted` can skip its rounded clip (`clipped = false`) and then draws fill and sheen along the shape. Large panels that animate must not be clipped: the Extras panel's clip cost each frame 7 to 9 ms of render and GPU time on the Infinix (measurement in [STATUS](STATUS.md)).
 
+### Implemented in Stage 4
+
+- **Downloads.** A Queue | History segmented control replaces the tab row; the default-tab logic is unchanged.
+- **Queue rows.** A hairline card per job: 96 dp thumbnail (when **Show thumbnails** is on), title, "quality · size" and a state chip (icon plus word; only the icon takes the status colour). Active jobs show the engine's real progress (a determinate bar with "X of Y · speed · time left", or an indeterminate bar when the engine reports none). Stopped jobs show the kept data as a determinate bar and text, the reason and one next step. Advanced and Full add the codec line, Full the stream IDs. The main action (Pause, Resume or Retry) is a visible button; Cancel, Remove, Move up and Move down sit in a labelled **More** menu. Every action keeps its earlier rule and confirmation ([QueueRules](../app/src/engine/kotlin/me/ditom/downwind/presentation/QueueRules.kt), JVM-tested).
+- **History rows.** Date groups (Today, Yesterday, Earlier this week, Earlier; calendar days in the device zone, [HistoryGroups](../app/src/engine/kotlin/me/ditom/downwind/presentation/HistoryGroups.kt)), then a card with thumbnail, title, "format · size" and the completion time. A missing file shows a **File missing** chip, a dimmed thumbnail and disables Open and Share; an unverifiable one shows **Could not verify**. Advanced and Full add the codec line and file name, Full the media type. **Remove from history** is in the More menu and still says the file stays.
+- **About, Privacy Policy and Licenses** are three pages. Extras opens each directly and Back returns to where it came from (About when opened from About). About shows the product name, version, status, the project license statement and the repository, with rows to the other two. **Privacy Policy** is marked as a provisional summary: no formal policy is published. It states what is on the device, each network destination (YouTube, `i.ytimg.com` only with Show thumbnails on, GitHub only for engine updates) and what is stored and backed up. **Licenses** lists the components in the APK with their versions and license names, and opens the license texts the APK already carries; it states that the notice review is unfinished and lists what is not reviewed (AndroidX and Compose; the logo's authorship and license). Nothing is a legal conclusion. A link to a formal document appears only when [DocumentLinks](../app/src/release/kotlin/me/ditom/downwind/ui/DocumentLinks.kt) holds one; today only the repository.
+- **Density** now reaches every screen through the spacing tokens, the new ones included (Home already did).
+- **Strings.** The Queue, History, About, Privacy, Licenses and dialog texts are resources. Not moved: the Home and Engine view-model messages and the notification text (shared with the foreground service and kept identical).
+- **Weight.** No clip on animated panels; rows animate placement only (`animateItem`), snapping when motion is reduced.
+
 ### Still to build
 
-Stage 4: Queue, History, About, Privacy Policy and Licenses pages. Stage 5: consistency, accessibility, performance and device verification. The density setting reaches Home, Downloads, Queue and History only when those screens move to the spacing tokens.
+Stage 5: consistency, accessibility (TalkBack, keyboard traversal), performance and device verification, the remaining string migration, and a Welcome check on a non-owner installation.
 
 ### Provisional
 

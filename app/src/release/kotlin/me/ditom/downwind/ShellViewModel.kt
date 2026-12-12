@@ -11,7 +11,7 @@ import me.ditom.downwind.presentation.DownloadsTab
 internal enum class Primary { HOME, DOWNLOADS }
 
 /** A full screen opened over the primary destination. */
-internal enum class Overlay { NONE, SETTINGS, ABOUT }
+internal enum class Overlay { NONE, SETTINGS, ABOUT, PRIVACY, LICENSES }
 
 internal enum class SettingsCategory { APPEARANCE, EXPERIENCE, ENGINE }
 
@@ -35,6 +35,7 @@ internal class ShellViewModel(private val saved: SavedStateHandle) : ViewModel()
         private set
     var extrasOpen by mutableStateOf(saved.get<Boolean>(EXTRAS) == true)
         private set
+    private var legalFromAbout = saved.get<Boolean>(FROM_ABOUT) == true
 
     fun openHome() {
         close()
@@ -63,7 +64,19 @@ internal class ShellViewModel(private val saved: SavedStateHandle) : ViewModel()
 
     fun openSettings(at: SettingsCategory? = null) = open(Overlay.SETTINGS, at, null)
 
-    fun openAbout(at: AboutSection? = null) = open(Overlay.ABOUT, null, at)
+    /**
+     * The About page, or straight to a part of it: Privacy Policy and Licenses are pages of their own, and Source code
+     * is the part of About that holds the link. A page opened from About returns to About; from Extras it returns to
+     * the screen underneath.
+     */
+    fun openAbout(at: AboutSection? = null) = when (at) {
+        AboutSection.PRIVACY -> open(Overlay.PRIVACY, null, null, fromAbout = false)
+        AboutSection.LICENSE -> open(Overlay.LICENSES, null, null, fromAbout = false)
+        else -> open(Overlay.ABOUT, null, at)
+    }
+
+    /** Privacy Policy or Licenses, opened from the About page. */
+    fun openLegal(page: Overlay) = open(page, null, null, fromAbout = true)
 
     /** The requested category was scrolled to. */
     fun categoryShown() {
@@ -80,9 +93,15 @@ internal class ShellViewModel(private val saved: SavedStateHandle) : ViewModel()
 
     fun closeExtras() = extras(false)
 
-    fun closeOverlay() = open(Overlay.NONE, null, null)
+    /** Back from a legal page opened from About returns to About; anything else returns to the screen underneath. */
+    fun closeOverlay() {
+        if (legalFromAbout && (overlay == Overlay.PRIVACY || overlay == Overlay.LICENSES)) open(Overlay.ABOUT, null, null)
+        else open(Overlay.NONE, null, null)
+    }
 
-    private fun open(next: Overlay, at: SettingsCategory?, about: AboutSection?) {
+    private fun open(next: Overlay, at: SettingsCategory?, about: AboutSection?, fromAbout: Boolean = false) {
+        legalFromAbout = fromAbout
+        saved[FROM_ABOUT] = fromAbout
         extras(false)
         category = at
         section = about
@@ -92,7 +111,8 @@ internal class ShellViewModel(private val saved: SavedStateHandle) : ViewModel()
         saved[SECTION] = about?.name
     }
 
-    private fun close() = closeOverlay()
+    /** Leaves any overlay for the primary screen, whatever opened it. */
+    private fun close() = open(Overlay.NONE, null, null)
 
     private fun extras(open: Boolean) {
         extrasOpen = open
@@ -109,5 +129,6 @@ internal class ShellViewModel(private val saved: SavedStateHandle) : ViewModel()
         const val CATEGORY = "category"
         const val SECTION = "section"
         const val EXTRAS = "extras"
+        const val FROM_ABOUT = "legalFromAbout"
     }
 }

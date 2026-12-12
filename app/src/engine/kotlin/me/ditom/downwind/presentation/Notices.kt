@@ -1,0 +1,66 @@
+package me.ditom.downwind.presentation
+
+/** Where the text of a license that the app package carries can be read. */
+internal sealed interface NoticeSource {
+    /** A file under the app's assets. */
+    data class Asset(val path: String) : NoticeSource
+
+    /** A file inside the bundled Python packages (`assets/python-wheels.zip`). */
+    data class Wheel(val entry: String) : NoticeSource
+}
+
+internal class NoticeText(val label: String, val source: NoticeSource)
+
+/**
+ * One bundled component, with the license as the project's own records or the component's bundled files state it. A
+ * component with no [texts] has no license text in the app package. This is a record of what is known, not a legal
+ * review: that review is still open ([docs/RELEASE_ENGINE.md]).
+ */
+internal class Notice(
+    val name: String,
+    val version: String?,
+    val license: String,
+    val texts: List<NoticeText> = emptyList(),
+)
+
+/** The facts behind the in-app Licenses page. Versions are the project's pins, checked against the build file by a test. */
+internal object Notices {
+    val bundled: List<Notice> = listOf(
+        Notice(
+            "Python (CPython)", "3.14.10", "Python Software Foundation License",
+            listOf(NoticeText("License", NoticeSource.Asset("python-probe/lib/python3.14/LICENSE.txt"))),
+        ),
+        Notice(
+            "FFmpeg and FFprobe", "8.1.4", "LGPL 2.1 or later (the build configuration disables GPL, version 3 and nonfree parts)",
+            listOf(
+                NoticeText("COPYING.LGPLv2.1", NoticeSource.Asset("ffmpeg-licenses/COPYING.LGPLv2.1")),
+                NoticeText("LICENSE.md", NoticeSource.Asset("ffmpeg-licenses/LICENSE.md")),
+            ),
+        ),
+        Notice(
+            "OpenSSL", "3.5.10", "Apache License 2.0, with the BeeWare MIT notice for the Android build recipe",
+            listOf(
+                NoticeText("LICENSE.txt", NoticeSource.Asset("openssl-licenses/LICENSE.txt")),
+                NoticeText("BeeWare-LICENSE", NoticeSource.Asset("openssl-licenses/BeeWare-LICENSE")),
+                NoticeText("ACKNOWLEDGEMENTS.md", NoticeSource.Asset("openssl-licenses/ACKNOWLEDGEMENTS.md")),
+            ),
+        ),
+        Notice(
+            "yt-dlp", "2026.11.23", "Unlicense, as declared in the bundled package",
+            listOf(NoticeText("LICENSE", NoticeSource.Wheel("yt_dlp-2026.11.23.dist-info/licenses/LICENSE"))),
+        ),
+        Notice(
+            "yt-dlp-ejs", "0.8.0", "Unlicense AND MIT AND ISC, as declared in the bundled package",
+            listOf(NoticeText("LICENSE", NoticeSource.Wheel("yt_dlp_ejs-0.8.0.dist-info/licenses/LICENSE"))),
+        ),
+        Notice(
+            "certifi", "2026.11.20", "MPL-2.0, as declared in the bundled package",
+            listOf(NoticeText("LICENSE", NoticeSource.Wheel("certifi-2026.11.20.dist-info/licenses/LICENSE"))),
+        ),
+        Notice(
+            "Manrope (font, Latin subset)", null, "SIL Open Font License 1.1",
+            listOf(NoticeText("OFL.txt", NoticeSource.Asset("licenses/Manrope-OFL.txt"))),
+        ),
+        Notice("Material Symbols (four icons)", null, "Apache License 2.0, Copyright Google LLC. The license text is not bundled yet."),
+    )
+}

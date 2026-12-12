@@ -60,7 +60,7 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
     }
 
     fun openFailed() {
-        report = "Android could not open this file. It may have been moved or deleted."
+        report = getApplication<Application>().getString(R.string.library_open_failed)
         refreshFiles()
     }
 

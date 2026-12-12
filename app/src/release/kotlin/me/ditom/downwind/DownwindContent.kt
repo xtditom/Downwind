@@ -80,6 +80,8 @@ import me.ditom.downwind.ui.AboutScreen
 import me.ditom.downwind.ui.ActiveDownloadStrip
 import me.ditom.downwind.ui.DockActions
 import me.ditom.downwind.ui.DownloadsScreen
+import me.ditom.downwind.ui.LicensesScreen
+import me.ditom.downwind.ui.PrivacyScreen
 import me.ditom.downwind.ui.ExtrasPanel
 import me.ditom.downwind.ui.FloatingDock
 import me.ditom.downwind.ui.HomeScreen
@@ -198,6 +200,8 @@ private fun Shell(
         if (shell.overlay == Overlay.NONE) {
             screens.removeState(Overlay.SETTINGS.name)
             screens.removeState(Overlay.ABOUT.name)
+            screens.removeState(Overlay.PRIVACY.name)
+            screens.removeState(Overlay.LICENSES.name)
         }
     }
     BackHandler(
@@ -254,8 +258,12 @@ private fun Shell(
                         title = {
                             Text(
                                 stringResource(
-                                    if (shell.overlay == Overlay.SETTINGS) R.string.nav_settings
-                                    else R.string.nav_about,
+                                    when (shell.overlay) {
+                                        Overlay.SETTINGS -> R.string.nav_settings
+                                        Overlay.PRIVACY -> R.string.about_privacy
+                                        Overlay.LICENSES -> R.string.about_license
+                                        else -> R.string.nav_about
+                                    },
                                 ),
                             )
                         },
@@ -321,7 +329,13 @@ private fun Shell(
                             when (screen) {
                                 Overlay.SETTINGS.name ->
                                     SettingsScreen(engine, preferences, shell.category, shell::categoryShown)
-                                Overlay.ABOUT.name -> AboutScreen(activity, shell.section, shell::sectionShown)
+                                Overlay.ABOUT.name -> AboutScreen(
+                                    activity, shell.section, shell::sectionShown,
+                                    onPrivacy = { shell.openLegal(Overlay.PRIVACY) },
+                                    onLicenses = { shell.openLegal(Overlay.LICENSES) },
+                                )
+                                Overlay.PRIVACY.name -> PrivacyScreen(activity)
+                                Overlay.LICENSES.name -> LicensesScreen(activity)
                                 Primary.HOME.name ->
                                     HomeScreen(activity, home, preferences, onAdded = added)
                                 else -> DownloadsScreen(

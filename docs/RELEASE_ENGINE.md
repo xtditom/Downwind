@@ -13,7 +13,7 @@ Debug keeps the placeholder UI, the probes and the reference runtimes.
 | Blocker | State |
 | --- | --- |
 | Release signing | No key or signing configuration. Key custody and signature schemes are an owner decision. |
-| Licenses and notices | Not reviewed. The APK carries the CPython, FFmpeg, OpenSSL, yt-dlp, EJS and certifi license files, but shows none of them in the app, and no notice was checked for AndroidX or Guava. GPL-3.0 is still a proposal. Four [icons](#bundled-icons) also need their notice. The pictorial logo's licence is **unconfirmed and stays open until the owner confirms it**. The [Manrope](#manrope-font) notice ships in the APK but is not yet shown in the app. |
+| Licenses and notices | Not reviewed. The APK carries the CPython, FFmpeg, OpenSSL, yt-dlp, EJS and certifi license files, and since 1.2E.30C Stage 4 the in-app Licenses page lists these components with their versions and opens the texts the APK carries (the Manrope text too); the page says the review is unfinished. The review itself is not done: no notice was checked for AndroidX, Compose or Guava, and the exact FFmpeg, OpenSSL and wheel texts were read from the bundled files, not compared with upstream again. GPL-3.0 is still a proposal. Four [icons](#bundled-icons) also need their notice. The pictorial logo's licence is **unconfirmed and stays open until the owner confirms it**. |
 | Android 10 with the real engine | Not run. Only the refusal path ran on API 29, on x86_64 ([below](#android-compatibility-phase-12e26)). |
 | 16 KB page size | Static check only. No 16 KB device or emulator ran the app. |
 | Android 14 and later | Foreground-service time limits are untested. The test device is API 33. |
@@ -44,7 +44,7 @@ Bundled in 1.2E.30C Stage 2 for headings, the wordmark and labels; the body text
 | Source | [google/fonts](https://github.com/google/fonts), commit `b31870aff700ab7a1d74fa0c6887d95beb9e0037`, `ofl/manrope/Manrope[wght].ttf` (git blob `75274da5…` matches the GitHub listing), SHA-256 `3ae11c49db0455a3cc33e37d380f20fdb8c7f8b41dc07625c177e3d87a9d6ae6`. METADATA.pb names the designer Mikhail Sharanda, upstream [googlefonts/manrope](https://github.com/googlefonts/manrope), weight axis 200 to 800. |
 | Licence | SIL Open Font License 1.1, "Copyright 2018 The Manrope Project Authors". The text declares **no Reserved Font Name**, so a subset may keep the name. SHA-256 of OFL.txt `58172e0c0fac2cda8a37b348164bb55e44b0e69051e557e92b1d3f6910141f7b`; the unchanged text is in the APK at `assets/licenses/Manrope-OFL.txt`. The font is not sold on its own. |
 | Modification | Subset with fonttools to Basic Latin, Latin-1 and a few punctuation marks; weight axis and the name table (copyright, licence) kept. 57,292 bytes, SHA-256 `cc8eadb5554dc68f1b67deac6ee65305311fa0b5f2d5fd960412b595c8b618c9`, reproducible with [prepare_font.py](../tools/branding/prepare_font.py). |
-| Gap | The authenticity of the upstream file rests on the repository commit and the hashes above; no signature exists. The in-app Licenses page is Stage 4. This is a review of the terms as read, not legal advice. |
+| Gap | The authenticity of the upstream file rests on the repository commit and the hashes above; no signature exists. The in-app Licenses page (Stage 4) shows this notice. This is a review of the terms as read, not legal advice. |
 
 ## Size
 

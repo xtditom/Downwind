@@ -3,10 +3,8 @@ package me.ditom.downwind.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -16,9 +14,10 @@ import me.ditom.downwind.LibraryViewModel
 import me.ditom.downwind.R
 import me.ditom.downwind.presentation.DownloadsTab
 import me.ditom.downwind.presentation.defaultTab
+import me.ditom.downwind.ui.components.SegmentedControl
+import me.ditom.downwind.ui.theme.Downwind
 
 /** Queue and History under two tabs. The tab is chosen on entry and then stays where the user puts it. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DownloadsScreen(
     activity: ComponentActivity,
@@ -34,17 +33,12 @@ internal fun DownloadsScreen(
     val shown = tab ?: DownloadsTab.QUEUE
     val tabs = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
-        PrimaryTabRow(selectedTabIndex = shown.ordinal) {
-            DownloadsTab.entries.forEach { item ->
-                Tab(
-                    selected = shown == item,
-                    onClick = { onTab(item) },
-                    text = {
-                        Text(stringResource(if (item == DownloadsTab.QUEUE) R.string.tab_queue else R.string.tab_history))
-                    },
-                )
-            }
-        }
+        SegmentedControl(
+            DownloadsTab.entries, shown,
+            label = { stringResource(if (it == DownloadsTab.QUEUE) R.string.tab_queue else R.string.tab_history) },
+            onSelect = onTab,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Downwind.spacing.l, vertical = Downwind.spacing.s),
+        )
         tabs.SaveableStateProvider(shown.name) {
             when (shown) {
                 DownloadsTab.QUEUE -> QueueScreen(model, onHome)
