@@ -110,11 +110,21 @@ Approved by the owner and built in stages, each reviewed before the next. **Stag
 ### Stage 5A: verification and consistency (no visual change)
 
 - **Strings.** The Home and Engine view-model messages and the notification progress labels and stop reasons are resources with unchanged text (`StageFiveTest` pins the moved text to the earlier literals). Left as literals on purpose, because they are Context-free, JVM-tested and feed the notification's final text: `DownloadResult.describe`, `TransferFailure.message`, `notStartedMessage` (in `DownloadManager`), the duration units and the license descriptions in `Notices.kt`. Engine-supplied update failure text is shown as received.
-- **Findings left for the owner-led visual stage** (nothing was changed for them): the selection bar keeps the earlier video choice after the picker is switched to Audio only until a row is picked; the Custom accent slider is a plain slider, not a hue strip; the Appearance preview's mini dock exposes "Home", "Downloads" and "Extras" labels to accessibility services (a second set of navigation labels on the Settings page); rows with identical titles give identical action descriptions ("Open: Title"); the keyboard reaches the Status glyph after Paste although it sits at the top of Home; the dock items report accessibility bounds of about 124 by 22 dp although the touch area is larger (TalkBack and Accessibility Scanner not run); landscape clips the lower Extras tree until scrolled; wide windows (about 617 dp) use the rail but do not cap the content width.
+- **Findings of this stage** (all but the last two were fixed in Stage 5B, below): the selection bar kept the earlier video choice after switching to Audio only; the Custom accent slider is a plain slider, not a hue strip (deferred); the Appearance preview was reported to expose navigation labels; rows with identical titles gave identical action descriptions; the keyboard reached the Status glyph after Paste; the dock was reported at about 22 dp of accessibility height; landscape clipped the lower Extras tree; wide windows (about 617 dp) use the rail but do not cap the content width (deferred).
+
+### Stage 5B: corrections (no visual redesign)
+
+- **Selection follows the picker.** Switching Video and Audio only now moves the selection with it: to the choice last made in that kind, otherwise that kind's default (`choiceForKind`). The summary bar, the Review sheet and the queued download read the one selection, so they cannot disagree.
+- **Keyboard order.** The top bar (Back or the Status glyph) is placed before the Scaffold in the tree, so Tab meets it first, as the eye does. Home: Status, link field, Paste, then the dock; Settings and the information pages: Back first.
+- **Appearance preview.** Its pieces are neither in the accessibility tree (one description for the whole picture, as before) nor reachable by keyboard (`canFocus = false`).
+- **Row actions.** History actions say "title, quality, completed time"; Queue actions say "title, quality" ("Open: Me at the zoo, Low 240p · MP4, completed Dec 12, 1:15 PM").
+- **Extras in landscape.** A window at least 640 dp wide and under 520 dp high, at font scale below 1.3, shows the panel in three columns (identity and profile, Settings tree, About tree, up to 720 dp wide), so nothing needs scrolling. Larger fonts keep the single scrolling column; its end was reached by scrolling on the device.
+- **Dock size.** The cell height is now set before the touch and semantics modifiers, so both cover the whole 56 dp cell. The "22 dp" bounds seen earlier come from `uiautomator`, which clips every node of every window 108 px short of the screen edge (the Extras scrim in landscape ends 108 px before the right edge too); the visual dock, 142 px (55 dp) tall, and the working touch area agree. TalkBack was not run.
+- **Left for later milestones:** the Custom accent slider's look; the three-column panel's use of wide space; everything in the owner-led visual stage.
 
 ### Still to build
 
-A Welcome check on a non-owner installation, a TalkBack pass, offline thumbnail failure and retry on a device, the Realme C25s run, and the owner-led visual refinement stage.
+A TalkBack pass, the Realme C25s run, and the owner-led visual refinement stage.
 
 ### Provisional
 

@@ -195,7 +195,8 @@ private fun QueueEntry(
             reasonMessage(LocalContext.current, record.reason)?.let { Hint(it) }
             nextStep(phase, record.reason)?.let { Hint(stringResource(it.text)) }
         }
-        QueueActions(model, id, title, queueActions(phase, active != null, stopping, movable, first, last), onCancel, onRemove)
+        val subject = stringResource(R.string.row_subject_queue, title, storedTitle(record.format, experience.terminology))
+        QueueActions(model, id, subject, queueActions(phase, active != null, stopping, movable, first, last), onCancel, onRemove)
     }
 }
 

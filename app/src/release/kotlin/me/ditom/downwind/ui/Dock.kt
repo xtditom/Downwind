@@ -213,10 +213,12 @@ private fun DockItem(
     val action = if (selected == null) Modifier.clickable(role = Role.Button, onClick = onClick)
     else Modifier.selectable(selected = selected, role = Role.Tab, onClick = onClick)
     Column(
-        modifier.then(if (focus != null) Modifier.focusRequester(focus).focusable() else Modifier)
+        // The size comes first, so the touch area and the semantics bounds are the whole 56 dp cell.
+        modifier.heightIn(min = 56.dp)
+            .then(if (focus != null) Modifier.focusRequester(focus).focusable() else Modifier)
             .then(action)
             .semantics(mergeDescendants = true) { contentDescription = description }
-            .heightIn(min = 56.dp).padding(vertical = 8.dp),
+            .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

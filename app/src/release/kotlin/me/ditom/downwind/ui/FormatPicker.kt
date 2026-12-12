@@ -74,7 +74,7 @@ internal fun FormatPicker(model: HomeViewModel, listing: YouTubeListing) {
                 options = Kind.entries,
                 selected = kind,
                 label = { stringResource(if (it == Kind.VIDEO) R.string.format_video else R.string.format_audio) },
-                onSelect = { kind = it },
+                onSelect = { kind = it; model.selectKind(it == Kind.AUDIO) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }

@@ -248,104 +248,108 @@ private fun Shell(
     }
 
     Box(Modifier.fillMaxSize()) {
-        Scaffold(
+        // The bar is placed before the Scaffold, so keyboard focus meets its controls (Back, Status) first, as the eye does.
+        Column(
             // While the panel is over it, the screen behind is not offered to accessibility services.
-            modifier = Modifier.fillMaxSize()
-                .then(if (shell.extrasOpen) Modifier.clearAndSetSemantics {} else Modifier),
-            topBar = {
-                when {
-                    shell.overlay != Overlay.NONE -> TopAppBar(
-                        title = {
-                            Text(
-                                stringResource(
-                                    when (shell.overlay) {
-                                        Overlay.SETTINGS -> R.string.nav_settings
-                                        Overlay.PRIVACY -> R.string.about_privacy
-                                        Overlay.LICENSES -> R.string.about_license
-                                        else -> R.string.nav_about
-                                    },
-                                ),
-                            )
-                        },
-                        navigationIcon = {
-                            IconButton(onClick = shell::closeOverlay) {
-                                Icon(painterResource(R.drawable.ic_back), stringResource(R.string.nav_back))
-                            }
-                        },
-                        colors = barColors(),
-                    )
-                    shell.primary == Primary.HOME -> CenterAlignedTopAppBar(
-                        title = { Text(stringResource(R.string.brand_wordmark), style = MaterialTheme.typography.titleLarge) },
-                        actions = { StatusButton(level) { status = true } },
-                        colors = barColors(),
-                    )
-                    else -> TopAppBar(
-                        title = { Text(stringResource(R.string.nav_downloads)) },
-                        colors = barColors(),
-                    )
-                }
-            },
-            snackbarHost = {
-                SnackbarHost(snackbars) { data ->
-                    Snackbar(
-                        data,
-                        shape = RoundedCornerShape(Radii.medium),
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        actionColor = Downwind.colors.accentStrong,
-                        dismissActionContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-            contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout),
-            bottomBar = {
-                if (!rail && primaryShown && !keyboard) Column(
-                    Modifier.fillMaxWidth().windowInsetsPadding(
-                        WindowInsets.navigationBars.union(WindowInsets.displayCutout)
-                            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
-                    ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    strip?.let { ActiveDownloadStrip(it, openQueue) }
-                    FloatingDock(shell.primary, jobs, dock)
-                }
-            },
-        ) { padding ->
-            Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
-                if (rail && primaryShown) {
-                    SideDock(shell.primary, jobs, dock)
-                }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    // One key per screen, so no two states of the fade ever share saved state.
-                    Crossfade(
-                        targetState = if (primaryShown) shell.primary.name else shell.overlay.name,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        animationSpec = if (experience.motion == MotionLevel.NONE) snap()
-                        else tween(motionMillis(MotionTokens.SCREEN_TRANSITION, experience.motion)),
-                        label = "screen",
-                    ) { screen ->
-                        // Each screen keeps its own scroll position while another is shown.
-                        screens.SaveableStateProvider(screen) {
-                            when (screen) {
-                                Overlay.SETTINGS.name ->
-                                    SettingsScreen(engine, preferences, shell.category, shell::categoryShown)
-                                Overlay.ABOUT.name -> AboutScreen(
-                                    activity, shell.section, shell::sectionShown,
-                                    onPrivacy = { shell.openLegal(Overlay.PRIVACY) },
-                                    onLicenses = { shell.openLegal(Overlay.LICENSES) },
-                                )
-                                Overlay.PRIVACY.name -> PrivacyScreen(activity)
-                                Overlay.LICENSES.name -> LicensesScreen(activity)
-                                Primary.HOME.name ->
-                                    HomeScreen(activity, home, preferences, onAdded = added)
-                                else -> DownloadsScreen(
-                                    activity, library, shell.tab, shell::selectTab, onHome = shell::openHome,
-                                )
+            Modifier.fillMaxSize().then(if (shell.extrasOpen) Modifier.clearAndSetSemantics {} else Modifier),
+        ) {
+            when {
+                shell.overlay != Overlay.NONE -> TopAppBar(
+                    title = {
+                        Text(
+                            stringResource(
+                                when (shell.overlay) {
+                                    Overlay.SETTINGS -> R.string.nav_settings
+                                    Overlay.PRIVACY -> R.string.about_privacy
+                                    Overlay.LICENSES -> R.string.about_license
+                                    else -> R.string.nav_about
+                                },
+                            ),
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = shell::closeOverlay) {
+                            Icon(painterResource(R.drawable.ic_back), stringResource(R.string.nav_back))
+                        }
+                    },
+                    colors = barColors(),
+                )
+                shell.primary == Primary.HOME -> CenterAlignedTopAppBar(
+                    title = { Text(stringResource(R.string.brand_wordmark), style = MaterialTheme.typography.titleLarge) },
+                    actions = { StatusButton(level) { status = true } },
+                    colors = barColors(),
+                )
+                else -> TopAppBar(
+                    title = { Text(stringResource(R.string.nav_downloads)) },
+                    colors = barColors(),
+                )
+            }
+            Scaffold(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                snackbarHost = {
+                    SnackbarHost(snackbars) { data ->
+                        Snackbar(
+                            data,
+                            shape = RoundedCornerShape(Radii.medium),
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            actionColor = Downwind.colors.accentStrong,
+                            dismissActionContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                // The bar above has taken the top inset.
+                contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                bottomBar = {
+                    if (!rail && primaryShown && !keyboard) Column(
+                        Modifier.fillMaxWidth().windowInsetsPadding(
+                            WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+                                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                        ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        strip?.let { ActiveDownloadStrip(it, openQueue) }
+                        FloatingDock(shell.primary, jobs, dock)
+                    }
+                },
+            ) { padding ->
+                Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+                    if (rail && primaryShown) {
+                        SideDock(shell.primary, jobs, dock)
+                    }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        // One key per screen, so no two states of the fade ever share saved state.
+                        Crossfade(
+                            targetState = if (primaryShown) shell.primary.name else shell.overlay.name,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            animationSpec = if (experience.motion == MotionLevel.NONE) snap()
+                            else tween(motionMillis(MotionTokens.SCREEN_TRANSITION, experience.motion)),
+                            label = "screen",
+                        ) { screen ->
+                            // Each screen keeps its own scroll position while another is shown.
+                            screens.SaveableStateProvider(screen) {
+                                when (screen) {
+                                    Overlay.SETTINGS.name ->
+                                        SettingsScreen(engine, preferences, shell.category, shell::categoryShown)
+                                    Overlay.ABOUT.name -> AboutScreen(
+                                        activity, shell.section, shell::sectionShown,
+                                        onPrivacy = { shell.openLegal(Overlay.PRIVACY) },
+                                        onLicenses = { shell.openLegal(Overlay.LICENSES) },
+                                    )
+                                    Overlay.PRIVACY.name -> PrivacyScreen(activity)
+                                    Overlay.LICENSES.name -> LicensesScreen(activity)
+                                    Primary.HOME.name ->
+                                        HomeScreen(activity, home, preferences, onAdded = added)
+                                    else -> DownloadsScreen(
+                                        activity, library, shell.tab, shell::selectTab, onHome = shell::openHome,
+                                    )
+                                }
                             }
                         }
+                        // With a side rail the strip sits under the content, where a bottom dock would have had it.
+                        if (rail) strip?.let { ActiveDownloadStrip(it, openQueue) }
                     }
-                    // With a side rail the strip sits under the content, where a bottom dock would have had it.
-                    if (rail) strip?.let { ActiveDownloadStrip(it, openQueue) }
                 }
             }
         }

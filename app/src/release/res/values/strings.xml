@@ -287,6 +287,8 @@
     <string name="action_down">Move down</string>
     <string name="action_more">More</string>
     <string name="action_for">%1$s: %2$s</string>
+    <string name="row_subject_history">%1$s, %2$s, completed %3$s</string>
+    <string name="row_subject_queue">%1$s, %2$s</string>
     <string name="action_more_for">More actions: %1$s</string>
 
     <!-- Downloads: History -->

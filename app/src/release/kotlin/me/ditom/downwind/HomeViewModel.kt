@@ -24,6 +24,7 @@ import me.ditom.downwind.engine.YouTubeFormat
 import me.ditom.downwind.engine.YouTubeListing
 import me.ditom.downwind.engine.shareArrival
 import me.ditom.downwind.presentation.defaultChoice
+import me.ditom.downwind.presentation.choiceForKind
 
 internal sealed interface Lookup {
     data object Idle : Lookup
@@ -140,15 +141,34 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
             is ListingResult.Failed -> Lookup.Failed(result.reason.message(app))
             is ListingResult.Found -> {
                 // Chosen once, when the listing arrives. A profile change never reselects.
-                selected = defaultChoice(result.listing.metadata.formats)
+                lastVideo = null
+                lastAudio = null
+                selected = defaultChoice(result.listing.metadata.formats)?.also(::remember)
                 Lookup.Ready(result.listing)
             }
         }
     }
 
+    private var lastVideo: YouTubeFormat? = null
+    private var lastAudio: YouTubeFormat? = null
+
+    private fun remember(format: YouTubeFormat) {
+        if (format.videoCodec == null) lastAudio = format else lastVideo = format
+    }
+
     fun select(format: YouTubeFormat) {
         val listing = (lookup as? Lookup.Ready)?.listing ?: return
-        if (format in listing.metadata.formats) selected = format
+        if (format in listing.metadata.formats) {
+            selected = format
+            remember(format)
+        }
+    }
+
+    /** The picker was switched to Audio only or to Video: the selection moves with it, so nothing stale stays shown. */
+    fun selectKind(audio: Boolean) {
+        val listing = (lookup as? Lookup.Ready)?.listing ?: return
+        val choice = choiceForKind(listing.metadata.formats, audio, if (audio) lastAudio else lastVideo) ?: return
+        selected = choice
     }
 
     fun toggleTemporaryAdvanced() {

@@ -124,6 +124,10 @@ private fun HistoryRow(activity: ComponentActivity, model: LibraryViewModel, ent
     val experience = LocalExperience.current
     val spacing = Downwind.spacing
     val title = entry.title
+    // What a screen reader says about this row's actions: the title alone repeats when one video is saved twice.
+    val subject = stringResource(
+        R.string.row_subject_history, title, storedTitle(entry.format, experience.terminology), dateTime(entry.completedAtMillis),
+    )
     Column(
         Modifier.fillMaxWidth().hairlineCard(RoundedCornerShape(Radii.medium)).padding(spacing.m),
         verticalArrangement = Arrangement.spacedBy(spacing.s),
@@ -156,11 +160,11 @@ private fun HistoryRow(activity: ComponentActivity, model: LibraryViewModel, ent
             val open = stringResource(R.string.history_open)
             val share = stringResource(R.string.history_share)
             RowAction(
-                open, stringResource(R.string.action_for, open, title), enabled = !missing, emphasised = true,
+                open, stringResource(R.string.action_for, open, subject), enabled = !missing, emphasised = true,
                 onClick = { start(activity, model, Intent(Intent.ACTION_VIEW).setDataAndType(entry.uri.toUri(), entry.mimeType)) },
             )
             RowAction(
-                share, stringResource(R.string.action_for, share, title), enabled = !missing,
+                share, stringResource(R.string.action_for, share, subject), enabled = !missing,
                 onClick = {
                     val uri = entry.uri.toUri()
                     val send = Intent(Intent.ACTION_SEND).setType(entry.mimeType).putExtra(Intent.EXTRA_STREAM, uri)
@@ -172,8 +176,8 @@ private fun HistoryRow(activity: ComponentActivity, model: LibraryViewModel, ent
             )
             val remove = stringResource(R.string.history_remove)
             RowMenu(
-                stringResource(R.string.action_more), stringResource(R.string.action_more_for, title),
-                listOf(MenuEntry(remove, stringResource(R.string.action_for, remove, title), true, onRemove)),
+                stringResource(R.string.action_more), stringResource(R.string.action_more_for, subject),
+                listOf(MenuEntry(remove, stringResource(R.string.action_for, remove, subject), true, onRemove)),
             )
         }
     }

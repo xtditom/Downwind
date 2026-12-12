@@ -55,14 +55,28 @@ internal fun formatGroups(formats: List<YouTubeFormat>): List<FormatGroup> {
  */
 internal fun defaultChoice(formats: List<YouTubeFormat>): YouTubeFormat? {
     val video = formats.filter { it.videoCodec != null }
-    if (video.isEmpty()) {
-        return formats.firstOrNull { it.recommended && it.audio == AudioCodec.AAC_LC } ?: formats.firstOrNull()
-    }
+    if (video.isEmpty()) return defaultAudioChoice(formats)
     val playable = video.filter { it.playable }.ifEmpty { video }
     val candidates = playable.filter { it.recommended }.ifEmpty { playable }
     val quality = compareBy<YouTubeFormat>({ it.height }, { it.fps })
     return candidates.filter { checkNotNull(it.height) <= DEFAULT_HEIGHT }.maxWithOrNull(quality)
         ?: candidates.minWithOrNull(quality)
+}
+
+/** The audio-only choice to start from: the recommended AAC one, else the first. */
+internal fun defaultAudioChoice(formats: List<YouTubeFormat>): YouTubeFormat? =
+    formats.firstOrNull { it.recommended && it.audio == AudioCodec.AAC_LC } ?: formats.firstOrNull()
+
+/**
+ * What to select when the picker is switched to Video or Audio only: the choice last made in that kind, otherwise the
+ * default of that kind. Null when the listing has nothing of that kind. Keeps the selection, the summary, the review
+ * and the queued download on the same choice.
+ */
+internal fun choiceForKind(formats: List<YouTubeFormat>, audio: Boolean, remembered: YouTubeFormat?): YouTubeFormat? {
+    val ofKind = formats.filter { (it.videoCodec == null) == audio }
+    if (ofKind.isEmpty()) return null
+    if (remembered != null && remembered in ofKind) return remembered
+    return if (audio) defaultAudioChoice(ofKind) else defaultChoice(ofKind)
 }
 
 internal const val DEFAULT_HEIGHT = 1080

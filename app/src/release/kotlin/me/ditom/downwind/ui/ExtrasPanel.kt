@@ -130,21 +130,16 @@ private fun Panel(
         runCatching { first.requestFocus() }
     }
     val shape = RoundedCornerShape(topEnd = Radii.dock, bottomEnd = Radii.dock)
-    // Most of a narrow window, but never wider than 360 dp, however wide the window is.
+    // Most of a narrow window, but never wider than 360 dp, however wide the window is. A wide, short window
+    // (landscape) gets three columns instead, so the whole panel is in view without scrolling.
     val window = LocalWindowInfo.current.containerSize
-    val panelWidth = with(LocalDensity.current) { minOf((window.width * 0.85f).toDp(), 360.dp) }
-    Column(
-        Modifier.fillMaxHeight().width(panelWidth)
-            .semantics { paneTitle = title }
-            .frosted(shape, opacity = 0.985f, clipped = false)
-            // Focus can move around inside the panel, never out to the screen behind it.
-            .focusProperties { onExit = { cancelFocusChange() } }
-            .focusGroup()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
-            .verticalScroll(rememberScrollState())
-            .padding(spacing.l),
-        verticalArrangement = Arrangement.spacedBy(spacing.s),
-    ) {
+    val density = LocalDensity.current
+    val widthDp = with(density) { window.width.toDp() }
+    val heightDp = with(density) { window.height.toDp() }
+    val columns = widthDp >= 640.dp && heightDp < 520.dp && density.fontScale < 1.3f
+    val panelWidth = if (columns) minOf(widthDp * 0.85f, 720.dp) else minOf(widthDp * 0.85f, 360.dp)
+
+    val header: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             // The pictorial logo appears only here, in its own colours: it is never tinted by the accent.
             Image(painterResource(R.drawable.brand_logo), contentDescription = null, modifier = Modifier.size(64.dp))
@@ -161,14 +156,16 @@ private fun Panel(
                 Icon(painterResource(R.drawable.ic_close), stringResource(R.string.extras_close))
             }
         }
-        Spacer(Modifier.height(spacing.xs))
+    }
+    val profile: @Composable () -> Unit = {
         SectionTitle(stringResource(R.string.profile_title))
         SegmentedControl(
             ExperienceProfile.entries, preferences.profile ?: ExperienceProfile.SIMPLE,
             label = { stringResource(it.title) },
             onSelect = { preferences.profile = it },
         )
-        HorizontalDivider(Modifier.padding(vertical = spacing.s), color = Downwind.colors.hairline)
+    }
+    val settingsTree: @Composable () -> Unit = {
         val settings = stringResource(R.string.nav_settings)
         BranchTree(
             title = settings, description = settings, onOpen = { onSettings(null) },
@@ -177,6 +174,8 @@ private fun Panel(
                 BranchItem(name, stringResource(R.string.tree_child_in, name, settings)) { onSettings(category) }
             },
         )
+    }
+    val aboutTree: @Composable () -> Unit = {
         val about = stringResource(R.string.nav_about)
         BranchTree(
             title = about, description = about, onOpen = { onAbout(null) },
@@ -185,5 +184,36 @@ private fun Panel(
                 BranchItem(name, stringResource(R.string.tree_child_in, name, about)) { onAbout(section) }
             },
         )
+    }
+    Column(
+        Modifier.fillMaxHeight().width(panelWidth)
+            .semantics { paneTitle = title }
+            .frosted(shape, opacity = 0.985f, clipped = false)
+            // Focus can move around inside the panel, never out to the screen behind it.
+            .focusProperties { onExit = { cancelFocusChange() } }
+            .focusGroup()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
+            .verticalScroll(rememberScrollState())
+            .padding(spacing.l),
+        verticalArrangement = Arrangement.spacedBy(spacing.s),
+    ) {
+        if (columns) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing.l)) {
+                Column(Modifier.weight(1.2f), verticalArrangement = Arrangement.spacedBy(spacing.s)) {
+                    header()
+                    Spacer(Modifier.height(spacing.xs))
+                    profile()
+                }
+                Column(Modifier.weight(1f)) { settingsTree() }
+                Column(Modifier.weight(1f)) { aboutTree() }
+            }
+        } else {
+            header()
+            Spacer(Modifier.height(spacing.xs))
+            profile()
+            HorizontalDivider(Modifier.padding(vertical = spacing.s), color = Downwind.colors.hairline)
+            settingsTree()
+            aboutTree()
+        }
     }
 }

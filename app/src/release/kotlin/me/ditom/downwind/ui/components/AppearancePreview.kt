@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -47,7 +48,9 @@ internal fun AppearancePreview(modifier: Modifier = Modifier) {
     val frame = RoundedCornerShape(Radii.large)
     Column(
         modifier.fillMaxWidth()
+            // One description for the whole picture; its pieces are neither read out nor reachable by keyboard.
             .clearAndSetSemantics { contentDescription = description }
+            .focusProperties { canFocus = false }
             .clip(frame)
             .background(scheme.background)
             .border(Borders.hairline, colors.hairline, frame)
