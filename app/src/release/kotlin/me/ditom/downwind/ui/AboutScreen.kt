@@ -3,26 +3,21 @@ package me.ditom.downwind.ui
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -30,23 +25,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import kotlin.math.roundToInt
 import me.ditom.downwind.AboutSection
 import me.ditom.downwind.R
 import me.ditom.downwind.presentation.travels
+import me.ditom.downwind.ui.components.hairlineCard
 import me.ditom.downwind.ui.theme.Downwind
-import me.ditom.downwind.ui.theme.MinTouchTarget
+import me.ditom.downwind.ui.theme.Radii
 
 internal val AboutSection.title
     get() = when (this) {
@@ -56,8 +59,9 @@ internal val AboutSection.title
     }
 
 /**
- * The project and the app, plainly: name, version, status, the license position, two pages of their own (Privacy
- * Policy, Licenses) and the link to the public source. No logo here; the logo lives in Extras only.
+ * The project and the app, the same in every experience profile: the product identity, the two transparency pages
+ * (Privacy Policy, Licenses), the license position and the link to the public source. No logo here; the logo lives in
+ * Extras only. Nothing on this page reads the profile.
  */
 @Composable
 internal fun AboutScreen(
@@ -67,73 +71,137 @@ internal fun AboutScreen(
     onPrivacy: () -> Unit,
     onLicenses: () -> Unit,
 ) {
-    val spacing = Downwind.spacing
     var failed by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
     val motion = LocalExperience.current.motion
-    var sourceTop by remember { mutableIntStateOf(0) }
+    // Where the source row is, measured from the header, so scrolling to it does not depend on the screen size.
+    var headerY by remember { mutableFloatStateOf(0f) }
+    var sourceY by remember { mutableFloatStateOf(0f) }
     val sourceFocus = remember { FocusRequester() }
-    // Source code from Extras scrolls to the link and moves accessibility focus to its heading.
+    // Source code from Extras scrolls to the link and moves accessibility focus to it.
     LaunchedEffect(requested) {
         if (requested == null) return@LaunchedEffect
         withFrameNanos { }
         if (requested == AboutSection.SOURCE) {
-            if (motion.travels) scroll.animateScrollTo(sourceTop) else scroll.scrollTo(sourceTop)
+            val target = (sourceY - headerY).roundToInt().coerceAtLeast(0)
+            if (motion.travels) scroll.animateScrollTo(target) else scroll.scrollTo(target)
             runCatching { sourceFocus.requestFocus() }
         }
         onShown()
     }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(scroll).padding(spacing.l),
-        verticalArrangement = Arrangement.spacedBy(spacing.m),
-    ) {
-        Text(
-            stringResource(R.string.product_name), style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.semantics { heading() },
+    DocumentPage(stringResource(R.string.nav_about), scroll) {
+        IdentityHeader(
+            version = rememberVersion(activity),
+            modifier = Modifier.onGloballyPositioned { headerY = it.positionInWindow().y },
         )
-        Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-            Text(stringResource(R.string.extras_version, rememberVersion(activity)))
-            Text(stringResource(R.string.about_status))
+        SettingsGroup(stringResource(R.string.about_group_transparency)) {
+            RowGroup {
+                val privacy = stringResource(R.string.about_privacy)
+                val privacyStatus = stringResource(R.string.about_privacy_status)
+                LinkRow(
+                    icon = R.drawable.ic_about_privacy, title = privacy,
+                    text = stringResource(R.string.about_privacy_hint),
+                    description = "$privacy, $privacyStatus", trailing = R.drawable.ic_chevron_right,
+                    onClick = onPrivacy, status = privacyStatus,
+                )
+                RowDivider()
+                val licenses = stringResource(R.string.about_license)
+                val licensesStatus = stringResource(R.string.about_licenses_status)
+                LinkRow(
+                    icon = R.drawable.ic_about_licenses, title = licenses,
+                    text = stringResource(R.string.about_licenses_hint),
+                    description = "$licenses, $licensesStatus", trailing = R.drawable.ic_chevron_right,
+                    onClick = onLicenses, status = licensesStatus,
+                )
+            }
         }
-        Hint(stringResource(R.string.about_summary))
-        HorizontalDivider(color = Downwind.colors.hairline)
-        AboutRow(stringResource(R.string.about_privacy), stringResource(R.string.about_privacy_hint), onPrivacy)
-        AboutRow(stringResource(R.string.about_license), stringResource(R.string.about_licenses_hint), onLicenses)
-        HorizontalDivider(color = Downwind.colors.hairline)
-        SectionTitle(stringResource(R.string.about_license_heading))
-        Text(stringResource(R.string.about_license_text))
-        HorizontalDivider(color = Downwind.colors.hairline)
-        Column(
-            Modifier.onGloballyPositioned { sourceTop = it.positionInParent().y.roundToInt() },
-            verticalArrangement = Arrangement.spacedBy(spacing.s),
-        ) {
-            Text(
-                stringResource(R.string.about_source), style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.focusRequester(sourceFocus).focusable().semantics { heading() },
-            )
-            Text(stringResource(R.string.about_source_text))
-            Hint(DocumentLinks.REPOSITORY)
-            OutlinedButton(onClick = {
-                failed = !open(activity, DocumentLinks.REPOSITORY)
-            }) { Text(stringResource(R.string.about_open_source)) }
+        SettingsGroup(stringResource(R.string.about_group_project)) {
+            InfoPanel {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Downwind.spacing.s)) {
+                    Text(
+                        stringResource(R.string.about_license_heading), style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f).semantics { heading() },
+                    )
+                    TextPill(stringResource(R.string.about_license_status))
+                }
+                Text(stringResource(R.string.about_license_text))
+            }
+            RowGroup {
+                val source = stringResource(R.string.about_source)
+                val repository = DocumentLinks.REPOSITORY.removePrefix("https://github.com/")
+                LinkRow(
+                    icon = R.drawable.ic_about_source, title = source, text = repository,
+                    description = stringResource(R.string.about_source_description, source, repository),
+                    trailing = R.drawable.ic_open_external,
+                    onClick = { failed = !open(activity, DocumentLinks.REPOSITORY) },
+                    modifier = Modifier.focusRequester(sourceFocus)
+                        .onGloballyPositioned { sourceY = it.positionInWindow().y },
+                )
+            }
             if (failed) Text(stringResource(R.string.about_no_browser))
         }
     }
 }
 
-/** A row that opens a page of its own: the title, one line about it and a chevron. At least 48 dp tall. */
+/**
+ * The name set in two weights, Downwind over Media Downloader, on a hairline panel with a few wind lines at its edge. The
+ * heading reads as the full product name for a screen reader. The lines are decoration: they carry no meaning and are drawn
+ * faint enough that the text keeps its contrast over them.
+ */
 @Composable
-private fun AboutRow(title: String, hint: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = MinTouchTarget).clickable(role = Role.Button, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Downwind.spacing.m),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Downwind.spacing.xs)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Hint(hint)
+private fun IdentityHeader(version: String, modifier: Modifier = Modifier) {
+    val spacing = Downwind.spacing
+    val brand = stringResource(R.string.brand_wordmark)
+    val product = stringResource(R.string.product_name)
+    val tail = product.removePrefix(brand).trim()
+    val accent = Downwind.colors.accentStrong
+    val shape = RoundedCornerShape(Radii.large)
+    Box(modifier.fillMaxWidth().hairlineCard(shape)) {
+        WindLines(accent, Modifier.matchParentSize())
+        Column(Modifier.fillMaxWidth().padding(spacing.l), verticalArrangement = Arrangement.spacedBy(spacing.m)) {
+            Column(
+                Modifier.semantics(mergeDescendants = true) { heading(); contentDescription = product },
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    brand, style = MaterialTheme.typography.headlineMedium.copy(letterSpacing = (-0.5).sp),
+                    modifier = Modifier.clearAndSetSemantics { },
+                )
+                Text(
+                    tail, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal, letterSpacing = 1.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clearAndSetSemantics { },
+                )
+            }
+            PillRow {
+                TextPill(stringResource(R.string.extras_version, version))
+                TextPill(stringResource(R.string.about_status).trimEnd('.'))
+            }
+            Text(stringResource(R.string.about_summary), style = MaterialTheme.typography.bodyMedium)
         }
-        Icon(painterResource(R.drawable.ic_expand), null, Modifier.rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Three flowing strokes that fade out toward the left, behind the identity text. Decoration only. */
+@Composable
+private fun WindLines(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 2.dp.toPx()
+        listOf(0.22f to 0.45f, 0.34f to 0.30f, 0.46f to 0.18f).forEachIndexed { index, (y, alpha) ->
+            val top = h * y
+            val path = Path().apply {
+                moveTo(w * 0.60f, top + index * 6.dp.toPx())
+                cubicTo(w * 0.72f, top - 14.dp.toPx(), w * 0.85f, top + 22.dp.toPx(), w * 1.02f, top - 6.dp.toPx())
+            }
+            drawPath(path, color.copy(alpha = alpha), style = Stroke(width = stroke, cap = StrokeCap.Round))
+            // A small curl at the end of the strongest line, as a gust turning over.
+            if (index == 0) drawCircle(
+                color.copy(alpha = alpha), radius = 3.dp.toPx(), center = Offset(w * 0.93f, top + 6.dp.toPx()),
+                style = Stroke(width = stroke),
+            )
+        }
     }
 }
 

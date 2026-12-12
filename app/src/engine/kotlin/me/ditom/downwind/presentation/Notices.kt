@@ -19,6 +19,9 @@ internal class NoticeText(val label: String, val source: NoticeSource)
 internal class Notice(
     val name: String,
     val version: String?,
+    /** The short license identifier, as the notice below states it (SPDX style where one exists). */
+    val identifier: String,
+    /** The license as the project's records or the component's bundled files state it, with any condition. */
     val license: String,
     val texts: List<NoticeText> = emptyList(),
 )
@@ -27,18 +30,18 @@ internal class Notice(
 internal object Notices {
     val bundled: List<Notice> = listOf(
         Notice(
-            "Python (CPython)", "3.14.10", "Python Software Foundation License",
+            "Python (CPython)", "3.14.10", "PSF-2.0", "Python Software Foundation License",
             listOf(NoticeText("License", NoticeSource.Asset("python-probe/lib/python3.14/LICENSE.txt"))),
         ),
         Notice(
-            "FFmpeg and FFprobe", "8.1.4", "LGPL 2.1 or later (the build configuration disables GPL, version 3 and nonfree parts)",
+            "FFmpeg and FFprobe", "8.1.4", "LGPL-2.1-or-later", "LGPL 2.1 or later (the build configuration disables GPL, version 3 and nonfree parts)",
             listOf(
                 NoticeText("COPYING.LGPLv2.1", NoticeSource.Asset("ffmpeg-licenses/COPYING.LGPLv2.1")),
                 NoticeText("LICENSE.md", NoticeSource.Asset("ffmpeg-licenses/LICENSE.md")),
             ),
         ),
         Notice(
-            "OpenSSL", "3.5.10", "Apache License 2.0, with the BeeWare MIT notice for the Android build recipe",
+            "OpenSSL", "3.5.10", "Apache-2.0", "Apache License 2.0, with the BeeWare MIT notice for the Android build recipe",
             listOf(
                 NoticeText("LICENSE.txt", NoticeSource.Asset("openssl-licenses/LICENSE.txt")),
                 NoticeText("BeeWare-LICENSE", NoticeSource.Asset("openssl-licenses/BeeWare-LICENSE")),
@@ -46,21 +49,21 @@ internal object Notices {
             ),
         ),
         Notice(
-            "yt-dlp", "2026.11.23", "Unlicense, as declared in the bundled package",
+            "yt-dlp", "2026.11.23", "Unlicense", "Unlicense, as declared in the bundled package",
             listOf(NoticeText("LICENSE", NoticeSource.Wheel("yt_dlp-2026.11.23.dist-info/licenses/LICENSE"))),
         ),
         Notice(
-            "yt-dlp-ejs", "0.8.0", "Unlicense AND MIT AND ISC, as declared in the bundled package",
+            "yt-dlp-ejs", "0.8.0", "Unlicense AND MIT AND ISC", "Unlicense AND MIT AND ISC, as declared in the bundled package",
             listOf(NoticeText("LICENSE", NoticeSource.Wheel("yt_dlp_ejs-0.8.0.dist-info/licenses/LICENSE"))),
         ),
         Notice(
-            "certifi", "2026.11.20", "MPL-2.0, as declared in the bundled package",
+            "certifi", "2026.11.20", "MPL-2.0", "MPL-2.0, as declared in the bundled package",
             listOf(NoticeText("LICENSE", NoticeSource.Wheel("certifi-2026.11.20.dist-info/licenses/LICENSE"))),
         ),
         Notice(
-            "Manrope (font, Latin subset)", null, "SIL Open Font License 1.1",
+            "Manrope (font, Latin subset)", null, "OFL-1.1", "SIL Open Font License 1.1",
             listOf(NoticeText("OFL.txt", NoticeSource.Asset("licenses/Manrope-OFL.txt"))),
         ),
-        Notice("Material Symbols (four icons)", null, "Apache License 2.0, Copyright Google LLC. The license text is not bundled yet."),
+        Notice("Material Symbols (four icons)", null, "Apache-2.0", "Apache License 2.0, Copyright Google LLC. The license text is not bundled yet."),
     )
 }

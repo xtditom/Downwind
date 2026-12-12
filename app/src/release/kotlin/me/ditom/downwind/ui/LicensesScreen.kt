@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +23,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
+import me.ditom.downwind.ui.theme.MinTouchTarget
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -46,56 +56,94 @@ import me.ditom.downwind.ui.theme.Radii
 
 /**
  * What the project knows about the components in the app and their licenses, with the license texts the app package
- * itself carries. It says plainly that the review is not finished. Nothing here is a legal conclusion.
+ * itself carries. It says plainly that the review is not finished and keeps what is recorded apart from what is open.
+ * Nothing here is a legal conclusion. The page is the same in every experience profile.
  */
 @Composable
 internal fun LicensesScreen(activity: ComponentActivity) {
-    val spacing = Downwind.spacing
     var failed by rememberSaveable { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(spacing.l),
-        verticalArrangement = Arrangement.spacedBy(spacing.m),
-    ) {
-        Banner(stringResource(R.string.licenses_banner))
-        SectionTitle(stringResource(R.string.licenses_project_title))
-        Text(stringResource(R.string.about_license_text))
-        val document = DocumentLinks.licenses
-        if (document != null) {
-            OutlinedButton(onClick = { failed = !open(activity, document) }) { Text(stringResource(R.string.licenses_open_document)) }
-            if (failed) Text(stringResource(R.string.about_no_browser))
+    val components = Notices.bundled
+    val withText = components.count { it.texts.isNotEmpty() }
+    DocumentPage(stringResource(R.string.about_license)) {
+        InfoPanel {
+            PillRow {
+                TextPill(stringResource(R.string.document_in_development))
+                TextPill(stringResource(R.string.licenses_review_status))
+            }
+            Text(stringResource(R.string.licenses_banner))
+            Hint(stringResource(R.string.licenses_summary, components.size, withText, UNREVIEWED))
         }
-        HorizontalDivider(color = Downwind.colors.hairline)
-        SectionTitle(stringResource(R.string.licenses_components_title))
-        Notices.bundled.forEach { NoticeEntry(it) }
-        HorizontalDivider(color = Downwind.colors.hairline)
-        SectionTitle(stringResource(R.string.licenses_unreviewed_title))
-        Text(stringResource(R.string.licenses_unreviewed_androidx))
-        Text(stringResource(R.string.licenses_unreviewed_logo))
+        SettingsGroup(stringResource(R.string.about_license_heading)) {
+            InfoPanel {
+                TextPill(stringResource(R.string.about_license_status))
+                Text(stringResource(R.string.about_license_text))
+                val document = DocumentLinks.licenses
+                if (document != null) {
+                    OutlinedButton(onClick = { failed = !open(activity, document) }) {
+                        Text(stringResource(R.string.licenses_open_document))
+                    }
+                    if (failed) Text(stringResource(R.string.about_no_browser))
+                }
+            }
+        }
+        SettingsGroup(stringResource(R.string.licenses_components_title)) {
+            components.forEach { NoticeEntry(it) }
+        }
+        SettingsGroup(stringResource(R.string.licenses_unreviewed_title)) {
+            Hint(stringResource(R.string.licenses_unreviewed_intro))
+            InfoPanel(gap = Downwind.spacing.m) {
+                Unreviewed(R.string.licenses_unreviewed_androidx_name, R.string.licenses_unreviewed_androidx)
+                Unreviewed(R.string.licenses_unreviewed_logo_name, R.string.licenses_unreviewed_logo)
+            }
+        }
     }
 }
 
+/** The number of areas listed under "Not yet reviewed". */
+private const val UNREVIEWED = 2
+
+@Composable
+private fun Unreviewed(name: Int, text: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(Downwind.spacing.xs)) {
+        Text(stringResource(name), style = MaterialTheme.typography.titleSmall)
+        TextPill(stringResource(R.string.licenses_unresolved))
+        Text(stringResource(text))
+    }
+}
+
+/** One component: name and version, the license identifier, whether its text is in the app, and the texts. */
 @Composable
 private fun NoticeEntry(notice: Notice) {
-    val spacing = Downwind.spacing
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-        Text(notice.name, style = MaterialTheme.typography.titleSmall)
-        notice.version?.let { Hint(stringResource(R.string.licenses_version, it)) }
-        Text(notice.license)
-        if (notice.texts.isEmpty()) Hint(stringResource(R.string.licenses_no_text))
+    InfoPanel(gap = Downwind.spacing.xs) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Downwind.spacing.s)) {
+            Text(notice.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            notice.version?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        PillRow {
+            TextPill(notice.identifier)
+            TextPill(stringResource(if (notice.texts.isEmpty()) R.string.licenses_text_missing else R.string.licenses_text_included))
+        }
+        Hint(notice.license)
         notice.texts.forEach { NoticeTextView(notice, it) }
     }
 }
 
-/** A button that shows or hides one license text, read from the app package only while it is open. */
+/** A row that shows or hides one license text, read from the app package only while it is open. */
 @Composable
 private fun NoticeTextView(notice: Notice, text: NoticeText) {
     var open by rememberSaveable("${notice.name}/${text.label}") { mutableStateOf(false) }
     val label = stringResource(if (open) R.string.licenses_hide_text else R.string.licenses_show_text, text.label)
-    TextButton(
-        onClick = { open = !open },
-        contentPadding = PaddingValues(horizontal = 0.dp),
-        modifier = Modifier.semantics { contentDescription = "$label, ${notice.name}" },
-    ) { Text(label) }
+    val state = stringResource(if (open) R.string.state_expanded else R.string.state_collapsed)
+    RowDivider()
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
+            .toggleable(value = open, role = Role.Button, onValueChange = { open = it })
+            .semantics { contentDescription = "$label, ${notice.name}"; stateDescription = state },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+        Icon(painterResource(R.drawable.ic_expand), null, Modifier.rotate(if (open) 180f else 0f))
+    }
     if (!open) return
     val context = LocalContext.current
     val content by produceState<String?>(null, text) { value = withContext(Dispatchers.IO) { readNotice(context, text.source) } }

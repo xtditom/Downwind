@@ -320,27 +320,6 @@ private val StatusRow.icon
     }
 
 @Composable
-private fun Entry(title: String, value: String) {
-    Column {
-        SectionTitle(title)
-        Text(value)
-    }
-}
-
-@Composable
-internal fun LastCheck(model: EngineViewModel) {
-    val check = model.lastCheck
-    val text = if (check == null) stringResource(R.string.status_check_never)
-    else when (check.outcome) {
-        CheckOutcome.NEWER_AVAILABLE ->
-            stringResource(R.string.status_check_newer, dateTime(check.atMillis), check.version.orEmpty())
-        CheckOutcome.NO_NEWER -> stringResource(R.string.status_check_none, dateTime(check.atMillis))
-        CheckOutcome.FAILED -> stringResource(R.string.status_check_failed, dateTime(check.atMillis))
-    }
-    Entry(stringResource(R.string.status_check), text)
-}
-
-@Composable
 internal fun rememberVersion(activity: ComponentActivity): String = androidx.compose.runtime.remember(activity) {
     activity.packageManager.getPackageInfo(activity.packageName, 0).let { "${it.versionName} (${it.longVersionCode})" }
 }

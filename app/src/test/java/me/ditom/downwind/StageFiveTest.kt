@@ -61,7 +61,6 @@ class StageFiveTest {
             "fail_timeout" to "Fetching video information timed out.",
             "fail_access" to "This video is not available here. Private, age-restricted and live videos are not supported.",
             "fail_unreviewed_player" to "YouTube's player did not fit what this engine can run safely. Check for an engine update in Settings.",
-            "engine_no_newer" to "No newer engine version was found.",
             "engine_updated" to "Updated to yt-dlp %1\$s.",
             "engine_wait_download" to "Wait for the running download, or pause it, before changing the engine.",
         )

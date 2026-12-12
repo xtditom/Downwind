@@ -37,11 +37,11 @@ Priority columns count the rows still in the register (not the closed ones). A "
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | RB release blockers | 10 | 0 | 10 | 0 | 0 | 6 | 3 | 1 | 0 |
 | DEF unresolved defects | 2 | 0 | 2 | 0 | 0 | 0 | 1 | 1 | 0 |
-| VG verification gaps | 27 | 2 | 25 | 0 | 0 | 0 | 3 | 11 | 11 |
+| VG verification gaps | 28 | 2 | 26 | 0 | 0 | 0 | 3 | 11 | 12 |
 | IMP improvements and deferred features | 17 | 1 | 0 | 0 | 16 | 0 | 0 | 3 | 13 |
 | TD technical debt | 9 | 0 | 9 | 0 | 0 | 0 | 0 | 4 | 5 |
 | DEC pending owner decisions | 15 | 5 | 0 | 10 | 0 | 0 | 4 | 4 | 2 |
-| **All** | **80** | **8** | **46** | **10** | **16** | **6** | **11** | **24** | **31** |
+| **All** | **81** | **8** | **47** | **10** | **16** | **6** | **11** | **24** | **32** |
 
 ## Important items that deserve earlier attention
 
@@ -109,6 +109,7 @@ Reconciled against later results ([notes](#reconciliation-notes)). A gap listed 
 | VG-25 | A restore from the Google Drive copy has not been checked independently: download one version on a clean location, compare its digest, run `check` and `restore` (decrypt first for the v1 files) | P2 | Open | Build prep, **before any DEC-09 clean-up** | Owner's Drive access. Opening or downloading the cloud copy is the owner's action | [BUILD_INPUTS](BUILD_INPUTS.md#backup-to-google-drive) | |
 | VG-26 | Status Center states not yet seen on a device: Mobile data, Ethernet or VPN rows, Limited internet, Checking, Engine update available and Engine changing, and the Review issues dialog with an engine issue. Wi-Fi, No connection, recovery, both dialogs, all three row destinations and the three profiles were checked on the Infinix in the Status Center refinement. Classification and the issue list are covered by JVM tests ([StatusReportTest](../app/src/test/java/me/ditom/downwind/StatusReportTest.kt)) | P3 | Open | E31.2 | The Infinix has no working mobile data (Android reports only the IMS connection), so Mobile data needs another phone or SIM; Update available needs a live check | [STATUS](STATUS.md) | |
 | VG-27 | Settings redesign still not checked: the Flow Switch slide timing and TalkBack on tiles, ribbons, switches, the typography rows and the hue strip (see VG-01). Seen on the Infinix on December 12, 2026 and so no longer open: dynamic colours on, the hue strip with the keyboard, Reduced and Off motion, compact tiles and ribbons at font scales 0.85, 1.0 and 1.5, category bar titles with Reset, the typography rows and profile wording | P2 | Open | E31.4 | A device; owner time | [STATUS](STATUS.md) | |
+| VG-28 | Download Engine and About refinement: on December 12, 2026 the owner authorised one live check. The installed final build showed a real recorded result, "No newer version found, Checked Dec 12, 9:58 PM" (no install, no rollback), so result reporting through the status line works; the Checking and Check failed states and a real Update available were not seen on a real run (simulated only, with a temporary harness that is not in the repository or the APK), a second live check was blocked by the session's permission guard and not repeated, and Install and Use earlier engine were deliberately not run. TalkBack on the new rows, rail and disclosure remains open (see VG-01) | P3 | Open | E31.4 | Owner approval to run Install or rollback; a device | [STATUS](STATUS.md) | |
 
 ## IMP · Improvements and deferred features
 

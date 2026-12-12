@@ -1,5 +1,6 @@
 package me.ditom.downwind.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,10 +56,14 @@ import me.ditom.downwind.ui.theme.typography
  * is announced by [title] as a pane. Wide windows keep the column at a readable width.
  */
 @Composable
-internal fun SettingsPage(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsPage(
+    title: String,
+    scroll: ScrollState = rememberScrollState(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val spacing = Downwind.spacing
     Box(
-        Modifier.fillMaxSize().semantics { paneTitle = title }.verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().semantics { paneTitle = title }.verticalScroll(scroll),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(

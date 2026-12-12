@@ -52,6 +52,8 @@ internal class EngineViewModel(application: Application) : AndroidViewModel(appl
         private set
     /** True while the engine version is being read or an update check is running. */
     val checking get() = reading || checkingUpdate
+    /** True only while an update check is running; reading the engine version is not an update check. */
+    val updateChecking get() = checkingUpdate
     private var reading by mutableStateOf(false)
     private var checkingUpdate by mutableStateOf(false)
 
@@ -76,7 +78,9 @@ internal class EngineViewModel(application: Application) : AndroidViewModel(appl
 
     fun checkForUpdate() {
         if (busy) return
-        start(app.getString(R.string.engine_checking))
+        // The result is shown by the Download Engine page itself (its status line), so no separate message is kept.
+        busy = true
+        message = null
         checkingUpdate = true
         engine.checkForUpdate { outcome ->
             onMain {
@@ -94,11 +98,6 @@ internal class EngineViewModel(application: Application) : AndroidViewModel(appl
                         availableUpdate,
                     ),
                 )
-                message = when (outcome) {
-                    is UpdateCheck.Available -> app.getString(R.string.engine_update_available, outcome.version)
-                    UpdateCheck.UpToDate -> app.getString(R.string.engine_no_newer)
-                    UpdateCheck.Failed -> app.getString(R.string.engine_check_failed)
-                }
             }
         }
     }
