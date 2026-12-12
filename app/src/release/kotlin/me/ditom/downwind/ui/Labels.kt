@@ -49,6 +49,22 @@ internal fun codecLine(format: YouTubeFormat): String {
     return if (format.fps > 0) codecs + " · " + stringResource(R.string.format_fps, format.fps) else codecs
 }
 
+/**
+ * The codec pair for a card. [detail] gives the labelled, spelled-out form Details uses; otherwise the compact one that
+ * fits beside a timestamp. The frame rate is never in it: the resolution notation (1080p60) states it, and Details has
+ * its own frame-rate line.
+ */
+@Composable
+internal fun cardCodecs(format: YouTubeFormat, detail: Boolean): String {
+    val video = format.videoCodec
+    val text = when {
+        video == null -> stringResource(R.string.format_audio_codec, format.audio.label)
+        detail -> stringResource(R.string.format_codecs, video.label, format.audio.label)
+        else -> stringResource(R.string.card_codecs_compact, video.label, format.audio.label)
+    }
+    return if (detail) stringResource(R.string.card_codecs_detail, text) else text
+}
+
 /** A queue or history entry's format, from the name it was saved under. */
 @Composable
 internal fun storedTitle(suffix: String, terminology: Terminology): String =

@@ -26,6 +26,52 @@ internal fun details(profile: ExperienceProfile, temporaryAdvanced: Boolean = fa
     ExperienceProfile.FULL -> Details(codecs = true, alternatives = true, technical = true)
 }
 
+/** One fact a Queue or History card can state beyond what every profile shows (quality, resolution, container, size, state). */
+internal enum class CardFact {
+    /** The codec pair. The frame rate is never part of it: where it is above 30 the resolution notation (1080p60) already says it. */
+    CODECS,
+    /** The exact frame rate, only where the saved name records it (above 30). */
+    FRAME_RATE,
+    /** Bytes received so far, against the total. */
+    TRANSFERRED,
+    /** Transfer speed. */
+    SPEED,
+    /** Which stream is being fetched and whether the streams are merged. */
+    PROCESSING,
+    /** The name the file was or will be saved under. */
+    FILE,
+    /** The source video ID and the stream identifiers. */
+    IDS,
+    MEDIA_TYPE,
+    /** The size in bytes, not rounded. */
+    EXACT_SIZE,
+}
+
+/**
+ * What a card states inline in [shown] and what it keeps behind its "Details" disclosure in [disclosed]. The essentials
+ * (title, kind, quality, resolution, container, size, time, state, progress, actions) are on every card and are not
+ * listed here. A fact is in one set at most, so nothing repeats between the card and its details. Simple has neither: no
+ * disclosure at all. Advanced puts compact technical facts inline and has no disclosure. Full keeps the card as clean as
+ * Simple's and puts every technical fact behind Details. Nothing here gates a control, a warning or an error.
+ */
+internal data class CardFacts(val shown: Set<CardFact>, val disclosed: Set<CardFact>) {
+    operator fun contains(fact: CardFact) = fact in shown
+}
+
+internal fun cardFacts(profile: ExperienceProfile): CardFacts = when (profile) {
+    ExperienceProfile.SIMPLE -> CardFacts(emptySet(), emptySet())
+    ExperienceProfile.ADVANCED -> CardFacts(
+        setOf(CardFact.CODECS, CardFact.TRANSFERRED, CardFact.SPEED, CardFact.PROCESSING), emptySet(),
+    )
+    ExperienceProfile.FULL -> CardFacts(
+        emptySet(),
+        setOf(
+            CardFact.CODECS, CardFact.FRAME_RATE, CardFact.TRANSFERRED, CardFact.SPEED, CardFact.PROCESSING,
+            CardFact.MEDIA_TYPE, CardFact.EXACT_SIZE, CardFact.FILE, CardFact.IDS,
+        ),
+    )
+}
+
 /**
  * The wording of a Settings description for [profile]: [simple] is short and plain, [advanced] says more about how the
  * option behaves, and [full] adds technical detail only where it is genuinely useful (it defaults to [advanced]). Where

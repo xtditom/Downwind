@@ -55,7 +55,6 @@ class StageFiveTest {
             "home_problem_several" to "%1\$s has links to several videos. Use one link.",
             "home_problem_unsupported" to "%1\$s did not contain a supported YouTube video link.",
             "home_engine_fallback" to "The updated engine stopped working. Using yt-dlp %1\$s.",
-            "home_fetch_cancelled" to "Fetch cancelled.",
             "home_duplicate" to "This video and format is already in the queue.",
             "home_queue_full" to "The queue is full. Remove some entries first.",
             "fail_timeout" to "Fetching video information timed out.",

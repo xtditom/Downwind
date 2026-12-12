@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,13 +35,30 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import me.ditom.downwind.LibraryViewModel
 import me.ditom.downwind.R
-import me.ditom.downwind.background.describe
+import me.ditom.downwind.background.duration
 import me.ditom.downwind.background.reasonMessage
 import me.ditom.downwind.download.ActiveDownload
 import me.ditom.downwind.download.QueueItem
 import me.ditom.downwind.download.QueueState
 import me.ditom.downwind.download.StopKind
-import me.ditom.downwind.engine.YouTubeFormat
+import me.ditom.downwind.presentation.CardLine
+import me.ditom.downwind.presentation.ProgressFacts
+import me.ditom.downwind.presentation.detailProgressParts
+import me.ditom.downwind.presentation.knownFrameRate
+import me.ditom.downwind.presentation.queueLines
+import me.ditom.downwind.presentation.CardFacts
+import me.ditom.downwind.presentation.ProgressPart
+import me.ditom.downwind.presentation.StoredFormat
+import me.ditom.downwind.presentation.StreamNote
+import me.ditom.downwind.presentation.cardFacts
+import me.ditom.downwind.presentation.progressFacts
+import me.ditom.downwind.presentation.progressParts
+import me.ditom.downwind.presentation.storedFormat
+import me.ditom.downwind.presentation.streamNote
+import me.ditom.downwind.transfer.TransferRole
+import me.ditom.downwind.ui.components.DetailsDisclosure
+import me.ditom.downwind.ui.components.FormatMeta
+import java.text.NumberFormat
 import me.ditom.downwind.presentation.NextStep
 import me.ditom.downwind.presentation.QueueAction
 import me.ditom.downwind.presentation.QueueBadge
@@ -149,7 +168,6 @@ private fun QueueHeader(model: LibraryViewModel, queue: QueueState) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QueueEntry(
     model: LibraryViewModel, item: QueueItem, active: ActiveDownload?, movable: Boolean, first: Boolean,
@@ -160,9 +178,12 @@ private fun QueueEntry(
     val id = record.id
     val spacing = Downwind.spacing
     val experience = LocalExperience.current
+    val facts = remember(experience.profile) { cardFacts(experience.profile) }
+    val stored = remember(record.format) { storedFormat(record.format) }
     val title = record.title
     val stopping = active?.stopping != null
-    val badge = queueBadge(phase, active != null, stopping)
+    val badge = queueBadge(phase, active != null, stopping, active?.update?.stage, record.streams.size > 1)
+    val subject = stringResource(R.string.row_subject_queue, title, storedTitle(record.format, experience.terminology))
     Column(
         modifier.fillMaxWidth().hairlineCard(RoundedCornerShape(Radii.medium)).padding(spacing.m),
         verticalArrangement = Arrangement.spacedBy(spacing.s),
@@ -171,17 +192,16 @@ private fun QueueEntry(
             if (LocalThumbnailsEnabled.current) Thumbnail(record.source, Modifier.width(96.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Hint("${storedTitle(record.format, experience.terminology)} · ${fileSize(item.totalBytes)}")
+                FormatMeta(record.format, item.totalBytes)
                 BadgeChip(badge)
             }
         }
-        if (experience.details.codecs) YouTubeFormat.fromSuffix(record.format)?.let { Hint(codecLine(it)) }
-        if (experience.details.technical) {
-            val ids = record.streams.joinToString(" + ") { it.key }
-            Hint(stringResource(R.string.format_stream_ids, ids))
-        }
-        if (active != null) {
-            ActiveProgress(active)
+        // Advanced: codec and processing information on one compact line; Simple and Full add nothing here.
+        val inline = queueLines(facts.shown, stored, item.totalBytes > 0).map { queueLineText(it, item, stored, detail = false) }
+        if (inline.isNotEmpty()) Hint(inline.joinToString(" · "))
+        val progress = active?.let(::progressFacts)
+        if (active != null && progress != null) {
+            ActiveProgress(active, progress, facts)
         } else {
             if (item.keptBytes > 0 && item.totalBytes > 0) {
                 Hint(stringResource(R.string.queue_kept_of, fileSize(item.keptBytes), fileSize(item.totalBytes)))
@@ -195,8 +215,28 @@ private fun QueueEntry(
             reasonMessage(LocalContext.current, record.reason)?.let { Hint(it) }
             nextStep(phase, record.reason)?.let { Hint(stringResource(it.text)) }
         }
-        val subject = stringResource(R.string.row_subject_queue, title, storedTitle(record.format, experience.terminology))
+        // Full: everything technical, including the transfer figures of a running job, once and only here.
+        val details = queueLines(facts.disclosed, stored, item.totalBytes > 0).map { queueLineText(it, item, stored, detail = true) } +
+            listOfNotNull(progress?.let { progressText(detailProgressParts(it, facts), it) }?.takeIf { it.isNotEmpty() })
+        DetailsDisclosure(id, subject, details)
         QueueActions(model, id, subject, queueActions(phase, active != null, stopping, movable, first, last), onCancel, onRemove)
+    }
+}
+
+/** One technical line of a Queue card, from what the record holds. [detail] is the spelled-out form used in Details. */
+@Composable
+private fun queueLineText(line: CardLine, item: QueueItem, stored: StoredFormat?, detail: Boolean): String {
+    val record = item.record
+    return when (line) {
+        CardLine.CODECS -> cardCodecs(checkNotNull(stored).format, detail)
+        CardLine.FRAME_RATE -> stringResource(R.string.card_frame_rate, checkNotNull(knownFrameRate(stored)))
+        CardLine.STREAMS ->
+            stringResource(if (streamNote(record.streams.size) == StreamNote.MERGED) R.string.card_streams_merged else R.string.card_streams_one)
+        CardLine.FILE -> stringResource(R.string.card_file_name, record.displayName)
+        CardLine.VIDEO_ID -> stringResource(R.string.card_video_id, record.source)
+        CardLine.STREAM_IDS -> stringResource(R.string.format_stream_ids, record.streams.joinToString(" + ") { it.key })
+        CardLine.MEDIA_TYPE -> stringResource(R.string.format_media_type, record.mimeType)
+        CardLine.EXACT_SIZE -> stringResource(R.string.card_exact_size, NumberFormat.getIntegerInstance().format(item.totalBytes))
     }
 }
 
@@ -205,6 +245,11 @@ private fun BadgeChip(badge: QueueBadge) {
     val colors = Downwind.colors
     val (icon, tint, label) = when (badge) {
         QueueBadge.DOWNLOADING -> Triple(R.drawable.ic_download, colors.info, R.string.badge_downloading)
+        QueueBadge.PREPARING -> Triple(R.drawable.ic_download, colors.info, R.string.badge_preparing)
+        QueueBadge.CHECKING -> Triple(R.drawable.ic_download, colors.info, R.string.badge_checking)
+        QueueBadge.MERGING -> Triple(R.drawable.ic_download, colors.info, R.string.badge_merging)
+        QueueBadge.PROCESSING -> Triple(R.drawable.ic_download, colors.info, R.string.badge_processing)
+        QueueBadge.SAVING -> Triple(R.drawable.ic_download, colors.info, R.string.badge_saving)
         QueueBadge.WAITING -> Triple(R.drawable.ic_status_unknown, colors.unknown, R.string.badge_waiting)
         QueueBadge.PAUSED -> Triple(R.drawable.ic_status_attention, colors.warning, R.string.badge_paused)
         QueueBadge.INTERRUPTED -> Triple(R.drawable.ic_status_attention, colors.warning, R.string.badge_interrupted)
@@ -215,7 +260,7 @@ private fun BadgeChip(badge: QueueBadge) {
     StateChip(icon, stringResource(label), tint)
 }
 
-/** The main action stays visible; cancel, remove and the reorder pair wait under "More". */
+/** Pause, Resume or Retry is the prominent button; More sits at the trailing edge with cancel, remove and the reorder pair. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QueueActions(
@@ -225,6 +270,7 @@ private fun QueueActions(
     val main = actions.firstOrNull { it.action == QueueAction.PAUSE || it.action == QueueAction.RESUME || it.action == QueueAction.RETRY }
     val rest = actions.filter { it !== main }
     FlowRow(
+        Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Downwind.spacing.s),
         verticalArrangement = Arrangement.spacedBy(Downwind.spacing.s),
     ) {
@@ -238,9 +284,10 @@ private fun QueueActions(
                         else -> model.resume(id)
                     }
                 },
-                enabled = it.enabled, emphasised = true,
+                enabled = it.enabled, filled = true,
             )
         }
+        Spacer(Modifier.weight(1f))
         RowMenu(
             stringResource(R.string.action_more), stringResource(R.string.action_more_for, title),
             rest.map { entry ->
@@ -281,18 +328,40 @@ private val NextStep.text
         NextStep.RETRY_STARTS_AGAIN -> R.string.next_retry_again
     }
 
-/** Real progress only: a fraction when the engine reports one, otherwise an indeterminate bar. */
+/**
+ * Real progress only. The status chip already says what the job is doing, so the line states numbers: the share done and
+ * time left for everyone, then (by profile) bytes received, speed and which stream is being fetched. With no total the
+ * bar is indeterminate and no percentage is made up.
+ */
 @Composable
-private fun ActiveProgress(active: ActiveDownload) {
+private fun ActiveProgress(active: ActiveDownload, progress: ProgressFacts, facts: CardFacts) {
     if (active.stopping != null) {
         Text(stringResource(if (active.stopping == StopKind.PAUSE) R.string.queue_pausing else R.string.queue_cancelling))
         LinearProgressIndicator(Modifier.fillMaxWidth())
         return
     }
-    val progress = active.describe(LocalContext.current)
+    val line = progressText(progressParts(progress, facts), progress)
     val label = stringResource(R.string.queue_progress_label)
-    Text(progress.text, style = MaterialTheme.typography.bodyMedium)
+    if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium)
     val fraction = progress.fraction
     if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
     else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
 }
+
+/** The parts of a progress line as text, in order. A part that has no value was never asked for. */
+@Composable
+private fun progressText(parts: List<ProgressPart>, progress: ProgressFacts): String = parts.map { part ->
+    when (part) {
+        ProgressPart.PERCENT -> stringResource(R.string.card_percent, ((progress.fraction ?: 0f) * 100).toInt())
+        ProgressPart.REMAINING -> stringResource(R.string.card_remaining, duration(checkNotNull(progress.remainingSeconds)))
+        ProgressPart.TRANSFERRED -> {
+            val received = fileSize(checkNotNull(progress.transferred))
+            progress.total?.let { stringResource(R.string.card_transferred, received, fileSize(it)) }
+                ?: stringResource(R.string.card_received, received)
+        }
+        ProgressPart.SPEED -> stringResource(R.string.card_speed, fileSize(checkNotNull(progress.bytesPerSecond)))
+        ProgressPart.STREAM -> stringResource(
+            if (progress.stream == TransferRole.VIDEO_ONLY) R.string.card_stream_video else R.string.card_stream_audio,
+        )
+    }
+}.joinToString(" · ")

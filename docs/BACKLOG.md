@@ -36,12 +36,12 @@ Priority columns count the rows still in the register (not the closed ones). A "
 | Category | Registered | Closed | Open or partly addressed | Proposed | Deferred | P0 | P1 | P2 | P3 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | RB release blockers | 10 | 0 | 10 | 0 | 0 | 6 | 3 | 1 | 0 |
-| DEF unresolved defects | 2 | 0 | 2 | 0 | 0 | 0 | 1 | 1 | 0 |
-| VG verification gaps | 28 | 2 | 26 | 0 | 0 | 0 | 3 | 11 | 12 |
-| IMP improvements and deferred features | 17 | 1 | 0 | 0 | 16 | 0 | 0 | 3 | 13 |
-| TD technical debt | 9 | 0 | 9 | 0 | 0 | 0 | 0 | 4 | 5 |
+| DEF unresolved defects | 3 | 0 | 3 | 0 | 0 | 0 | 1 | 2 | 0 |
+| VG verification gaps | 29 | 2 | 27 | 0 | 0 | 0 | 3 | 12 | 12 |
+| IMP improvements and deferred features | 18 | 1 | 0 | 0 | 17 | 0 | 0 | 3 | 14 |
+| TD technical debt | 10 | 0 | 10 | 0 | 0 | 0 | 0 | 4 | 6 |
 | DEC pending owner decisions | 15 | 5 | 0 | 10 | 0 | 0 | 4 | 4 | 2 |
-| **All** | **81** | **8** | **47** | **10** | **16** | **6** | **11** | **24** | **32** |
+| **All** | **85** | **8** | **50** | **10** | **17** | **6** | **11** | **26** | **34** |
 
 ## Important items that deserve earlier attention
 
@@ -75,8 +75,9 @@ Detail and wording of each blocker: [release engine](RELEASE_ENGINE.md#open-bloc
 
 | ID | Title | Pri | State | Target | Dependencies and approvals | Evidence | Closure |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| DEF-01 | The owner's History entry (a 1080p60 download) vanished during Stage 5A. No cause established, not reproduced in ten force-stop and in-place install cycles; it is unknown whether it was removed by hand | P1 | Open | E31.3 | Start with a local removal record (DEC not needed; no telemetry). Device runs need approval | [STATUS](STATUS.md), [Stage 5B](STATUS_HISTORY.md#historical-phase-12e30c-stage-5b-checkpoint) item 7 | |
+| DEF-01 | The owner's History entry (a 1080p60 download) vanished during Stage 5A. No cause established, not reproduced in ten force-stop and in-place install cycles; it is unknown whether it was removed by hand | P1 | Open | E31.3 | Start with a local removal record (DEC not needed; no telemetry). Device runs need approval. *Inspected December 12, 2026 (Home and Downloads refinement; no cause found, not resolved):* the only code that removes an entry is `removeHistory` (the user's confirmed Remove, now a visible button) and the 500-entry limit trim in `DownloadHistory.add`; `list()` also skips, without deleting, any entry file that fails validation, which would hide it. Delete from device keeps the entry. Evidence is still needed | [STATUS](STATUS.md), [Stage 5B](STATUS_HISTORY.md#historical-phase-12e30c-stage-5b-checkpoint) item 7 | |
 | DEF-02 | A thumbnail placeholder stayed about five minutes while the phone was online, until the app was left and re-entered; cause not established | P2 | Open | E31.1 | See VG-04 | [STATUS](STATUS.md), [Stage 5B](STATUS_HISTORY.md#historical-phase-12e30c-stage-5b-checkpoint) | |
+| DEF-03 | Owner-observed problems with file deletion and externally moved files, not yet investigated. The 348 MB 1440p60 WebM that was missing on December 13, 2026 is **not** part of this: the owner confirmed they deleted it intentionally through Downwind (its entry correctly reads File unavailable) | P2 | Open | E31.3 | A separate focused investigation, approved first; no storage redesign in the meantime. Related: DEF-01 | [STATUS](STATUS.md), [design system](DESIGN_SYSTEM.md#home-and-downloads-refinement) | |
 
 ## VG · Verification gaps
 
@@ -91,7 +92,7 @@ Reconciled against later results ([notes](#reconciliation-notes)). A gap listed 
 | VG-05 | Haptics never felt or measured | P3 | Open | E31.4 | A device | [STATUS](STATUS.md) | |
 | VG-06 | Reduced and Off motion seen only on Home, Downloads and Extras; dock and segmented-marker fades implemented but not seen | P3 | Open | E31.2 | | [STATUS](STATUS.md) | |
 | VG-07 | Residual screen checks: density on About, Privacy and Licenses; Show thumbnails off in Queue and History; the Source code entry scroll; Back from Privacy or Licenses opened straight from Extras. Stage 5A's representative appearance sweep covered the rest | P3 | Open | E31.4 | | [Stage 4](STATUS_HISTORY.md#historical-phase-12e30c-stage-4-checkpoint) | |
-| VG-09 | Instrumented device suite not run since 1.2E.28; E29, E30A and E30C did not run it to protect the owner's installation | P1 | Open | **Earlier**: before E31.3; again in E31.5 | Owner approval, device restore procedure ([TESTING](TESTING.md)) | [E30A](STATUS_HISTORY.md#historical-phase-12e30a-checkpoint), [CLAUDE.md](../CLAUDE.md#gotchas) | |
+| VG-09 | Instrumented device suite not run since 1.2E.28; E29, E30A and E30C did not run it to protect the owner's installation | P1 | Open | **Earlier**: before E31.3; again in E31.5 | Owner approval, device restore procedure ([TESTING](TESTING.md)). *Reviewed again for the Home and Downloads refinement: not run, because it replaces the owner's installation with the debug build and its data cannot be backed up.* | [E30A](STATUS_HISTORY.md#historical-phase-12e30a-checkpoint), [CLAUDE.md](../CLAUDE.md#gotchas) | |
 | VG-10 | A running download with the screen off, unplugged, across network changes and natural deep Doze; vendors other than the test phone. The screen-off test is opt-in because of the vendor freezer | P2 | Open | Release prep | A device; owner's lock-screen password risk ([CLAUDE.md](../CLAUDE.md#gotchas)) | [live compatibility](LIVE_YOUTUBE_COMPATIBILITY.md), [downloads](DOWNLOAD_CAPABILITIES.md#not-verified) | |
 | VG-11 | Backup and restore of preferences on a physical device (backup rules back up preferences only) | P2 | Open | Release prep | A device and owner approval | [E29](STATUS_HISTORY.md#historical-phase-12e29-checkpoint) | |
 | VG-13 | A live `sig` challenge never exercised; every admitted player carried `n` only | P1 | Open | **Earlier**: one live check before Release prep | Live YouTube request needs owner approval | [downloads](DOWNLOAD_CAPABILITIES.md#not-verified), [sandbox](JAVASCRIPT_SANDBOX.md#limitations) | |
@@ -110,6 +111,7 @@ Reconciled against later results ([notes](#reconciliation-notes)). A gap listed 
 | VG-26 | Status Center states not yet seen on a device: Mobile data, Ethernet or VPN rows, Limited internet, Checking, Engine update available and Engine changing, and the Review issues dialog with an engine issue. Wi-Fi, No connection, recovery, both dialogs, all three row destinations and the three profiles were checked on the Infinix in the Status Center refinement. Classification and the issue list are covered by JVM tests ([StatusReportTest](../app/src/test/java/me/ditom/downwind/StatusReportTest.kt)) | P3 | Open | E31.2 | The Infinix has no working mobile data (Android reports only the IMS connection), so Mobile data needs another phone or SIM; Update available needs a live check | [STATUS](STATUS.md) | |
 | VG-27 | Settings redesign still not checked: the Flow Switch slide timing and TalkBack on tiles, ribbons, switches, the typography rows and the hue strip (see VG-01). Seen on the Infinix on December 12, 2026 and so no longer open: dynamic colours on, the hue strip with the keyboard, Reduced and Off motion, compact tiles and ribbons at font scales 0.85, 1.0 and 1.5, category bar titles with Reset, the typography rows and profile wording | P2 | Open | E31.4 | A device; owner time | [STATUS](STATUS.md) | |
 | VG-28 | Download Engine and About refinement: on December 12, 2026 the owner authorised one live check. The installed final build showed a real recorded result, "No newer version found, Checked Dec 12, 9:58 PM" (no install, no rollback), so result reporting through the status line works; the Checking and Check failed states and a real Update available were not seen on a real run (simulated only, with a temporary harness that is not in the repository or the APK), a second live check was blocked by the session's permission guard and not repeated, and Install and Use earlier engine were deliberately not run. TalkBack on the new rows, rail and disclosure remains open (see VG-01) | P3 | Open | E31.4 | Owner approval to run Install or rollback; a device | [STATUS](STATUS.md) | |
+| VG-29 | Home and Downloads refinement, still not verified on a device: Android's consent request for Delete from device (the test files were the app's own, so Android asked nothing), TalkBack on the new rows, the Details disclosure, the delete checkbox and the notice, a real running download in the new Queue layout (its states were rendered from simulated records with an uncommitted harness), and the notice with a system accessibility timeout. Only unit-tested: the unseen-file, permission-denied and failed-delete outcomes, and Redownload when the saved format is offered (the approved sample offered it, but it is also the default there, so the device run cannot tell restoring from defaulting). Seen on the Infinix on December 13, 2026: the keyboard-open Home layout; all three profiles on History and (simulated) Queue, collapsed and expanded Full cards, font scale 1.5 at density 540; both deletion choices on disposable files, persistence of a kept entry across a restart, and Redownload's look-up with the saved format missing from the listing | P2 | Open | E31.3 | A device with a file the app does not own; TalkBack; an approved live download | [STATUS](STATUS.md), [design system](DESIGN_SYSTEM.md#home-and-downloads-refinement) | |
 
 ## IMP · Improvements and deferred features
 
@@ -133,6 +135,7 @@ Not started. Each needs owner approval before work begins.
 | IMP-15 | Additional media platforms | P3 | Deferred | Future | Owner approval per platform, after the YouTube release | [roadmap](ROADMAP.md#later-milestones) | |
 | IMP-16 | Batch jobs and configurable parallelism | P3 | Deferred | Future | | [requirements](REQUIREMENTS.md#scope-limits-and-open-decisions) | |
 | IMP-17 | More visual styles and fonts, coordinated colour profiles | P3 | Deferred | Future | | [design system](DESIGN_SYSTEM.md) | |
+| IMP-18 | A Settings preference for the default deletion behaviour: whether Delete from device keeps the History entry for redownload by default (today the box is unchecked each time). Owner-approved as an improvement; not implemented | P3 | Deferred | E31.4 | Owner approval to build | [design system](DESIGN_SYSTEM.md#home-and-downloads-refinement) | |
 
 ## TD · Technical debt
 
@@ -147,6 +150,7 @@ Not started. Each needs owner approval before work begins.
 | TD-07 | `ExampleUnitTest` and `ExampleInstrumentedTest` are template leftovers, not coverage | P3 | Open | E31.5 | | [CLAUDE.md](../CLAUDE.md#gotchas) | |
 | TD-08 | The sandbox and V8 parity tests need private replay fixtures that stay on the owner's machine, so CI cannot run them | P2 | Open | Build prep | The fixtures are restricted and never leave the machine ([BUILD_INPUTS](BUILD_INPUTS.md#restricted-material)) | [sandbox](JAVASCRIPT_SANDBOX.md#limitations) | |
 | TD-09 | Helper scripts exist only in `.native-work/` (device and ELF checks, probe drivers) and are not tracked | P2 | Open | Build prep | Decide per script: track, regenerate or drop | [BUILD_INPUTS](BUILD_INPUTS.md#not-inventoried) | |
+| TD-10 | `DESIGN_SYSTEM.md` repeats the "Profiles (implemented)" section and the Not verified, Provisional and Deferred lists of E30C Stage 5 (each appears twice, identical), so a fact in them has to be edited in both places | P3 | Open | E31.5 | Remove the duplicate after the owner confirms which copy to keep | [design system](DESIGN_SYSTEM.md) | |
 
 ## DEC · Pending owner decisions
 

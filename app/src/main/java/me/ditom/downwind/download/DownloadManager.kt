@@ -143,6 +143,9 @@ internal class DownloadManager(
     /** Removes the entry only. The saved file stays. */
     fun removeHistory(id: String) = change { history.remove(id) }
 
+    /** Keeps the entry but records that the user deleted its file in the app (for Redownload). */
+    fun markHistoryDeleted(id: String) = change { history.markDeleted(id) }
+
     /** Stops the running job without the user's request, for example at Android's time limit. */
     fun interrupt() {
         state.active?.let { stopActive(it.id, StopKind.INTERRUPT) }

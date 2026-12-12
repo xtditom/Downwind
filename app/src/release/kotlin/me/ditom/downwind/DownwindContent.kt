@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -90,6 +89,7 @@ import me.ditom.downwind.ui.ExtrasPanel
 import me.ditom.downwind.ui.FloatingDock
 import me.ditom.downwind.ui.HomeScreen
 import me.ditom.downwind.ui.LocalExperience
+import me.ditom.downwind.ui.NoticeBar
 import me.ditom.downwind.ui.SettingsBarActions
 import me.ditom.downwind.ui.SettingsScreen
 import me.ditom.downwind.ui.title
@@ -324,8 +324,9 @@ private fun Shell(
                     },
                     colors = barColors(),
                 )
-                shell.primary == Primary.HOME -> CenterAlignedTopAppBar(
-                    title = { Text(stringResource(R.string.brand_wordmark), style = MaterialTheme.typography.titleLarge) },
+                // The wordmark lives with the link field on Home; the bar keeps the Status Center at the top right.
+                shell.primary == Primary.HOME -> TopAppBar(
+                    title = {},
                     actions = { StatusButton(report.level, Modifier.focusRequester(statusFocus)) { panel = StatusPanel.POPUP } },
                     colors = barColors(),
                 )
@@ -352,15 +353,20 @@ private fun Shell(
                 contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout)
                     .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
                 bottomBar = {
-                    if (!rail && primaryShown && !keyboard) Column(
+                    val showDock = !rail && primaryShown && !keyboard
+                    if (showDock || (!rail && home.notice != null)) Column(
                         Modifier.fillMaxWidth().windowInsetsPadding(
                             WindowInsets.navigationBars.union(WindowInsets.displayCutout)
                                 .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
                         ),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        strip?.let { ActiveDownloadStrip(it, openQueue) }
-                        FloatingDock(shell.primary, jobs, dock)
+                        // A passing notice sits above the strip and the dock; with the keyboard up it rides above the keyboard.
+                        NoticeBar(home.notice, home::noticeEnded, if (keyboard) Modifier.imePadding() else Modifier)
+                        if (showDock) {
+                            strip?.let { ActiveDownloadStrip(it, openQueue) }
+                            FloatingDock(shell.primary, jobs, dock)
+                        }
                     }
                 },
             ) { padding ->
@@ -397,12 +403,19 @@ private fun Shell(
                                         HomeScreen(activity, home, preferences, onAdded = added)
                                     else -> DownloadsScreen(
                                         activity, library, shell.tab, shell::selectTab, onHome = shell::openHome,
+                                        onRedownload = { entry ->
+                                            // The link is checked and reviewed on Home like any other; nothing downloads before the user confirms.
+                                            if (home.redownload(entry.source, entry.format)) shell.openHome()
+                                        },
                                     )
                                 }
                             }
                         }
-                        // With a side rail the strip sits under the content, where a bottom dock would have had it.
-                        if (rail) strip?.let { ActiveDownloadStrip(it, openQueue) }
+                        // With a side rail the notice and the strip sit under the content, where a bottom dock would have had them.
+                        if (rail) {
+                            NoticeBar(home.notice, home::noticeEnded)
+                            strip?.let { ActiveDownloadStrip(it, openQueue) }
+                        }
                     }
                 }
             }

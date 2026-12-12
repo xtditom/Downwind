@@ -81,6 +81,7 @@ internal fun ReviewSheet(
                 if (shown.codecs || !format.recommended) Fact(R.string.review_codecs, codecLine(format))
             }
             if (!format.playable) Unplayable(stringResource(R.string.format_unplayable_confirm))
+            Hint(stringResource(R.string.home_allowed_note))
             if (experience.details.technical) TechnicalDetails(listing, format, showCodecs = false)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing.m)) {
                 TextButton(onClick = { scope.launch { state.hide() }.invokeOnCompletion { onCancel() } }, enabled = !leaving) { Text(stringResource(R.string.home_cancel)) }

@@ -5,11 +5,14 @@ import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import me.ditom.downwind.R
 import me.ditom.downwind.ui.theme.Downwind
+import me.ditom.downwind.ui.theme.MinTouchTarget
 
 @Composable
 internal fun SectionTitle(text: String, modifier: Modifier = Modifier) {
@@ -89,6 +93,8 @@ internal fun ConfirmDialog(
     title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit,
     dismiss: String = stringResource(R.string.dialog_keep),
     destructive: Boolean = false,
+    /** An extra control under the text, such as a checkbox. */
+    extra: (@Composable () -> Unit)? = null,
 ) {
     val error = MaterialTheme.colorScheme.error
     AlertDialog(
@@ -99,12 +105,31 @@ internal fun ConfirmDialog(
                 Text(title, color = error, modifier = Modifier.semantics { heading() })
             } else Text(title)
         },
-        text = { Text(text) },
+        text = {
+            Column {
+                Text(text)
+                extra?.invoke()
+            }
+        },
         confirmButton = {
             TextButton(onClick = onConfirm) { Text(confirm, color = if (destructive) error else Color.Unspecified) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(dismiss) } },
     )
+}
+
+/** A labelled checkbox whose whole row is the target (at least 48 dp), announced as a checkbox. */
+@Composable
+internal fun CheckOption(label: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked, onCheckedChange = null)
+        Spacer(Modifier.width(Downwind.spacing.s))
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 @Composable

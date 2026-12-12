@@ -1,5 +1,6 @@
 package me.ditom.downwind.presentation
 
+import me.ditom.downwind.download.DownloadStage
 import me.ditom.downwind.download.JobPhase
 
 /** What a queue row can offer. The set per state is the one the queue has always had; only its layout changed. */
@@ -27,11 +28,26 @@ internal fun queueActions(
 }
 
 /** The state shown on a row as an icon, a word and a colour. */
-internal enum class QueueBadge { DOWNLOADING, WAITING, PAUSED, INTERRUPTED, FAILED, CANCELLED, STOPPING }
+internal enum class QueueBadge {
+    DOWNLOADING, WAITING, PAUSED, INTERRUPTED, FAILED, CANCELLED, STOPPING, PREPARING, CHECKING, MERGING, PROCESSING, SAVING,
+}
 
-internal fun queueBadge(phase: JobPhase, running: Boolean, stopping: Boolean): QueueBadge = when {
+/**
+ * [stage] is the running job's current stage, when the engine has reported one: a job that is merging or saving is not
+ * "downloading". [merging] is whether it has two streams to join; one stream is only processed.
+ */
+internal fun queueBadge(
+    phase: JobPhase, running: Boolean, stopping: Boolean, stage: DownloadStage? = null, merging: Boolean = false,
+): QueueBadge = when {
     running && stopping -> QueueBadge.STOPPING
-    running -> QueueBadge.DOWNLOADING
+    running -> when (stage) {
+        null, DownloadStage.TRANSFERRING -> QueueBadge.DOWNLOADING
+        DownloadStage.PREPARING -> QueueBadge.PREPARING
+        DownloadStage.VALIDATING -> QueueBadge.CHECKING
+        DownloadStage.PROCESSING -> if (merging) QueueBadge.MERGING else QueueBadge.PROCESSING
+        DownloadStage.PUBLISHING -> QueueBadge.SAVING
+    }
+    phase == JobPhase.PUBLISHING -> QueueBadge.SAVING
     phase == JobPhase.QUEUED -> QueueBadge.WAITING
     phase == JobPhase.PAUSED -> QueueBadge.PAUSED
     phase == JobPhase.INTERRUPTED -> QueueBadge.INTERRUPTED

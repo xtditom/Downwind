@@ -7,7 +7,39 @@ import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.style.TextAlign
+import me.ditom.downwind.presentation.MotionLevel
+import me.ditom.downwind.presentation.animates
+import me.ditom.downwind.presentation.homeStage
+import me.ditom.downwind.presentation.homeTopSpace
+import me.ditom.downwind.presentation.motionMillis
+import me.ditom.downwind.ui.components.LocalThumbnailsEnabled
+import me.ditom.downwind.ui.theme.MinTouchTarget
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,7 +98,7 @@ import me.ditom.downwind.ui.theme.Radii
  * Home: a link, a check, then what was found and what to choose. Check URL only looks the video up; nothing downloads
  * until the review is confirmed. After Start the app stays here and tells the shell, which shows the confirmation.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun HomeScreen(
     activity: ComponentActivity, model: HomeViewModel, preferences: AppPreferences, onAdded: () -> Unit,
@@ -95,40 +127,75 @@ internal fun HomeScreen(
         else if (!model.confirming && !started) review = null
     }
 
+    // While idle the wordmark and link group rest around the upper quarter; checking, a result and the keyboard bring it up.
+    val density = LocalDensity.current
+    val keyboard = WindowInsets.isImeVisible
+    val motion = LocalExperience.current.motion
+    val stage = homeStage(loading, model.lookup is Lookup.Ready || model.lookup is Lookup.Failed)
+    var availablePx by remember { mutableFloatStateOf(0f) }
+    var groupPx by remember { mutableFloatStateOf(0f) }
+    val top by animateDpAsState(
+        with(density) { homeTopSpace(stage, availablePx, groupPx, keyboard).toDp() },
+        if (motion.animates) tween(motionMillis(MotionTokens.SCREEN_TRANSITION, motion)) else snap(),
+        label = "homeTop",
+    )
+
     Column(Modifier.fillMaxSize()) {
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+            Modifier.weight(1f).fillMaxWidth().onSizeChanged { availablePx = it.height.toFloat() }
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = spacing.l, vertical = spacing.s),
             verticalArrangement = Arrangement.spacedBy(spacing.m),
         ) {
-            LinkField(model, onTyping = { typing = it }, onGo = fetch)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.s)) {
-                // The clipboard is read here and nowhere else: only when this button is pressed.
-                TextButton(onClick = {
-                    val clipboard = context.getSystemService(ClipboardManager::class.java)
-                    val item = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
-                    model.paste(item?.text ?: item?.uri?.toString())
-                }) {
-                    Icon(painterResource(R.drawable.ic_content_paste), null, Modifier.padding(end = 8.dp).size(18.dp))
-                    Text(stringResource(R.string.home_paste))
-                }
-                PrimaryButton(
-                    stringResource(R.string.home_check),
-                    onClick = { fetch() },
-                    enabled = !loading && model.url.isNotBlank(),
-                    busy = loading,
-                    busyText = stringResource(R.string.home_checking_button),
-                    quiet = ready != null,
-                    modifier = Modifier.weight(1f),
+            Column(
+                Modifier.padding(top = top).onSizeChanged { groupPx = it.height.toFloat() },
+                verticalArrangement = Arrangement.spacedBy(spacing.m),
+            ) {
+                Text(
+                    stringResource(R.string.brand_wordmark), style = MaterialTheme.typography.headlineMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = spacing.s).semantics { heading() },
                 )
+                LinkField(model, onTyping = { typing = it }, onGo = fetch)
+                Row(
+                    Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.s),
+                ) {
+                    // While a check runs, Cancel takes the place of Paste, so the one row holds both ways forward.
+                    if (loading) {
+                        TextButton(onClick = model::cancelFetch, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+                            Icon(painterResource(R.drawable.ic_close), null, Modifier.padding(end = 8.dp).size(18.dp))
+                            Text(stringResource(R.string.home_cancel))
+                        }
+                    } else {
+                        // The clipboard is read here and nowhere else: only when this button is pressed.
+                        TextButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                                val item = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+                                model.paste(item?.text ?: item?.uri?.toString())
+                            },
+                            modifier = Modifier.heightIn(min = MinTouchTarget),
+                        ) {
+                            Icon(painterResource(R.drawable.ic_content_paste), null, Modifier.padding(end = 8.dp).size(18.dp))
+                            Text(stringResource(R.string.home_paste))
+                        }
+                    }
+                    PrimaryButton(
+                        stringResource(R.string.home_check),
+                        onClick = { fetch() },
+                        enabled = !loading && model.url.isNotBlank(),
+                        busy = loading,
+                        busyText = stringResource(R.string.home_checking_button),
+                        quiet = ready != null,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
             model.message?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             when (val lookup = model.lookup) {
-                Lookup.Idle -> if (model.url.isBlank()) Hint(stringResource(R.string.home_hint))
-                Lookup.Loading -> {
-                    Text(stringResource(R.string.home_checking), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    OutlinedButton(onClick = model::cancelFetch) { Text(stringResource(R.string.home_cancel)) }
-                }
+                Lookup.Idle -> Unit
+                Lookup.Loading -> LoadingSkeleton()
                 is Lookup.Failed -> {
                     Text(
                         lookup.message,
@@ -257,4 +324,40 @@ private fun SelectionBar(model: HomeViewModel, selected: YouTubeFormat) {
             enabled = model.queue.ready,
         )
     }
+}
+
+/**
+ * A provisional outline of the video information and the quality choices while the check runs: plain shapes, no text,
+ * no request. The picture box is left out when pictures are off. Full motion adds one slow fade of the whole block (a
+ * single layer, drawn without recomposition); reduced motion and none keep it still. It is decorative and silent: the
+ * action row announces the check.
+ */
+@Composable
+private fun LoadingSkeleton() {
+    val spacing = Downwind.spacing
+    val pulse = if (LocalExperience.current.motion == MotionLevel.FULL) {
+        rememberInfiniteTransition(label = "skeleton").animateFloat(
+            0.5f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "pulse",
+        )
+    } else null
+    Column(
+        Modifier.fillMaxWidth().clearAndSetSemantics {}.graphicsLayer { alpha = pulse?.value ?: 1f },
+        verticalArrangement = Arrangement.spacedBy(spacing.m),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing.m)) {
+            if (LocalThumbnailsEnabled.current) Bone(Modifier.width(120.dp).aspectRatio(16f / 9f))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.s)) {
+                Bone(Modifier.fillMaxWidth(0.9f).height(16.dp))
+                Bone(Modifier.fillMaxWidth(0.6f).height(16.dp))
+                Bone(Modifier.fillMaxWidth(0.4f).height(12.dp))
+            }
+        }
+        Bone(Modifier.fillMaxWidth().height(40.dp))
+        repeat(3) { Bone(Modifier.fillMaxWidth().height(56.dp), Radii.medium) }
+    }
+}
+
+@Composable
+private fun Bone(modifier: Modifier, radius: androidx.compose.ui.unit.Dp = Radii.small) {
+    Box(modifier.clip(RoundedCornerShape(radius)).background(MaterialTheme.colorScheme.surfaceVariant))
 }

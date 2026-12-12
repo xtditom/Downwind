@@ -23,8 +23,12 @@ import me.ditom.downwind.engine.YouTubeEngine
 import me.ditom.downwind.engine.YouTubeFormat
 import me.ditom.downwind.engine.YouTubeListing
 import me.ditom.downwind.engine.shareArrival
+import me.ditom.downwind.presentation.NoticeKind
+import me.ditom.downwind.presentation.TimedNotice
 import me.ditom.downwind.presentation.defaultChoice
 import me.ditom.downwind.presentation.choiceForKind
+import me.ditom.downwind.presentation.redownloadChoice
+import me.ditom.downwind.presentation.sourceLink
 
 internal sealed interface Lookup {
     data object Idle : Lookup
@@ -70,6 +74,10 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         private set
     var queue by mutableStateOf(QueueState())
         private set
+    /** An ordinary, passing notice (shown by the shell above the dock). Errors that matter stay on the screen instead. */
+    var notice by mutableStateOf<TimedNotice?>(null)
+        private set
+    private var noticeSerial = 0L
 
     init {
         stopObserving = downloads.observe { queue = it }
@@ -114,10 +122,26 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         offered = null
     }
 
+    /** The saved format a Redownload started from, until its listing arrives. */
+    private var redownloadFormat: String? = null
+
+    /**
+     * Redownload from History: the link is rebuilt from the saved video ID (never a media address), checked through the
+     * ordinary listing, and reviewed and confirmed as any other download. Returns false for an ID that cannot be trusted.
+     */
+    fun redownload(source: String, savedFormat: String): Boolean {
+        val link = sourceLink(source) ?: return false
+        replaceLink(link)
+        redownloadFormat = savedFormat
+        fetch()
+        return true
+    }
+
     fun fetch() {
         if (lookup == Lookup.Loading || url.isBlank()) return
         discardListing()
         message = null
+        notice = null
         lookup = Lookup.Loading
         val cancellation = CancellationSignal()
         val ticket = gate.start(cancellation::cancel)
@@ -130,9 +154,15 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
 
     fun cancelFetch() {
         if (lookup != Lookup.Loading) return
+        // The running lookup is cancelled and its ticket void: whatever it still reports is turned away.
         gate.supersede()
         lookup = Lookup.Idle
-        message = app.getString(R.string.home_fetch_cancelled)
+        notice = TimedNotice(app.getString(R.string.home_check_cancelled), NoticeKind.ORDINARY, ++noticeSerial)
+    }
+
+    /** The notice went by itself or was dismissed. A newer notice is left alone. */
+    fun noticeEnded(serial: Long) {
+        if (notice?.serial == serial) notice = null
     }
 
     private fun show(result: ListingResult) {
@@ -143,7 +173,13 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
                 // Chosen once, when the listing arrives. A profile change never reselects.
                 lastVideo = null
                 lastAudio = null
-                selected = defaultChoice(result.listing.metadata.formats)?.also(::remember)
+                val formats = result.listing.metadata.formats
+                val wanted = redownloadFormat
+                redownloadFormat = null
+                val original = wanted?.let { redownloadChoice(formats, it) }
+                selected = (original ?: defaultChoice(formats))?.also(::remember)
+                // Never swap the format silently: say that the saved one is not offered and that another is preselected.
+                if (wanted != null && original == null) message = app.getString(R.string.home_redownload_changed)
                 Lookup.Ready(result.listing)
             }
         }
@@ -227,6 +263,7 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
     }
 
     private fun replaceLink(value: String) {
+        redownloadFormat = null
         url = value
         saved[URL] = value
         discardListing()

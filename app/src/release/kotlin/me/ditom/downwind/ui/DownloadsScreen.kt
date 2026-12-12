@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import me.ditom.downwind.LibraryViewModel
 import me.ditom.downwind.R
+import me.ditom.downwind.download.HistoryEntry
 import me.ditom.downwind.presentation.DownloadsTab
 import me.ditom.downwind.presentation.defaultTab
 import me.ditom.downwind.ui.components.SegmentedControl
@@ -25,6 +26,7 @@ internal fun DownloadsScreen(
     tab: DownloadsTab?,
     onTab: (DownloadsTab) -> Unit,
     onHome: () -> Unit,
+    onRedownload: (HistoryEntry) -> Unit,
 ) {
     // Waits for the queue to load, so a cold start does not open History over a queue it has not read.
     LaunchedEffect(tab, model.queue.ready) {
@@ -42,7 +44,7 @@ internal fun DownloadsScreen(
         tabs.SaveableStateProvider(shown.name) {
             when (shown) {
                 DownloadsTab.QUEUE -> QueueScreen(model, onHome)
-                DownloadsTab.HISTORY -> HistoryScreen(activity, model)
+                DownloadsTab.HISTORY -> HistoryScreen(activity, model, onRedownload)
             }
         }
     }

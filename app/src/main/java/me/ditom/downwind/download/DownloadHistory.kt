@@ -19,6 +19,11 @@ internal data class HistoryEntry(
     val uri: String,
     /** False when recovery found the committed file but could not match it to the job's output. */
     val verified: Boolean = true,
+    /**
+     * True only when the user deleted the file in the app and chose to keep this entry for redownload. Never inferred
+     * from a file that is missing. Entries written before this existed have no such key and read as false.
+     */
+    val deleted: Boolean = false,
 ) {
     companion object {
         fun of(
@@ -46,6 +51,7 @@ internal class DownloadHistory(private val root: File, private val limit: Int = 
             setProperty("completed", entry.completedAtMillis.toString())
             setProperty("uri", entry.uri)
             setProperty("verified", entry.verified.toString())
+            if (entry.deleted) setProperty("deleted", "true")
         })
         list().drop(limit).forEach { remove(it.id) }
     }
@@ -65,9 +71,18 @@ internal class DownloadHistory(private val root: File, private val limit: Int = 
             fun get(key: String) = checkNotNull(properties.getProperty(key))
             check(get("version") == "1" && get("id") == id)
             HistoryEntry(id, get("source"), get("format"), get("title"), get("mime"), get("name"),
-                get("bytes").toLong(), get("completed").toLong(), get("uri"), get("verified") == "true")
+                get("bytes").toLong(), get("completed").toLong(), get("uri"), get("verified") == "true",
+                properties.getProperty("deleted") == "true")
                 .takeIf(::valid)
         }.getOrNull()
+    }
+
+    /** Marks an entry as deleted by the user in the app. False when there is no such entry. */
+    @Synchronized
+    fun markDeleted(id: String): Boolean {
+        val entry = load(id) ?: return false
+        if (!entry.deleted) add(entry.copy(deleted = true))
+        return true
     }
 
     @Synchronized

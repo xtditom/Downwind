@@ -23,6 +23,7 @@ Ask before: starting a milestone or widening one; any significant product, archi
 - Keep Kotlin, Jetpack Compose with customized Material 3 and a single Gradle application module initially. Preserve the application ID `me.ditom.downwind`, the Android 10 (API 29) minimum and the initial `arm64-v8a` release target unless the owner approves a change.
 - Keep media processing on-device. Downwind is non-commercial and has no ads, accounts, backend, analytics or hidden telemetry. Limit the initial downloader to YouTube and respect content permissions and Android security controls.
 - Other media platforms come after the initial YouTube release is ready; each needs owner approval. All platforms share one link input, paste and share flow. Keep platform-specific logic out of the reusable UI, queue and history. [Boundaries](docs/ARCHITECTURE.md#application-layer-and-platform-boundary)
+- Experience profiles follow the permanent [profile philosophy](docs/DESIGN_SYSTEM.md#experience-profile-philosophy): Simple, Advanced and Full differ in depth of reading, never in essential functions, warnings, errors or privacy information, and `ExperienceRules.kt` is the one source of that behaviour.
 - The current UI is a functional foundation, not the final design. A later redesign must be able to replace screens without substantial changes to the engine or download management.
 - The repository is public, so treat every commit and push as publication. GPL-3.0 is a proposal pending a review of the exact dependencies and distribution method.
 

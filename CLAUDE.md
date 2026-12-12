@@ -35,6 +35,8 @@ Source sets are swapped by Gradle properties in [app/build.gradle.kts](app/build
 | `tools/build-inputs/` | `manifest.json` (every build input outside Git, with SHA-256 and provenance) and `build_inputs.py` (verify, scan, sanitize, backup, pack, check and restore; tests beside it; `backup` writes new or changed approved inputs as ZIPs to the synchronized Drive folder, only on the owner's request) and the optional `Protect-Archives.ps1` (GnuPG; the owner types the passphrase, never you). Explained in [docs/BUILD_INPUTS.md](docs/BUILD_INPUTS.md). |
 | `docs/` | Core docs (REQUIREMENTS, ARCHITECTURE, ROADMAP, TESTING, STATUS, BACKLOG, BUILD_INPUTS) plus one evidence document per phase. Read only the section you need. |
 
+Profile behaviour (Simple, Advanced, Full) comes only from `presentation/ExperienceRules.kt` and follows the [profile philosophy](docs/DESIGN_SYSTEM.md#experience-profile-philosophy); screens do not branch on the profile.
+
 Keep this separation: engine code and output parsing stay out of Compose, and Android storage APIs stay out of engine code.
 
 ## Build variants and flags

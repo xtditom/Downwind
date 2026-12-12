@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Downwind's own simple shape: a musical note. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M5,17A3.5,3.5 0 1 1 12,17A3.5,3.5 0 1 1 5,17ZM11,4H13V17H11ZM13,4L19,6.5V9.5L13,7Z"/>
+</vector>
