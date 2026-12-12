@@ -63,6 +63,7 @@ import me.ditom.downwind.AppPreferences
 import me.ditom.downwind.ExperienceProfile
 import me.ditom.downwind.R
 import me.ditom.downwind.SettingsCategory
+import me.ditom.downwind.ThemeChoice
 import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.motionMillis
 import me.ditom.downwind.ui.components.BranchItem
@@ -165,10 +166,37 @@ private fun Panel(
             onSelect = { preferences.profile = it },
         )
     }
+    val theme: @Composable () -> Unit = {
+        val chosen = preferences.appearance.theme
+        SectionTitle(stringResource(R.string.settings_theme))
+        // OLED is chosen in Appearance settings only. While it is active nothing here is selected, and Dark is not
+        // claimed; picking one of these three replaces it.
+        SegmentedControl(
+            listOf(ThemeChoice.SYSTEM, ThemeChoice.DARK, ThemeChoice.LIGHT), chosen.takeIf { it != ThemeChoice.OLED },
+            label = {
+                stringResource(
+                    when (it) {
+                        ThemeChoice.SYSTEM -> R.string.theme_system_short
+                        ThemeChoice.DARK -> R.string.theme_dark
+                        else -> R.string.theme_light
+                    },
+                )
+            },
+            icon = {
+                when (it) {
+                    ThemeChoice.SYSTEM -> R.drawable.ic_theme_system
+                    ThemeChoice.DARK -> R.drawable.ic_theme_dark
+                    else -> R.drawable.ic_theme_light
+                }
+            },
+            onSelect = { preferences.theme = it },
+        )
+        if (chosen == ThemeChoice.OLED) Hint(stringResource(R.string.theme_oled_active))
+    }
     val settingsTree: @Composable () -> Unit = {
         val settings = stringResource(R.string.nav_settings)
         BranchTree(
-            title = settings, description = settings, onOpen = { onSettings(null) },
+            title = settings, description = settings, icon = R.drawable.ic_nav_settings, onOpen = { onSettings(null) },
             children = SettingsCategory.entries.map { category ->
                 val name = stringResource(category.title)
                 BranchItem(name, stringResource(R.string.tree_child_in, name, settings)) { onSettings(category) }
@@ -178,7 +206,7 @@ private fun Panel(
     val aboutTree: @Composable () -> Unit = {
         val about = stringResource(R.string.nav_about)
         BranchTree(
-            title = about, description = about, onOpen = { onAbout(null) },
+            title = about, description = about, icon = R.drawable.ic_nav_about, onOpen = { onAbout(null) },
             children = AboutSection.entries.map { section ->
                 val name = stringResource(section.title)
                 BranchItem(name, stringResource(R.string.tree_child_in, name, about)) { onAbout(section) }
@@ -203,6 +231,7 @@ private fun Panel(
                     header()
                     Spacer(Modifier.height(spacing.xs))
                     profile()
+                    theme()
                 }
                 Column(Modifier.weight(1f)) { settingsTree() }
                 Column(Modifier.weight(1f)) { aboutTree() }
@@ -211,6 +240,7 @@ private fun Panel(
             header()
             Spacer(Modifier.height(spacing.xs))
             profile()
+            theme()
             HorizontalDivider(Modifier.padding(vertical = spacing.s), color = Downwind.colors.hairline)
             settingsTree()
             aboutTree()

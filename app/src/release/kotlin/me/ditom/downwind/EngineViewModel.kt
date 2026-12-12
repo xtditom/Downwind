@@ -59,9 +59,12 @@ internal class EngineViewModel(application: Application) : AndroidViewModel(appl
         stopObserving = downloads.observe { queue = it }
     }
 
-    /** A lookup can fall back to an earlier engine, so this is read again each time it is shown. */
+    /**
+     * A lookup can fall back to an earlier engine, so this is read again each time the app is shown. It reads local
+     * files only. Only the first read counts as "checking", so a later read never makes the status indicator flicker.
+     */
     fun refresh() {
-        reading = true
+        if (installedEngine == null) reading = true
         engine.engineStatus { active, bundled ->
             onMain {
                 reading = false

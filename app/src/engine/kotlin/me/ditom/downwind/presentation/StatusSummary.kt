@@ -31,6 +31,7 @@ internal fun statusLevel(
     network == NetworkState.NONE -> StatusLevel.PROBLEM
     network == NetworkState.UNVALIDATED || engineChanging || lastCheck?.outcome == CheckOutcome.FAILED ||
         newerEngine(lastCheck, installed) != null -> StatusLevel.ATTENTION
-    network == NetworkState.UNKNOWN -> StatusLevel.UNKNOWN
+    // Until the engine files have been read, the engine's state is not known either.
+    network == NetworkState.UNKNOWN || installed == null -> StatusLevel.UNKNOWN
     else -> StatusLevel.READY
 }

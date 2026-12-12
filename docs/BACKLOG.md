@@ -37,11 +37,11 @@ Priority columns count the rows still in the register (not the closed ones). A "
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | RB release blockers | 10 | 0 | 10 | 0 | 0 | 6 | 3 | 1 | 0 |
 | DEF unresolved defects | 2 | 0 | 2 | 0 | 0 | 0 | 1 | 1 | 0 |
-| VG verification gaps | 25 | 2 | 23 | 0 | 0 | 0 | 3 | 10 | 10 |
+| VG verification gaps | 26 | 2 | 24 | 0 | 0 | 0 | 3 | 10 | 11 |
 | IMP improvements and deferred features | 17 | 0 | 0 | 0 | 17 | 0 | 0 | 4 | 13 |
 | TD technical debt | 9 | 0 | 9 | 0 | 0 | 0 | 0 | 4 | 5 |
-| DEC pending owner decisions | 14 | 4 | 0 | 10 | 0 | 0 | 4 | 4 | 2 |
-| **All** | **77** | **6** | **44** | **10** | **17** | **6** | **11** | **24** | **30** |
+| DEC pending owner decisions | 15 | 5 | 0 | 10 | 0 | 0 | 4 | 4 | 2 |
+| **All** | **79** | **7** | **45** | **10** | **17** | **6** | **11** | **24** | **31** |
 
 ## Important items that deserve earlier attention
 
@@ -107,6 +107,7 @@ Reconciled against later results ([notes](#reconciliation-notes)). A gap listed 
 | VG-23 | Rebuilding the four CI archives and the V8 library is not proven byte-identical (two V8 builds of one source differed) | P2 | Open | Build prep | Part of RB-08 | [BUILD_INPUTS](BUILD_INPUTS.md), [Node build](NODE_ANDROID_BUILD.md) | |
 | VG-24 | Redirect following is verified offline only; no live run has met a redirect since the fix | P3 | Open | Release prep | A live run happens to meet one, or a controlled test | [live compatibility](LIVE_YOUTUBE_COMPATIBILITY.md) | |
 | VG-25 | A restore from the Google Drive copy has not been checked independently: download one version on a clean location, compare its digest, run `check` and `restore` (decrypt first for the v1 files) | P2 | Open | Build prep, **before any DEC-09 clean-up** | Owner's Drive access. Opening or downloading the cloud copy is the owner's action | [BUILD_INPUTS](BUILD_INPUTS.md#backup-to-google-drive) | |
+| VG-26 | Status Center states not yet seen on a device: Mobile data, Ethernet or VPN rows, Limited internet, Checking, Engine update available and Engine changing, and the Review issues dialog with an engine issue. Wi-Fi, No connection, recovery, both dialogs, all three row destinations and the three profiles were checked on the Infinix in the Status Center refinement. Classification and the issue list are covered by JVM tests ([StatusReportTest](../app/src/test/java/me/ditom/downwind/StatusReportTest.kt)) | P3 | Open | E31.2 | The Infinix has no working mobile data (Android reports only the IMS connection), so Mobile data needs another phone or SIM; Update available needs a live check | [STATUS](STATUS.md) | |
 
 ## IMP · Improvements and deferred features
 
@@ -191,3 +192,4 @@ Items that appear as open in an earlier checkpoint and were closed or superseded
 | DEC-10 | Approve the Tier C selection and retention | E31.0, owner decision | Approved as proposed: the two restore-point APKs, the E30C baseline records and sanitized device records. Retention is per entry ([BUILD_INPUTS](BUILD_INPUTS.md#tier-c)) |
 | DEC-11 | Preserve other experimental `libnode.so` builds | E31.0, owner decision | Only XT-VM build #10 is preserved (Tier B). Builds #9 and the GitHub-built #10 are not kept ([BUILD_INPUTS](BUILD_INPUTS.md#tier-b)) |
 | DEC-12 | Close moot verification gaps (VG-12) | E31.0, owner decision | Used to close VG-12 above |
+| DEC-15 | Whether the Extras child rows may sit closer than 48 dp apart | Status Center and Extras refinement, owner decision (December 12, 2026) | Decided: the child rows stay at 48 dp permanently for this design, with readable labels. Recorded in [DESIGN_SYSTEM](DESIGN_SYSTEM.md) (Extras) |

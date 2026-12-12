@@ -41,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -74,7 +76,8 @@ import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.activeJobCount
 import me.ditom.downwind.presentation.defaultTab
 import me.ditom.downwind.presentation.motionMillis
-import me.ditom.downwind.presentation.statusLevel
+import me.ditom.downwind.presentation.StatusDestination
+import me.ditom.downwind.presentation.statusReport
 import me.ditom.downwind.presentation.stripVisible
 import me.ditom.downwind.ui.AboutScreen
 import me.ditom.downwind.ui.ActiveDownloadStrip
@@ -89,7 +92,9 @@ import me.ditom.downwind.ui.LocalExperience
 import me.ditom.downwind.ui.SettingsScreen
 import me.ditom.downwind.ui.SideDock
 import me.ditom.downwind.ui.StatusButton
+import me.ditom.downwind.ui.IssuesDialog
 import me.ditom.downwind.ui.StatusDialog
+import me.ditom.downwind.ui.openConnectivity
 import me.ditom.downwind.ui.WelcomeScreen
 import me.ditom.downwind.ui.components.LocalHaptics
 import me.ditom.downwind.ui.components.LocalThumbnailsEnabled
@@ -161,18 +166,53 @@ private fun Shell(
     val experience = LocalExperience.current
     val focus = LocalFocusManager.current
 
-    var network by remember { mutableStateOf(networkState(activity)) }
-    DisposableEffect(activity) {
+    // The network is observed through Android's own callbacks while the app is started, and the engine's local files are
+    // read again on resume. Nothing here polls, starts Python or makes a request.
+    val connectivity = remember(activity) { ConnectivityMonitor(activity) }
+    DisposableEffect(activity, connectivity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) network = networkState(activity)
+            when (event) {
+                Lifecycle.Event.ON_START -> connectivity.start()
+                Lifecycle.Event.ON_RESUME -> {
+                    connectivity.refresh()
+                    engine.refresh()
+                }
+                Lifecycle.Event.ON_STOP -> connectivity.stop()
+                else -> Unit
+            }
         }
         activity.lifecycle.addObserver(observer)
-        onDispose { activity.lifecycle.removeObserver(observer) }
+        onDispose {
+            activity.lifecycle.removeObserver(observer)
+            connectivity.stop()
+        }
     }
-    var status by rememberSaveable { mutableStateOf(false) }
-    val level = statusLevel(
-        network, engine.checking, engine.queue.changingEngine, engine.installedEngine?.version, engine.lastCheck,
-    )
+    // One report feeds both the Home indicator and the Status Center. It is rebuilt only when a fact it uses changes,
+    // and readers recompose only when the report itself differs.
+    val report by remember(engine, connectivity) {
+        derivedStateOf {
+            statusReport(
+                connectivity.snapshot, engine.checking, engine.queue.changingEngine,
+                engine.installedEngine?.version, engine.lastCheck,
+            )
+        }
+    }
+    var panel by rememberSaveable { mutableStateOf(StatusPanel.NONE) }
+    val statusFocus = remember { FocusRequester() }
+    // Closing the Status Center or its issues returns focus to the indicator, unless it led somewhere else.
+    val closeStatus = {
+        panel = StatusPanel.NONE
+        runCatching { statusFocus.requestFocus() }
+        Unit
+    }
+    val openStatusDestination: (StatusDestination) -> Unit = { destination ->
+        panel = StatusPanel.NONE
+        when (destination) {
+            StatusDestination.CONNECTIVITY -> openConnectivity(activity)
+            StatusDestination.ENGINE_SETTINGS -> shell.openSettings(SettingsCategory.ENGINE)
+            StatusDestination.ABOUT -> shell.openAbout()
+        }
+    }
 
     LaunchedEffect(library.report) {
         library.report?.let {
@@ -276,7 +316,7 @@ private fun Shell(
                 )
                 shell.primary == Primary.HOME -> CenterAlignedTopAppBar(
                     title = { Text(stringResource(R.string.brand_wordmark), style = MaterialTheme.typography.titleLarge) },
-                    actions = { StatusButton(level) { status = true } },
+                    actions = { StatusButton(report.level, Modifier.focusRequester(statusFocus)) { panel = StatusPanel.POPUP } },
                     colors = barColors(),
                 )
                 else -> TopAppBar(
@@ -360,18 +400,24 @@ private fun Shell(
             onAbout = shell::openAbout,
         )
     }
-    if (status) {
-        StatusDialog(
-            activity, engine, level, network,
-            onRefresh = { network = networkState(activity) },
-            onManage = {
-                status = false
-                shell.openSettings(SettingsCategory.ENGINE)
+    when (panel) {
+        StatusPanel.NONE -> Unit
+        StatusPanel.POPUP -> StatusDialog(
+            report, experience.profile,
+            onOpen = openStatusDestination,
+            onReview = { panel = StatusPanel.ISSUES },
+            onRefresh = {
+                connectivity.refresh()
+                engine.refresh()
             },
-            onDismiss = { status = false },
+            onDismiss = closeStatus,
         )
+        StatusPanel.ISSUES -> IssuesDialog(report.issues, openStatusDestination, closeStatus)
     }
 }
+
+/** Which part of the Status Center is open. Saved, so a rotation keeps it. */
+private enum class StatusPanel { NONE, POPUP, ISSUES }
 
 /** Bars share the screen's background, so no lighter band shows above the content. */
 @OptIn(ExperimentalMaterial3Api::class)
