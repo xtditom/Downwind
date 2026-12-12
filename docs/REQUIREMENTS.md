@@ -38,8 +38,8 @@ Downwind is a native Android app (`me.ditom.downwind`) with a Kotlin and Compose
 
 ## Design intentions
 
-- The application structure and interaction design of 1.2E.30A are approved ([design system](DESIGN_SYSTEM.md)). The owner approved the AeroFlow Fusion visual identity for Phase 1.2E.30C, which is implemented in stages; exact colours, spacing and timings stay provisional until reviewed on a device ([status](DESIGN_SYSTEM.md#visual-identity-aeroflow-fusion-phase-12e30c)).
-- 1.2E.30C covers customized Material 3, the project's own identity, true-black OLED, the remaining text moved into resources and an accessibility pass including screen readers and small screens.
+- The application structure and interaction design of 1.2E.30A are approved ([design system](DESIGN_SYSTEM.md)). The owner approved the AeroFlow Fusion visual identity for Phase 1.2E.30C, which is built and closed as the UI/UX foundation; exact colours, spacing and timings stay provisional and are refined incrementally under owner direction ([status](DESIGN_SYSTEM.md#visual-identity-aeroflow-fusion-phase-12e30c)).
+- 1.2E.30C covered customized Material 3, the project's own identity, true-black OLED and the user-visible text moved into resources. Its accessibility pass covered semantics, target sizes, keyboard order and small screens; a screen-reader (TalkBack) pass was deferred by the owner and remains open.
 - Do not imitate another application's proprietary interface.
 - Preserve readability, usable touch targets and accessible labels across themes. Offer only settings that work.
 - The redesign replaces screens without substantial changes to the engine or download management ([boundaries](ARCHITECTURE.md#application-layer-and-platform-boundary)).

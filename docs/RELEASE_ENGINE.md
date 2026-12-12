@@ -18,7 +18,7 @@ Debug keeps the placeholder UI, the probes and the reference runtimes.
 | 16 KB page size | Static check only. No 16 KB device or emulator ran the app. |
 | Android 14 and later | Foreground-service time limits are untested. The test device is API 33. |
 | Android 17 (the target SDK) | Its [read-only rule for native libraries](https://developer.android.com/about/versions/17/behavior-changes-17) names `System.load()`. CPython loads its extension modules with `dlopen` from private writable storage. Whether that is affected was not tested. |
-| Product UI | The experience structure with system, light and dark themes (1.2E.30A, [design system](DESIGN_SYSTEM.md)). The visual design, OLED theme and the accessibility pass (roadmap 1.4) are not done. |
+| Product UI | The experience structure with system, light and dark themes (1.2E.30A, [design system](DESIGN_SYSTEM.md)). 1.2E.30C added the AeroFlow identity, OLED and accessibility basics as the **UI/UX foundation**; it is not a final visual design. Open: owner-led visual refinement, a TalkBack pass, the Realme run and the rest of the accessibility pass (roadmap 1.4). |
 | Reproducibility | Two clean release builds were not compared. [Scheduled](ROADMAP.md) before public release. |
 | Build inputs | The pinned archives, wheels and fixtures under `.native-work/` are untracked and exist only on the owner's machine. Sources and digests are documented ([Python](PYTHON_PROBE.md), [native](NATIVE_BUILD.md)), but no single procedure restores them for a new checkout, and CI does not build the APK. [Scheduled](ROADMAP.md) before public release. |
 

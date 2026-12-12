@@ -1,6 +1,6 @@
 # Design system
 
-How the app is organised and how it behaves, as of Phase 1.2E.30A, and the visual identity of Phase 1.2E.30C as it is built. Boundaries between UI and engine are in [architecture](ARCHITECTURE.md#application-layer-and-platform-boundary).
+How the app is organised and how it behaves (Phase 1.2E.30A) and the visual identity built in Phase 1.2E.30C. **E30 is the completed UI/UX foundation: a stable structure with a first coherent visual language. It is not a final visual design and not a release-ready application.** Later UI/UX work is incremental and owner-led. Boundaries between UI and engine are in [architecture](ARCHITECTURE.md#application-layer-and-platform-boundary).
 
 Each section is labelled:
 
@@ -25,24 +25,24 @@ Each section is labelled:
 - Theme, terminology and motion are independent of the profile.
 - `ACCESS_NETWORK_STATE` may be used to show the connectivity Android reports, read only when asked for or on return to the app. No polling.
 
-## Approved future refinements (planned, not in E30A)
+## Refinements approved after E30A (built in E30C)
 
-Approved by the owner on December 11, 2026, after Phase 1.2E.30A. Recording them does not start a milestone: implementation still [needs approval](../AGENTS.md#owner-approval).
+Approved by the owner on December 11, 2026, after Phase 1.2E.30A, and built in 1.2E.30C. Details are under [Implemented](#implemented-in-stage-2) below.
 
-| Area | E30A today (implemented) | Approved refinement (planned) |
+| Area | E30A (before) | Now |
 | --- | --- | --- |
-| Settings and About in Extras | Collapsed rows with dropdown arrows that reveal shortcuts. | Permanently expanded, with child entries always visible and no dropdown arrows. |
-| Hierarchy in Extras | A detached list. | A visually connected tree: subtle branch lines and consistent indentation, replacing the list layout. |
-| Profile switcher in Extras | Three full-width radio rows. | A more compact component, designed in the visual-design milestone. |
-| Settings categories | Appearance, Experience, Engine & Updates. | About five or six main categories at most; related future functionality is grouped inside them. |
-| Privacy and licenses | Short Privacy and License sections on the About screen. | Dedicated **Privacy Policy** and **Licenses** pages, linking to the relevant official documents on GitHub or a future website when they exist. |
-| Home tips | A card in the Home content with previous and next arrows, a counter and **Hide tips**. | A subtle presentation near the bottom, above the dock, with none of those controls. |
-| Tip settings | Hidden from Home or Settings; re-enabled in Settings. | Configured only in Settings. Tips still obey the motion and accessibility preferences. |
-| Pausing tips | Rotation stops while typing, during a lookup, after previous or next, and with motion off. Touching or focusing a tip does not pause it. | Rotation pauses while the tip is touched or has accessibility focus. |
+| Settings and About in Extras | Collapsed rows with dropdown arrows. | Always-open branch trees, no arrows. |
+| Hierarchy in Extras | A detached list. | A drawn trunk with connectors. |
+| Profile switcher | Three radio rows. | A compact segmented control. |
+| Settings categories | Appearance, Experience, Engine & Updates. | The same three, on one scrolling page. |
+| Privacy and licenses | Short sections on the About screen. | Dedicated provisional **Privacy Policy** and **Licenses** pages; links to official documents appear only when they exist (`DocumentLinks` holds the repository only). |
+| Home tips | A card with arrows, a counter and **Hide tips**. | One quiet line above the dock, no controls. |
+| Tip settings | In Settings. | In Settings only. |
+| Pausing tips | Stops while typing, during a lookup, after previous or next, and with motion off. | Pauses while typing, during a lookup or listing, when the screen is not resumed, while pressed, with motion Off, and never rotates while a screen reader's touch exploration is on. |
 
 ## Visual identity: AeroFlow Fusion (Phase 1.2E.30C)
 
-Approved by the owner and built in stages, each reviewed before the next. **Stages 1 (branding and foundations) and 2 (components and infrastructure) are implemented; Stages 3 to 5 are approved but not built.** A passing build is not visual approval: screenshots are reviewed on a device after each visual stage.
+Approved by the owner and built in stages, each reviewed before the next. **All five stages are implemented and the milestone is closed as the UI/UX foundation.** Colours, spacing, radii, durations and the look of individual components are provisional and expected to change in owner-led refinement. A passing build is not visual approval: screenshots were reviewed on a device after each visual stage.
 
 ### Approved
 
@@ -61,7 +61,7 @@ Approved by the owner and built in stages, each reviewed before the next. **Stag
 | Surfaces | Lightly translucent static surfaces for the dock, panels and popups. No blur is implemented, and a translucent surface is never described as blur. |
 | Motion | AeroFlow Motion with System, Reduced and Off, bound by Android's animation setting, plus an independent haptic switch (on by default, subject to Android's own setting). Targets: [Motion.kt](../app/src/main/java/me/ditom/downwind/ui/theme/Motion.kt). |
 | Flow | After **Start download** the app stays on Home: the Downloads icon nudges, the badge updates, the strip appears and "Added to queue · View" opens the Queue. |
-| Thumbnails | Shown on Home, in the review sheet, Queue and History, with a **Show thumbnails** switch in Experience (on by default, all profiles). The image address is built from the video ID; the host would be YouTube's image server (`i.ytimg.com`), a new destination to be stated in the privacy text before it is used. |
+| Thumbnails | Shown on Home, in the review sheet, Queue and History, with a **Show thumbnails** switch in Experience (on by default, all profiles). The image address is built from the video ID; the host is YouTube's image server (`i.ytimg.com`), stated on the Privacy Policy page and in the setting's hint. |
 | Sizes | Merged or remuxed outputs are labelled "about"; "exact" only for a genuinely known, unmodified size. |
 
 ### Implemented in Stage 1
@@ -122,9 +122,9 @@ Approved by the owner and built in stages, each reviewed before the next. **Stag
 - **Dock size.** The cell height is now set before the touch and semantics modifiers, so both cover the whole 56 dp cell. The "22 dp" bounds seen earlier come from `uiautomator`, which clips every node of every window 108 px short of the screen edge (the Extras scrim in landscape ends 108 px before the right edge too); the visual dock, 142 px (55 dp) tall, and the working touch area agree. TalkBack was not run.
 - **Left for later milestones:** the Custom accent slider's look; the three-column panel's use of wide space; everything in the owner-led visual stage.
 
-### Still to build
+### Not verified and not built
 
-A TalkBack pass, the Realme C25s run, and the owner-led visual refinement stage.
+Not verified: a TalkBack pass, the Realme C25s run, real accessibility bounds of the dock, the thumbnail retry counts on a device, haptics, and Reduced or Off motion on screens other than Home, Downloads and Extras. Not built: the owner-led visual refinement (including the Custom accent slider's look and the use of wide windows). Open issues from device testing are in [STATUS](STATUS.md).
 
 ### Provisional
 
@@ -164,7 +164,89 @@ Two more visual styles, more fonts, coordinated colour profiles and independent 
 
 **Welcome.** Shown while no profile is stored. A link shared at that moment is kept and appears on Home after the choice.
 
-**Navigation.** The dock floats above the system gesture area. Downloads carries the number of running and waiting jobs. While a job runs, a strip above the dock shows its title and real progress; tapping it opens the queue. Wide (600 dp or more) and landscape windows use a side rail with the same three items and put the strip above the content. Back closes Extras, then Settings or About, then returns from Downloads to Home, then leaves.
+**Navigation.** The dock floats above the system gesture area. Downloads carries the number of running and waiting jobs. While a job runs, a strip above the dock shows its title and real progress; tapping it opens the queue. Wide (600 dp or more) and landscape windows use a side rail with the same three items and put the strip at the bottom of the content. The strip is hidden on the Queue tab. Back closes Extras, then Settings or About, then returns from Downloads to Home, then leaves.
+
+**Home.** The wordmark, the Status glyph, a link field labelled "Type or paste a link", a small Paste button and **Check URL** (it never downloads). After a listing: the media header, then formats grouped by quality, video first, then audio, with the recommended choice of each group in front. The preselected choice is the best recommended, playable video up to 1080p, otherwise the closest ([rule](../app/src/engine/kotlin/me/ditom/downwind/presentation/FormatPresentation.kt)). A bar above the dock names the choice and opens the Review sheet; Start download is one tap there.
+
+**Tips.** One local tip, changing every 8 seconds only while Home is in front and the pause rules above allow it. Tips can be switched off and on in Settings.
+
+**Status Center.** The glyph takes the theme's status colours (ready green, attention amber, problem red, unknown grey, checking a blue ring); shape and spoken label still carry the state. The popup is anchored at the top end with a scale-and-fade, translucent like the dock.
+- **Media header.** A 16:9 thumbnail (120 dp), the title, "channel · duration" and the number of options. The thumbnail fades in over a neutral placeholder; a failure keeps the placeholder. It is decorative for TalkBack.
+- **Format selection.** A Video | Audio only segmented control; groups of rows built with the shared selection language (a neutral lift, an accent hairline and a check disc). Each row shows the quality, container, "About size" and a codec line; **Recommended** appears only where a group offers a choice. Advanced and Full have an animated "Other formats" expander; Simple keeps "More options". A selection bar above the dock names the choice and opens the review.
+- **Review download.** A bottom sheet, same facts in every profile (thumbnail, title, channel and duration, quality, format, size, destination); Advanced and Full add codecs and frame rate, Full adds an expandable technical block. Cancel keeps the selection; Start is one tap.
+- **After Start.** The app stays on Home; the sheet slides away, the Downloads icon nudges, the badge updates, and a themed "Added to queue · View" message leads to the Queue.
+- **Size wording.** "About X" for every offered format (muxing changes the final size); an unknown size is never shown as a number.
+- **Show thumbnails.** In Experience, on by default, in every profile, not part of Reset appearance. The hint names the host. Off removes the thumbnail box and cancels in-flight requests.
+- **Surfaces.** `frosted` can skip its rounded clip (`clipped = false`) and then draws fill and sheen along the shape. Large panels that animate must not be clipped: the Extras panel's clip cost each frame 7 to 9 ms of render and GPU time on the Infinix (measurement in [STATUS](STATUS.md)).
+
+### Implemented in Stage 4
+
+- **Downloads.** A Queue | History segmented control replaces the tab row; the default-tab logic is unchanged.
+- **Queue rows.** A hairline card per job: 96 dp thumbnail (when **Show thumbnails** is on), title, "quality · size" and a state chip (icon plus word; only the icon takes the status colour). Active jobs show the engine's real progress (a determinate bar with "X of Y · speed · time left", or an indeterminate bar when the engine reports none). Stopped jobs show the kept data as a determinate bar and text, the reason and one next step. Advanced and Full add the codec line, Full the stream IDs. The main action (Pause, Resume or Retry) is a visible button; Cancel, Remove, Move up and Move down sit in a labelled **More** menu. Every action keeps its earlier rule and confirmation ([QueueRules](../app/src/engine/kotlin/me/ditom/downwind/presentation/QueueRules.kt), JVM-tested).
+- **History rows.** Date groups (Today, Yesterday, Earlier this week, Earlier; calendar days in the device zone, [HistoryGroups](../app/src/engine/kotlin/me/ditom/downwind/presentation/HistoryGroups.kt)), then a card with thumbnail, title, "format · size" and the completion time. A missing file shows a **File missing** chip, a dimmed thumbnail and disables Open and Share; an unverifiable one shows **Could not verify**. Advanced and Full add the codec line and file name, Full the media type. **Remove from history** is in the More menu and still says the file stays.
+- **About, Privacy Policy and Licenses** are three pages. Extras opens each directly and Back returns to where it came from (About when opened from About). About shows the product name, version, status, the project license statement and the repository, with rows to the other two. **Privacy Policy** is marked as a provisional summary: no formal policy is published. It states what is on the device, each network destination (YouTube, `i.ytimg.com` only with Show thumbnails on, GitHub only for engine updates) and what is stored and backed up. **Licenses** lists the components in the APK with their versions and license names, and opens the license texts the APK already carries; it states that the notice review is unfinished and lists what is not reviewed (AndroidX and Compose; the logo's authorship and license). Nothing is a legal conclusion. A link to a formal document appears only when [DocumentLinks](../app/src/release/kotlin/me/ditom/downwind/ui/DocumentLinks.kt) holds one; today only the repository.
+- **Density** now reaches every screen through the spacing tokens, the new ones included (Home already did).
+- **Strings.** The Queue, History, About, Privacy, Licenses and dialog texts are resources. The Home and Engine view-model messages and the notification progress and reason texts moved in Stage 5A (below).
+- **Weight.** No clip on animated panels; rows animate placement only (`animateItem`), snapping when motion is reduced.
+
+### Stage 5A: verification and consistency (no visual change)
+
+- **Strings.** The Home and Engine view-model messages and the notification progress labels and stop reasons are resources with unchanged text (`StageFiveTest` pins the moved text to the earlier literals). Left as literals on purpose, because they are Context-free, JVM-tested and feed the notification's final text: `DownloadResult.describe`, `TransferFailure.message`, `notStartedMessage` (in `DownloadManager`), the duration units and the license descriptions in `Notices.kt`. Engine-supplied update failure text is shown as received.
+- **Findings of this stage** (all but the last two were fixed in Stage 5B, below): the selection bar kept the earlier video choice after switching to Audio only; the Custom accent slider is a plain slider, not a hue strip (deferred); the Appearance preview was reported to expose navigation labels; rows with identical titles gave identical action descriptions; the keyboard reached the Status glyph after Paste; the dock was reported at about 22 dp of accessibility height; landscape clipped the lower Extras tree; wide windows (about 617 dp) use the rail but do not cap the content width (deferred).
+
+### Stage 5B: corrections (no visual redesign)
+
+- **Selection follows the picker.** Switching Video and Audio only now moves the selection with it: to the choice last made in that kind, otherwise that kind's default (`choiceForKind`). The summary bar, the Review sheet and the queued download read the one selection, so they cannot disagree.
+- **Keyboard order.** The top bar (Back or the Status glyph) is placed before the Scaffold in the tree, so Tab meets it first, as the eye does. Home: Status, link field, Paste, then the dock; Settings and the information pages: Back first.
+- **Appearance preview.** Its pieces are neither in the accessibility tree (one description for the whole picture, as before) nor reachable by keyboard (`canFocus = false`).
+- **Row actions.** History actions say "title, quality, completed time"; Queue actions say "title, quality" ("Open: Me at the zoo, Low 240p · MP4, completed Dec 12, 1:15 PM").
+- **Extras in landscape.** A window at least 640 dp wide and under 520 dp high, at font scale below 1.3, shows the panel in three columns (identity and profile, Settings tree, About tree, up to 720 dp wide), so nothing needs scrolling. Larger fonts keep the single scrolling column; its end was reached by scrolling on the device.
+- **Dock size.** The cell height is now set before the touch and semantics modifiers, so both cover the whole 56 dp cell. The "22 dp" bounds seen earlier come from `uiautomator`, which clips every node of every window 108 px short of the screen edge (the Extras scrim in landscape ends 108 px before the right edge too); the visual dock, 142 px (55 dp) tall, and the working touch area agree. TalkBack was not run.
+- **Left for later milestones:** the Custom accent slider's look; the three-column panel's use of wide space; everything in the owner-led visual stage.
+
+### Not verified and not built
+
+Not verified: a TalkBack pass, the Realme C25s run, real accessibility bounds of the dock, the thumbnail retry counts on a device, haptics, and Reduced or Off motion on screens other than Home, Downloads and Extras. Not built: the owner-led visual refinement (including the Custom accent slider's look and the use of wide windows). Open issues from device testing are in [STATUS](STATUS.md).
+
+### Provisional
+
+Every colour value except the approved accent seeds, plus spacing, radii, elevations, translucency, marker strength, durations, type weights and the primary button gradient. They change freely after device review; the tests pin only the contrast each pair must keep.
+
+### Deferred
+
+Two more visual styles, more fonts, coordinated colour profiles and independent colour properties, cookie management, backup and restore, download presets, filename templates, more yt-dlp options, other platforms, advanced command configuration, a possible Full-profile command console (it needs its own design and security discussion; no shell execution), and better battery guidance.
+
+## Profiles (implemented)
+
+[ExperienceRules.kt](../app/src/engine/kotlin/me/ditom/downwind/presentation/ExperienceRules.kt) is the one place that decides what a profile shows.
+
+| | Simple | Advanced | Full |
+| --- | --- | --- | --- |
+| Quality, real resolution, container, size | yes | yes | yes |
+| Compatibility warnings, errors, download controls | yes | yes | yes |
+| Codec and frame rate | after **More options** | yes | yes |
+| Other formats of one quality | after **More options** | per group | per group |
+| Stream IDs, average bitrate, media type, byte count | no | no | selected format, **Technical details** |
+| Stream IDs in Queue, media type in History | no | no | yes |
+| Quality names | always friendly | friendly or technical | friendly or technical |
+
+- **More options for this download** gives Simple the Advanced view for the current listing only.
+- Friendly names carry the real height: Low (below 480p), SD, HD (720p), FHD (1080p), QHD (1440p), 4K (2160p). Technical names are the height alone. Audio is named by file type or codec, never by a resolution.
+- Only formats the listing offers are shown. Sizes, frame rates and combinations are never invented, and an average bitrate appears only when the duration is known.
+
+### Rules for new features
+
+1. A control that starts, stops or removes something, and any warning or error, is shown in every profile.
+2. Information that helps choose or diagnose goes in Advanced or Full. Add it to `Details` and read it from there; screens do not branch on the profile name.
+3. Nothing may be reachable in one profile only. A simpler profile needs a visible way to the same choice.
+4. A selection stays visible and marked when the profile changes.
+5. A tip describes something that exists today, and lists the profiles it is true for.
+
+## Screens (implemented)
+
+**Welcome.** Shown while no profile is stored. A link shared at that moment is kept and appears on Home after the choice.
+
+**Navigation.** The dock floats above the system gesture area. Downloads carries the number of running and waiting jobs. While a job runs, a strip above the dock shows its title and real progress; tapping it opens the queue. Wide (600 dp or more) and landscape windows use a side rail with the same three items and put the strip at the bottom of the content. The strip is hidden on the Queue tab. Back closes Extras, then Settings or About, then returns from Downloads to Home, then leaves.
 
 **Home.** Link field labelled "Type or paste a link", a small Paste button and **Check URL**. After a listing, formats are grouped by quality, video first, then audio, with the recommended choice of each group in front. The preselected choice is the best recommended, playable video up to 1080p, otherwise the closest ([rule](../app/src/engine/kotlin/me/ditom/downwind/presentation/FormatPresentation.kt)). Adding to the queue still asks for confirmation.
 
@@ -184,7 +266,7 @@ The popup shows the connectivity Android reports, the engine version and whether
 
 **Downloads.** Queue and History tabs. Entering without a requested tab shows Queue while it has any entry, otherwise History. A notification opens its own tab, and the tab never changes while the user is on it. Operations and confirmations are those of 1.2E.29.
 
-**Extras.** A branding placeholder, the version, the profile switcher, and Settings and About with expandable shortcuts. **Settings** has the categories that have controls: Appearance (theme, motion), Experience (profile, quality names, tips) and Engine & Updates. There is no Downloads or Advanced tools category because there is nothing to put in one. **About** states privacy, the license status (none chosen yet) and the source link, which opens only on a tap.
+**Extras.** The logo, wordmark, version, the profile switcher, and the Settings and About trees ([Stage 2](#implemented-in-stage-2)). **Settings** has Appearance, Experience and Engine & Updates. There is no Downloads or Advanced tools category because there is nothing to put in one. **About** states the product name, version, prototype status, the license status (none chosen yet) and the source link, which opens only on a tap, with rows to the provisional Privacy Policy and Licenses pages.
 
 ## Motion and accessibility (implemented)
 
@@ -197,13 +279,13 @@ The popup shows the connectivity Android reports, the engine version and whether
 
 Progress indicators for real work still move.
 
-Targets are at least 48 dp, the selected dock item has a shape behind its icon as well as a colour, status states differ by shape, and the content behind the Extras panel is hidden from accessibility services. Screen reader and keyboard use have not been tested, and the panel does not trap keyboard focus.
+Targets are at least 48 dp, the selected dock item has a shape behind its icon as well as a colour, status states differ by shape, and the content behind the Extras panel is hidden from accessibility services, and the panel keeps keyboard focus inside until it closes. Keyboard order was checked on a device in Stage 5B. A screen reader (TalkBack) has not been run.
 
 ## Provisional
 
-Until Stages 2 to 4 replace them: card, button and dock shapes and elevation, spacing in the screens, transition durations, the status, Extras, back and expand glyphs drawn for 1.2E.30A, the wording of tips and profile descriptions, the 8 second tip interval, the 600 dp rail threshold and the 1080p preselection limit. The 1.2E.30C values are listed [above](#visual-identity-aeroflow-fusion-phase-12e30c).
+Every visual value listed [above](#provisional) and the wording of tips and profile descriptions, the 8 second tip interval, the 600 dp rail threshold and the 1080p preselection limit.
 
-Text shown by the new and rewritten composables is in [strings.xml](../app/src/release/res/values/strings.xml). Queue and History labels, view-model messages and notifications are still in Kotlin.
+Text shown by the screens is in [strings.xml](../app/src/release/res/values/strings.xml). A few Context-free texts stay in Kotlin on purpose ([Stage 5A](#stage-5a-verification-and-consistency-no-visual-change)).
 
 ## Deferred
 
@@ -211,4 +293,4 @@ Translations, an app update check, Downloads and Advanced tools settings, and an
 
 ## Undecided
 
-Decided in 1.2E.30C: palette, typography, logo and app icon, motion language and the OLED treatment. Icon style and the final card, button and dock styling are settled by Stages 2 to 4 ([design intentions](REQUIREMENTS.md#design-intentions)).
+Decided in 1.2E.30C: palette, typography, logo and app icon, motion language and the OLED treatment, as a foundation. The final card, button and dock styling, the Custom colour picker's look and the layout on wide windows stay open for owner-led refinement ([design intentions](REQUIREMENTS.md#design-intentions)).
