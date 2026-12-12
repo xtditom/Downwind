@@ -192,7 +192,7 @@ private fun QueueEntry(
                     trackColor = MaterialTheme.colorScheme.surfaceVariant,
                 )
             }
-            reasonMessage(record.reason)?.let { Hint(it) }
+            reasonMessage(LocalContext.current, record.reason)?.let { Hint(it) }
             nextStep(phase, record.reason)?.let { Hint(stringResource(it.text)) }
         }
         QueueActions(model, id, title, queueActions(phase, active != null, stopping, movable, first, last), onCancel, onRemove)

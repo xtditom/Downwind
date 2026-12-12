@@ -341,4 +341,35 @@
     <string name="licenses_unreviewed_androidx">AndroidX and Jetpack Compose libraries.</string>
     <string name="licenses_unreviewed_logo">The Downwind logo: its authorship and license are not recorded.</string>
     <string name="licenses_open_document">Read the full document</string>
+
+    <!-- Home and engine messages -->
+    <string name="home_source_clipboard">The clipboard</string>
+    <string name="home_source_shared">The shared content</string>
+    <string name="home_problem_empty">%1$s did not contain any text.</string>
+    <string name="home_problem_several">%1$s has links to several videos. Use one link.</string>
+    <string name="home_problem_unsupported">%1$s did not contain a supported YouTube video link.</string>
+    <string name="home_engine_fallback">The updated engine stopped working. Using yt-dlp %1$s.</string>
+    <string name="home_fetch_cancelled">Fetch cancelled.</string>
+    <string name="home_wait_engine_change">Wait for the engine change to finish.</string>
+    <string name="home_engine_changed">The engine changed. Fetch the video information again.</string>
+    <string name="home_duplicate">This video and format is already in the queue.</string>
+    <string name="home_queue_full">The queue is full. Remove some entries first.</string>
+    <string name="fail_unsupported_url">Enter a link to a single YouTube video.</string>
+    <string name="fail_network">Could not reach YouTube securely. Check your connection and try again.</string>
+    <string name="fail_timeout">Fetching video information timed out.</string>
+    <string name="fail_unreviewed_player">YouTube\'s player did not fit what this engine can run safely. Check for an engine update in Settings.</string>
+    <string name="fail_access">This video is not available here. Private, age-restricted and live videos are not supported.</string>
+    <string name="fail_webview">Downwind needs an up-to-date Android System WebView. Update it, then try again.</string>
+    <string name="fail_runtime">The isolated engine could not start or complete its work. Check available memory and retry.</string>
+    <string name="fail_extraction">Downwind could not read this video\'s information. An engine update in Settings may help.</string>
+    <string name="engine_checking">Checking for an engine update…</string>
+    <string name="engine_update_available">yt-dlp %1$s is available.</string>
+    <string name="engine_no_newer">No newer engine version was found.</string>
+    <string name="engine_check_failed">Could not check for updates. Check your connection and try again.</string>
+    <string name="engine_installing">Downloading and checking yt-dlp %1$s…</string>
+    <string name="engine_updated">Updated to yt-dlp %1$s.</string>
+    <string name="engine_cancelling">Cancelling…</string>
+    <string name="engine_restoring">Restoring the earlier engine…</string>
+    <string name="engine_using">Using yt-dlp %1$s.</string>
+    <string name="engine_wait_download">Wait for the running download, or pause it, before changing the engine.</string>
 </resources>

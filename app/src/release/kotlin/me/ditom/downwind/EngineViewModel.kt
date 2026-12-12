@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import me.ditom.downwind.R
 import me.ditom.downwind.background.Downloads
 import me.ditom.downwind.download.QueueState
 import me.ditom.downwind.engine.InstalledEngine
@@ -22,6 +23,7 @@ import me.ditom.downwind.presentation.UpdateCheckRecord
  * the engine files are read only when [refresh] is called.
  */
 internal class EngineViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application
     private val engine = YouTubeEngine.get(application)
     private val downloads = Downloads.manager(application)
     private val runner = Downloads.runner(application)
@@ -71,7 +73,7 @@ internal class EngineViewModel(application: Application) : AndroidViewModel(appl
 
     fun checkForUpdate() {
         if (busy) return
-        start("Checking for an engine update…")
+        start(app.getString(R.string.engine_checking))
         checkingUpdate = true
         engine.checkForUpdate { outcome ->
             onMain {
@@ -90,9 +92,9 @@ internal class EngineViewModel(application: Application) : AndroidViewModel(appl
                     ),
                 )
                 message = when (outcome) {
-                    is UpdateCheck.Available -> "yt-dlp ${outcome.version} is available."
-                    UpdateCheck.UpToDate -> "No newer engine version was found."
-                    UpdateCheck.Failed -> "Could not check for updates. Check your connection and try again."
+                    is UpdateCheck.Available -> app.getString(R.string.engine_update_available, outcome.version)
+                    UpdateCheck.UpToDate -> app.getString(R.string.engine_no_newer)
+                    UpdateCheck.Failed -> app.getString(R.string.engine_check_failed)
                 }
             }
         }
@@ -101,7 +103,7 @@ internal class EngineViewModel(application: Application) : AndroidViewModel(appl
     fun installUpdate() {
         val version = availableUpdate ?: return
         if (busy || !beginChange()) return
-        start("Downloading and checking yt-dlp $version…")
+        start(app.getString(R.string.engine_installing, version))
         val cancellation = CancellationSignal()
         installation = cancellation
         cancellable = true
@@ -117,7 +119,7 @@ internal class EngineViewModel(application: Application) : AndroidViewModel(appl
                         availableUpdate = null
                         // What the last check found was about the engine this one replaced.
                         remember(null)
-                        "Updated to yt-dlp ${outcome.engine.version}."
+                        app.getString(R.string.engine_updated, outcome.engine.version)
                     }
                     is UpdateInstall.Failed -> outcome.message
                 }
@@ -128,13 +130,13 @@ internal class EngineViewModel(application: Application) : AndroidViewModel(appl
     fun cancelUpdate() {
         val running = installation ?: return
         cancellable = false
-        message = "Cancelling…"
+        message = app.getString(R.string.engine_cancelling)
         running.cancel()
     }
 
     fun rollback() {
         if (busy || !beginChange()) return
-        start("Restoring the earlier engine…")
+        start(app.getString(R.string.engine_restoring))
         engine.rollbackEngine { restored ->
             endChange()
             onMain {
@@ -142,7 +144,7 @@ internal class EngineViewModel(application: Application) : AndroidViewModel(appl
                 installedEngine = restored
                 availableUpdate = null
                 remember(null)
-                message = "Using yt-dlp ${restored.version}."
+                message = app.getString(R.string.engine_using, restored.version)
             }
         }
     }
@@ -154,7 +156,7 @@ internal class EngineViewModel(application: Application) : AndroidViewModel(appl
 
     private fun beginChange(): Boolean {
         if (!downloads.beginEngineChange()) {
-            message = "Wait for the running download, or pause it, before changing the engine."
+            message = app.getString(R.string.engine_wait_download)
             return false
         }
         // A listing belongs to the engine that produced it.

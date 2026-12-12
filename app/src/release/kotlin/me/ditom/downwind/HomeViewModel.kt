@@ -4,11 +4,13 @@ import android.app.Application
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
+import me.ditom.downwind.R
 import me.ditom.downwind.background.Downloads
 import me.ditom.downwind.download.AddResult
 import me.ditom.downwind.download.QueueState
@@ -36,6 +38,7 @@ internal sealed interface Lookup {
  */
 internal class HomeViewModel(application: Application, private val saved: SavedStateHandle) :
     AndroidViewModel(application) {
+    private val app = application
     private val engine = YouTubeEngine.get(application)
     private val downloads = Downloads.manager(application)
     private val runner = Downloads.runner(application)
@@ -83,7 +86,7 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
     fun paste(text: CharSequence?) {
         when (val link = SharedLink.parse(text)) {
             is SharedLink.Accepted -> replaceLink(link.url)
-            else -> message = link.problem("The clipboard")
+            else -> message = link.problem(app, R.string.home_source_clipboard)
         }
     }
 
@@ -92,7 +95,7 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         confirming = false
         offered = null
         if (link !is SharedLink.Accepted) {
-            message = link.problem("The shared content")
+            message = link.problem(app, R.string.home_source_shared)
             return
         }
         when (shareArrival(url, link.videoId)) {
@@ -118,7 +121,7 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         val cancellation = CancellationSignal()
         val ticket = gate.start(cancellation::cancel)
         engine.fetch(url, cancellation, onEngineFallback = { restored ->
-            main.post { message = "The updated engine stopped working. Using yt-dlp ${restored.version}." }
+            main.post { message = app.getString(R.string.home_engine_fallback, restored.version) }
         }) { result ->
             main.post { if (gate.admits(ticket)) show(result) }
         }
@@ -128,13 +131,13 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         if (lookup != Lookup.Loading) return
         gate.supersede()
         lookup = Lookup.Idle
-        message = "Fetch cancelled."
+        message = app.getString(R.string.home_fetch_cancelled)
     }
 
     private fun show(result: ListingResult) {
         lookup = when (result) {
             ListingResult.Cancelled -> Lookup.Idle
-            is ListingResult.Failed -> Lookup.Failed(result.reason.message())
+            is ListingResult.Failed -> Lookup.Failed(result.reason.message(app))
             is ListingResult.Found -> {
                 // Chosen once, when the listing arrives. A profile change never reselects.
                 selected = defaultChoice(result.listing.metadata.formats)
@@ -178,10 +181,10 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         if (!state.ready) return false
         if (!engine.generation.admits(listing.generation, state.changingEngine)) {
             if (state.changingEngine) {
-                message = "Wait for the engine change to finish."
+                message = app.getString(R.string.home_wait_engine_change)
             } else {
                 discardListing()
-                message = "The engine changed. Fetch the video information again."
+                message = app.getString(R.string.home_engine_changed)
             }
             return false
         }
@@ -193,11 +196,11 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
                 true
             }
             AddResult.DUPLICATE -> {
-                message = "This video and format is already in the queue."
+                message = app.getString(R.string.home_duplicate)
                 false
             }
             AddResult.FULL -> {
-                message = "The queue is full. Remove some entries first."
+                message = app.getString(R.string.home_queue_full)
                 false
             }
         }
@@ -231,22 +234,24 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
     }
 }
 
-private fun SharedLink.problem(source: String) = when (this) {
-    SharedLink.Empty -> "$source did not contain any text."
-    SharedLink.Several -> "$source has links to several videos. Use one link."
-    else -> "$source did not contain a supported YouTube video link."
+private fun SharedLink.problem(app: Application, @StringRes source: Int): String {
+    val name = app.getString(source)
+    return when (this) {
+        SharedLink.Empty -> app.getString(R.string.home_problem_empty, name)
+        SharedLink.Several -> app.getString(R.string.home_problem_several, name)
+        else -> app.getString(R.string.home_problem_unsupported, name)
+    }
 }
 
-private fun ListingFailure.message() = when (this) {
-    ListingFailure.UNSUPPORTED_URL -> "Enter a link to a single YouTube video."
-    ListingFailure.NETWORK -> "Could not reach YouTube securely. Check your connection and try again."
-    ListingFailure.TIMEOUT -> "Fetching video information timed out."
-    ListingFailure.UNREVIEWED_PLAYER ->
-        "YouTube's player did not fit what this engine can run safely. Check for an engine update in Settings."
-    ListingFailure.ACCESS -> "This video is not available here. Private, age-restricted and live videos are not supported."
-    ListingFailure.WEBVIEW ->
-        "Downwind needs an up-to-date Android System WebView. Update it, then try again."
-    ListingFailure.RUNTIME -> "The isolated engine could not start or complete its work. Check available memory and retry."
-    ListingFailure.EXTRACTION ->
-        "Downwind could not read this video's information. An engine update in Settings may help."
-}
+private fun ListingFailure.message(app: Application) = app.getString(
+    when (this) {
+        ListingFailure.UNSUPPORTED_URL -> R.string.fail_unsupported_url
+        ListingFailure.NETWORK -> R.string.fail_network
+        ListingFailure.TIMEOUT -> R.string.fail_timeout
+        ListingFailure.UNREVIEWED_PLAYER -> R.string.fail_unreviewed_player
+        ListingFailure.ACCESS -> R.string.fail_access
+        ListingFailure.WEBVIEW -> R.string.fail_webview
+        ListingFailure.RUNTIME -> R.string.fail_runtime
+        ListingFailure.EXTRACTION -> R.string.fail_extraction
+    },
+)

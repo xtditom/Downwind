@@ -2,6 +2,7 @@ package me.ditom.downwind.background
 
 import android.content.Context
 import android.text.format.Formatter
+import me.ditom.downwind.R
 import me.ditom.downwind.download.ActiveDownload
 import me.ditom.downwind.download.DownloadOutcome
 import me.ditom.downwind.download.DownloadResult
@@ -18,7 +19,7 @@ internal data class ProgressText(val text: String, val fraction: Float?)
 
 /** The running job's progress, with speed and time left while it downloads. */
 internal fun ActiveDownload.describe(context: Context): ProgressText {
-    val progress = update?.describe(context) ?: ProgressText("Preparing download…", null)
+    val progress = update?.describe(context) ?: ProgressText(context.getString(R.string.progress_preparing), null)
     val speed = rate?.bytesPerSecond ?: return progress
     val left = rate.remainingSeconds?.let { " · ${duration(it)} left" }.orEmpty()
     return progress.copy(text = "${progress.text} · ${Formatter.formatShortFileSize(context, speed)}/s$left")
@@ -32,15 +33,17 @@ internal fun duration(seconds: Long) = when {
 
 internal fun DownloadUpdate.describe(context: Context): ProgressText {
     val label = when (stage) {
-        DownloadStage.PREPARING -> "Preparing download…"
-        DownloadStage.TRANSFERRING -> when (stream) {
-            TransferRole.VIDEO_ONLY -> "Downloading video…"
-            TransferRole.AUDIO_ONLY -> "Downloading audio…"
-            else -> "Downloading…"
-        }
-        DownloadStage.VALIDATING -> "Checking media…"
-        DownloadStage.PROCESSING -> "Preparing the playback file…"
-        DownloadStage.PUBLISHING -> "Saving to Downloads…"
+        DownloadStage.PREPARING -> context.getString(R.string.progress_preparing)
+        DownloadStage.TRANSFERRING -> context.getString(
+            when (stream) {
+                TransferRole.VIDEO_ONLY -> R.string.progress_video
+                TransferRole.AUDIO_ONLY -> R.string.progress_audio
+                else -> R.string.progress_downloading
+            },
+        )
+        DownloadStage.VALIDATING -> context.getString(R.string.progress_checking)
+        DownloadStage.PROCESSING -> context.getString(R.string.progress_processing)
+        DownloadStage.PUBLISHING -> context.getString(R.string.progress_saving)
     }
     val bytes = progress
     val detail = if (bytes != null && stage == DownloadStage.TRANSFERRING) {
@@ -97,21 +100,24 @@ private fun DownloadResult.interruption() = when (val outcome = outcome) {
 }
 
 /** Why a stopped or failed entry is in that state, from its record's reason code. */
-internal fun reasonMessage(reason: String?): String? = when {
-    reason == null -> null
-    reason == "PROCESS_STOPPED" -> "Downwind closed while downloading."
-    reason == "STOPPED" -> "Android stopped the background download."
-    reason == "EXPIRED" -> "The kept data was removed after 7 days."
-    reason == "TRANSFER_STORAGE" || reason == "PROCESSING_STORAGE" -> "Not enough storage, or a file could not be written."
-    reason == "TRANSFER_UNEXPECTED_RESPONSE" -> "YouTube refused or changed the media request."
-    reason == "TRANSFER_DEADLINE" -> "The transfer timed out."
-    reason == "TRANSFER_INTERRUPTED" || reason == "TRANSFER_TLS" -> "The media connection failed."
-    reason == "TRANSFER_INVALID_MEDIA" || reason == "TRANSFER_ARTIFACT_MISMATCH" -> "The received media failed validation."
-    reason == "TRANSFER_SIZE_LIMIT" || reason == "TRANSFER_POLICY_DENIED" -> "This source is outside the download limits."
-    reason.startsWith("PROCESSING_") -> "The playback file could not be prepared."
-    reason.startsWith("PUBLICATION_") -> "The file could not be saved to Downloads."
-    reason.startsWith("TRANSFER_") -> "The download could not finish."
-    else -> notStartedMessage(reason)
+internal fun reasonMessage(context: Context, reason: String?): String? {
+    val id = when {
+        reason == null -> return null
+        reason == "PROCESS_STOPPED" -> R.string.reason_process_stopped
+        reason == "STOPPED" -> R.string.reason_stopped
+        reason == "EXPIRED" -> R.string.reason_expired
+        reason == "TRANSFER_STORAGE" || reason == "PROCESSING_STORAGE" -> R.string.reason_storage
+        reason == "TRANSFER_UNEXPECTED_RESPONSE" -> R.string.reason_unexpected_response
+        reason == "TRANSFER_DEADLINE" -> R.string.reason_deadline
+        reason == "TRANSFER_INTERRUPTED" || reason == "TRANSFER_TLS" -> R.string.reason_connection
+        reason == "TRANSFER_INVALID_MEDIA" || reason == "TRANSFER_ARTIFACT_MISMATCH" -> R.string.reason_invalid_media
+        reason == "TRANSFER_SIZE_LIMIT" || reason == "TRANSFER_POLICY_DENIED" -> R.string.reason_limits
+        reason.startsWith("PROCESSING_") -> R.string.reason_processing
+        reason.startsWith("PUBLICATION_") -> R.string.reason_publication
+        reason.startsWith("TRANSFER_") -> R.string.reason_transfer_other
+        else -> return notStartedMessage(reason)
+    }
+    return context.getString(id)
 }
 
 private fun TransferFailure.message() = when (this) {
