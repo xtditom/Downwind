@@ -84,6 +84,13 @@ internal object ColorMath {
         return rgb(((r + m) * 255f).roundToInt(), ((g + m) * 255f).roundToInt(), ((b + m) * 255f).roundToInt())
     }
 
+    /**
+     * The colours of a hue strip, evenly spaced from hue 0 to 360 inclusive. The first and last are the same colour, so
+     * the strip has no seam, and every stop uses the same saturation and lightness the hue slider applies.
+     */
+    fun hueRamp(stops: Int = 7, saturation: Float = 0.72f, lightness: Float = 0.5f): List<Int> =
+        List(stops.coerceAtLeast(2)) { fromHsl(360f * it / (stops.coerceAtLeast(2) - 1), saturation, lightness) }
+
     fun withLightness(c: Int, lightness: Float): Int = toHsl(c).let { fromHsl(it.h, it.s, lightness) }
 
     fun shiftHue(c: Int, degrees: Float): Int = toHsl(c).let { fromHsl(it.h + degrees, it.s, it.l) }

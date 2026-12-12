@@ -72,6 +72,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.launch
 import me.ditom.downwind.engine.SharedLink
 import me.ditom.downwind.presentation.DownloadsTab
+import me.ditom.downwind.presentation.SettingsCategory
 import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.activeJobCount
 import me.ditom.downwind.presentation.defaultTab
@@ -89,7 +90,9 @@ import me.ditom.downwind.ui.ExtrasPanel
 import me.ditom.downwind.ui.FloatingDock
 import me.ditom.downwind.ui.HomeScreen
 import me.ditom.downwind.ui.LocalExperience
+import me.ditom.downwind.ui.SettingsBarActions
 import me.ditom.downwind.ui.SettingsScreen
+import me.ditom.downwind.ui.title
 import me.ditom.downwind.ui.SideDock
 import me.ditom.downwind.ui.StatusButton
 import me.ditom.downwind.ui.IssuesDialog
@@ -198,6 +201,8 @@ private fun Shell(
         }
     }
     var panel by rememberSaveable { mutableStateOf(StatusPanel.NONE) }
+    // The Settings page whose Reset confirmation is open, if any. Saved, so a rotation keeps the dialog.
+    var resetFor by rememberSaveable { mutableStateOf<String?>(null) }
     val statusFocus = remember { FocusRequester() }
     // Closing the Status Center or its issues returns focus to the indicator, unless it led somewhere else.
     val closeStatus = {
@@ -299,7 +304,7 @@ private fun Shell(
                         Text(
                             stringResource(
                                 when (shell.overlay) {
-                                    Overlay.SETTINGS -> R.string.nav_settings
+                                    Overlay.SETTINGS -> shell.settings.page?.title ?: R.string.nav_settings
                                     Overlay.PRIVACY -> R.string.about_privacy
                                     Overlay.LICENSES -> R.string.about_license
                                     else -> R.string.nav_about
@@ -310,6 +315,11 @@ private fun Shell(
                     navigationIcon = {
                         IconButton(onClick = shell::closeOverlay) {
                             Icon(painterResource(R.drawable.ic_back), stringResource(R.string.nav_back))
+                        }
+                    },
+                    actions = {
+                        if (shell.overlay == Overlay.SETTINGS) SettingsBarActions(shell.settings.page) {
+                            resetFor = shell.settings.page?.name
                         }
                     },
                     colors = barColors(),
@@ -371,7 +381,11 @@ private fun Shell(
                             screens.SaveableStateProvider(screen) {
                                 when (screen) {
                                     Overlay.SETTINGS.name ->
-                                        SettingsScreen(engine, preferences, shell.category, shell::categoryShown)
+                                        SettingsScreen(
+                                            engine, preferences, shell.settings.page, shell::openSettingsPage,
+                                            resetFor = SettingsCategory.entries.firstOrNull { it.name == resetFor },
+                                            onResetClosed = { resetFor = null },
+                                        )
                                     Overlay.ABOUT.name -> AboutScreen(
                                         activity, shell.section, shell::sectionShown,
                                         onPrivacy = { shell.openLegal(Overlay.PRIVACY) },

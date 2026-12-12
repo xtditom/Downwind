@@ -8,20 +8,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -31,7 +28,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import me.ditom.downwind.R
-import me.ditom.downwind.ui.components.LocalHaptics
 import me.ditom.downwind.ui.theme.Downwind
 
 @Composable
@@ -62,47 +58,6 @@ internal fun EmptyState(title: String, hint: String, action: Pair<String, () -> 
     }
 }
 
-/** A single choice among [options], each with an optional second line. */
-@Composable
-internal fun <T> ChoiceGroup(
-    options: List<T>, selected: T, label: @Composable (T) -> String, onSelect: (T) -> Unit,
-    detail: (@Composable (T) -> String)? = null,
-) {
-    Column(Modifier.selectableGroup()) {
-        options.forEach { option ->
-            Row(
-                Modifier.fillMaxWidth()
-                    .selectable(selected = option == selected, role = Role.RadioButton) { onSelect(option) }
-                    .heightIn(min = 48.dp)
-                    .padding(vertical = Downwind.spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Downwind.spacing.m),
-            ) {
-                RadioButton(selected = option == selected, onClick = null)
-                Column {
-                    Text(label(option))
-                    detail?.let { Hint(it(option)) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    val haptics = LocalHaptics.current
-    Row(
-        Modifier.fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = { haptics.toggle(it); onChange(it) })
-            .heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Downwind.spacing.m),
-    ) {
-        Text(label, Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = null)
-    }
-}
-
 /** A heading that shows or hides what is under it. The arrow and the state are both announced. */
 @Composable
 internal fun ExpandableSection(
@@ -125,17 +80,29 @@ internal fun ExpandableSection(
     }
 }
 
-/** Asks before something that cannot be undone. */
+/**
+ * Asks before something that cannot be undone. [destructive] adds a warning icon and sets the heading and the
+ * confirming button in the error colour, so the consequence is not carried by the wording alone.
+ */
 @Composable
 internal fun ConfirmDialog(
     title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit,
     dismiss: String = stringResource(R.string.dialog_keep),
+    destructive: Boolean = false,
 ) {
+    val error = MaterialTheme.colorScheme.error
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = {
+            if (destructive) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Downwind.spacing.s)) {
+                Icon(painterResource(R.drawable.ic_status_problem), null, tint = error)
+                Text(title, color = error, modifier = Modifier.semantics { heading() })
+            } else Text(title)
+        },
         text = { Text(text) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(confirm) } },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(confirm, color = if (destructive) error else Color.Unspecified) }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text(dismiss) } },
     )
 }

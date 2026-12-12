@@ -99,7 +99,7 @@ internal fun WelcomeScreen(onChoose: (ExperienceProfile) -> Unit) {
 }
 
 @Composable
-private fun ProfileCard(profile: ExperienceProfile, selected: Boolean, onSelect: () -> Unit) {
+internal fun ProfileCard(profile: ExperienceProfile, selected: Boolean, onSelect: () -> Unit) {
     val spacing = Downwind.spacing
     Column(
         Modifier.fillMaxWidth()

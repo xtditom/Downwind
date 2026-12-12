@@ -24,6 +24,14 @@ internal class Spacing(private val density: DensityChoice) {
     val l: Dp = scaled(16)
     val xl: Dp = scaled(24)
     val xxl: Dp = scaled(32)
+
+    /*
+     * Settings layout, set by density rather than scaled: three clearly different rhythms. Margin around a page,
+     * gap between groups, and the extra gap added between rows inside a group. Targets are not affected.
+     */
+    val page: Dp = when (density) { DensityChoice.COMPACT -> 12.dp; DensityChoice.BALANCED -> 16.dp; DensityChoice.SPACIOUS -> 20.dp }
+    val group: Dp = when (density) { DensityChoice.COMPACT -> 12.dp; DensityChoice.BALANCED -> 20.dp; DensityChoice.SPACIOUS -> 28.dp }
+    val rowExtra: Dp = when (density) { DensityChoice.COMPACT -> 0.dp; DensityChoice.BALANCED -> 4.dp; DensityChoice.SPACIOUS -> 8.dp }
 }
 
 /** Corner radii. Restrained: nothing is a large rounded container. */

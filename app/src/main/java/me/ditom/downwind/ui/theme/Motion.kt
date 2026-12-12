@@ -20,4 +20,6 @@ internal object MotionTokens {
     const val DOWNLOAD_COMPLETION = 350
     const val TIP_CROSSFADE = 300
     const val THEME_TRANSITION = 250
+    const val SWITCH = 120
+    const val SETTINGS_PAGE = 180
 }

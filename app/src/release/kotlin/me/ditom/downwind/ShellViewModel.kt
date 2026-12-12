@@ -6,14 +6,14 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import me.ditom.downwind.presentation.DownloadsTab
+import me.ditom.downwind.presentation.SettingsCategory
+import me.ditom.downwind.presentation.SettingsNav
 
 /** The two primary destinations. Extras is a panel over them, not a destination. */
 internal enum class Primary { HOME, DOWNLOADS }
 
 /** A full screen opened over the primary destination. */
 internal enum class Overlay { NONE, SETTINGS, ABOUT, PRIVACY, LICENSES }
-
-internal enum class SettingsCategory { APPEARANCE, EXPERIENCE, ENGINE }
 
 internal enum class AboutSection { PRIVACY, LICENSE, SOURCE }
 
@@ -28,9 +28,13 @@ internal class ShellViewModel(private val saved: SavedStateHandle) : ViewModel()
     var overlay by mutableStateOf(restore(OVERLAY, Overlay.entries) ?: Overlay.NONE)
         private set
 
-    /** The part of Settings or About to show first. */
-    var category by mutableStateOf(restore(CATEGORY, SettingsCategory.entries))
+    /** The Settings page shown: null is the directory. */
+    var settings by mutableStateOf(
+        SettingsNav(restore(CATEGORY, SettingsCategory.entries), saved.get<Boolean>(FROM_DIRECTORY) == true),
+    )
         private set
+
+    /** The part of About to show first. */
     var section by mutableStateOf(restore(SECTION, AboutSection.entries))
         private set
     var extrasOpen by mutableStateOf(saved.get<Boolean>(EXTRAS) == true)
@@ -62,7 +66,11 @@ internal class ShellViewModel(private val saved: SavedStateHandle) : ViewModel()
         saved[TAB] = next.name
     }
 
+    /** Settings: the directory, or straight to one page (from Extras or the Status Center), which Back leaves for the screen below. */
     fun openSettings(at: SettingsCategory? = null) = open(Overlay.SETTINGS, at, null)
+
+    /** A page opened from the Settings directory. Back returns to the directory. */
+    fun openSettingsPage(page: SettingsCategory) = moveSettings(settings.enter(page))
 
     /**
      * The About page, or straight to a part of it: Privacy Policy and Licenses are pages of their own, and Source code
@@ -78,12 +86,6 @@ internal class ShellViewModel(private val saved: SavedStateHandle) : ViewModel()
     /** Privacy Policy or Licenses, opened from the About page. */
     fun openLegal(page: Overlay) = open(page, null, null, fromAbout = true)
 
-    /** The requested category was scrolled to. */
-    fun categoryShown() {
-        category = null
-        saved[CATEGORY] = null
-    }
-
     fun sectionShown() {
         section = null
         saved[SECTION] = null
@@ -93,21 +95,31 @@ internal class ShellViewModel(private val saved: SavedStateHandle) : ViewModel()
 
     fun closeExtras() = extras(false)
 
-    /** Back from a legal page opened from About returns to About; anything else returns to the screen underneath. */
+    /**
+     * Back from a legal page opened from About returns to About, and from a Settings page opened from the directory
+     * returns to the directory; anything else returns to the screen underneath.
+     */
     fun closeOverlay() {
-        if (legalFromAbout && (overlay == Overlay.PRIVACY || overlay == Overlay.LICENSES)) open(Overlay.ABOUT, null, null)
+        val back = if (overlay == Overlay.SETTINGS) settings.back() else null
+        if (back != null) moveSettings(back)
+        else if (legalFromAbout && (overlay == Overlay.PRIVACY || overlay == Overlay.LICENSES)) open(Overlay.ABOUT, null, null)
         else open(Overlay.NONE, null, null)
+    }
+
+    private fun moveSettings(next: SettingsNav) {
+        settings = next
+        saved[CATEGORY] = next.page?.name
+        saved[FROM_DIRECTORY] = next.viaDirectory
     }
 
     private fun open(next: Overlay, at: SettingsCategory?, about: AboutSection?, fromAbout: Boolean = false) {
         legalFromAbout = fromAbout
         saved[FROM_ABOUT] = fromAbout
         extras(false)
-        category = at
+        moveSettings(settings.opened(at))
         section = about
         overlay = next
         saved[OVERLAY] = next.name
-        saved[CATEGORY] = at?.name
         saved[SECTION] = about?.name
     }
 
@@ -130,5 +142,6 @@ internal class ShellViewModel(private val saved: SavedStateHandle) : ViewModel()
         const val SECTION = "section"
         const val EXTRAS = "extras"
         const val FROM_ABOUT = "legalFromAbout"
+        const val FROM_DIRECTORY = "settingsFromDirectory"
     }
 }

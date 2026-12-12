@@ -77,6 +77,24 @@ internal class AppPreferences(private val stored: SharedPreferences) {
         stored.edit { Appearance.KEYS.forEach { remove(it) } }
     }
 
+    /**
+     * Restores the experience defaults: Simple (the recommended profile, so onboarding stays complete), friendly names,
+     * system motion, haptics, tips and thumbnails on. Only these keys change; appearance, queue, history and the
+     * engine are untouched.
+     */
+    fun resetExperience() {
+        profileState = ExperienceProfile.SIMPLE
+        terminologyState = Terminology.FRIENDLY
+        motionState = MotionChoice.SYSTEM
+        tipsState = true
+        hapticsState = true
+        thumbnailsState = true
+        stored.edit {
+            putString(PROFILE, ExperienceProfile.SIMPLE.name)
+            EXPERIENCE_KEYS.forEach { remove(it) }
+        }
+    }
+
     var theme: ThemeChoice
         get() = appearanceState.theme
         set(value) = changeAppearance { it.copy(theme = value) }
@@ -153,6 +171,8 @@ internal class AppPreferences(private val stored: SharedPreferences) {
         private const val TIPS = "tips"
         private const val HAPTICS = "haptics"
         private const val THUMBNAILS = "thumbnails"
+        /** What **Reset experience** removes (each returns to its default); the profile is rewritten as Simple instead. */
+        val EXPERIENCE_KEYS = listOf(TERMINOLOGY, MOTION, TIPS, HAPTICS, THUMBNAILS)
         private var instance: AppPreferences? = null
 
         fun get(context: Context) = instance ?: AppPreferences(

@@ -2,6 +2,29 @@
 
 Completed checkpoints, newest first, as they were recorded. Statements about limitations, approvals, uncommitted work and next steps are historical; the [current checkpoint](STATUS.md) supersedes them. Phases before 1.2E.11 are in the [earlier timeline](#earlier-phases).
 
+## Historical Status Center and Extras refinement checkpoint
+
+**Milestone** — Status Center and Extras panel refinement, December 12, 2026, owner-approved after E31.0. **Implemented and verified as listed below; committed and pushed.** The previous checkpoint, E31.0 knowledge management (`4b61be8`, pushed), is in the [status history](STATUS_HISTORY.md#historical-phase-12e310-checkpoint). Scope was limited to the Status Center popup, the shared status state and the Extras panel. No engine, dependency, permission, pin or build-input change.
+
+**The app today** — as before (public single YouTube videos, queue, History, engine updates, three profiles, four themes), plus the refinements below. `arm64-v8a`, Android 10+. Unpublished; the `release` APK is unsigned.
+
+*Done.* Design in [DESIGN_SYSTEM](DESIGN_SYSTEM.md#status-center-refinement), mechanism in [ARCHITECTURE](ARCHITECTURE.md).
+- **Status Center.** Centred title; three compact rows (Network, Download Engine, Downwind MD), each wholly clickable (connectivity settings, Settings Engine & Updates, About) with a ripple only, a monochrome icon on the left and the status icon on the right; Wi-Fi, Mobile data, Ethernet, VPN, offline and unknown are told apart; Simple shows names and icons, Advanced and Full add the short word. The old action buttons and the verbose lines are gone; **Refresh** stays and **Review issues** appears only for an actionable warning or problem and opens a centred dialog with each issue, an explanation and an action. The app row is always "Not checked" and never an issue.
+- **Reactive status.** One `StatusReport` feeds the Home indicator and the popup. The default network is observed with a lifecycle-bound callback (registered while the activity is started, no polling, no request); the connectivity snapshot and the engine's local files are re-read on resume and on Refresh. A stale indicator after leaving the app is fixed.
+- **Extras.** A Theme selector (System, Dark, Light, with icons) below the profile selector, synchronized with Appearance in both directions; "OLED active" is shown without selecting Dark. Settings and About are bold, full-opacity, button-like parents with icons; child rows are plainer. Child rows stay at the 48 dp target floor (owner decision: the 48 dp pitch is permanent for this design; DEC-15 closed).
+
+*Checks that ran.* 175 JVM unit tests pass, 0 failures (11 new in [StatusReportTest](../app/src/test/java/me/ditom/downwind/StatusReportTest.kt): network classification including VPN, row and issue rules for every state, the app row, the overall level, profile detail). `:app:assembleInternal :app:lintInternal` build clean (no new warning categories; 15 results, none new). Infinix X6837 (API 33), `internal` build installed over the owner's with `adb install -r`: the popup in Simple, Advanced and Full; Wi-Fi turned off and on with the popup and the Review issues dialog open (rows, Home icon and Review issues followed it without a tap and the dialog closed itself when the connection returned); Wi-Fi off while the app was in the background (indicator correct on return); Back and an outside tap close the popup; the Network, Engine and App rows opened Android network settings, Settings (Engine & Updates) and About; theme changes from Extras applied at once, showed in Appearance, and OLED chosen in Appearance showed "OLED active" with nothing selected; Extras in portrait and landscape; Light, Dark and OLED screenshots. No data cleared, no download, no engine check or update, no network request of the app's own.
+
+*Restored after the test run, then upgraded.* The owner's installed APK (SHA-256 `67da8359…dc20e`) was reinstalled and matched; theme (Dark) and profile (Simple) were set back; Wi-Fi is on; rotation, night mode and animation scale are as found.
+
+*Not verified.* Mobile data, Ethernet, VPN, Limited internet, Checking, Engine update available and Engine changing rows on a device ([VG-26](BACKLOG.md#vg--verification-gaps); the Infinix has no working mobile data). TalkBack was not run ([VG-01](BACKLOG.md#vg--verification-gaps)). Focus return to the Home status button was implemented, not observed with a keyboard. The `release` (unsigned) variant was not built separately; `internal` shares its R8 settings, and no keep rule changed.
+
+**Open work.** The [BACKLOG](BACKLOG.md#totals) (79 entries after VG-26 and DEC-15, which is closed). Owner decisions that remain: DEC-01 to DEC-07, DEC-09, DEC-13 and DEC-14.
+
+**Device state** — the tested `internal` build is installed on the Infinix over the owner's installation (`adb install -r`, data kept). The owner's earlier APK (SHA-256 `67da8359…dc20e`) was kept only in the local scratchpad. Theme (Dark), profile (Simple) and settings are as the owner had them.
+
+**Next step** — The owner reviews this change. Future development is owner-led and incremental. The provisional milestones (E31.1 to E31.5, build preparation, the Android 17 assessment) and the target assignments in the BACKLOG are not an approved execution sequence; each piece of work starts only when the owner asks for it.
+
 ## Historical Phase 1.2E.31.0 checkpoint
 
 **Milestone** — Phase 1.2E.31.0, development infrastructure and knowledge management, finalized December 12, 2026. **Infrastructure and documentation only. Committed locally; not pushed.** The previous checkpoint, the closure of E30 as the UI/UX foundation (`82d439f`), is in the [status history](STATUS_HISTORY.md#historical-phase-12e30c-stage-5c-checkpoint). The application, its engine, build-input versions, permissions and dependencies did not change.

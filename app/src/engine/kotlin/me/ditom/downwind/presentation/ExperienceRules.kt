@@ -26,6 +26,18 @@ internal fun details(profile: ExperienceProfile, temporaryAdvanced: Boolean = fa
     ExperienceProfile.FULL -> Details(codecs = true, alternatives = true, technical = true)
 }
 
+/**
+ * The wording of a Settings description for [profile]: [simple] is short and plain, [advanced] says more about how the
+ * option behaves, and [full] adds technical detail only where it is genuinely useful (it defaults to [advanced]). Where
+ * the profiles gain nothing from different words, pass one value. Essential warnings, privacy statements and limits
+ * belong in every version.
+ */
+internal fun <T> forProfile(profile: ExperienceProfile, simple: T, advanced: T = simple, full: T = advanced): T = when (profile) {
+    ExperienceProfile.SIMPLE -> simple
+    ExperienceProfile.ADVANCED -> advanced
+    ExperienceProfile.FULL -> full
+}
+
 internal fun terminology(profile: ExperienceProfile, chosen: Terminology) =
     if (profile == ExperienceProfile.SIMPLE) Terminology.FRIENDLY else chosen
 

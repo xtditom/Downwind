@@ -1,61 +1,49 @@
 package me.ditom.downwind.ui
 
-import android.os.Build
-import androidx.compose.foundation.focusable
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import me.ditom.downwind.AccentChoice
+import me.ditom.downwind.ui.theme.MinTouchTarget
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import me.ditom.downwind.AppPreferences
 import me.ditom.downwind.DensityChoice
 import me.ditom.downwind.EngineViewModel
-import me.ditom.downwind.ExperienceProfile
 import me.ditom.downwind.MotionChoice
 import me.ditom.downwind.R
-import me.ditom.downwind.SettingsCategory
-import me.ditom.downwind.Terminology
+import me.ditom.downwind.presentation.SettingsCategory
 import me.ditom.downwind.ThemeChoice
-import me.ditom.downwind.TypographyChoice
-import me.ditom.downwind.presentation.travels
-import me.ditom.downwind.ui.components.AccentPicker
-import me.ditom.downwind.ui.components.AppearancePreview
-import me.ditom.downwind.ui.components.CustomAccentDialog
-import me.ditom.downwind.ui.components.SegmentedControl
+import me.ditom.downwind.presentation.animates
+import me.ditom.downwind.presentation.motionMillis
 import me.ditom.downwind.ui.components.nameRes
-import me.ditom.downwind.ui.theme.AERO_BLUE_SEED
 import me.ditom.downwind.ui.theme.Downwind
-import me.ditom.downwind.ui.theme.deriveAccent
-import me.ditom.downwind.ui.theme.palette
-import kotlin.math.roundToInt
+import me.ditom.downwind.ui.theme.MotionTokens
+
+/*
+ * Settings is a directory of categories, each a page of its own. To add a category: add it to [SettingsCategory], give it
+ * its title, icon, description and summary below, and add its page to the `when` in [SettingsScreen]. The directory lists
+ * every entry of the enum, so nothing else changes and nothing empty is ever shown.
+ */
 
 internal val SettingsCategory.title
     get() = when (this) {
@@ -64,222 +52,133 @@ internal val SettingsCategory.title
         SettingsCategory.ENGINE -> R.string.settings_engine
     }
 
-/**
- * One page with a titled section for each category. Asked for a category, it scrolls that section to the top and moves
- * focus to its heading, so a keyboard or screen-reader user starts there.
- */
+private val SettingsCategory.icon
+    get() = when (this) {
+        SettingsCategory.APPEARANCE -> R.drawable.ic_settings_appearance
+        SettingsCategory.EXPERIENCE -> R.drawable.ic_settings_experience
+        SettingsCategory.ENGINE -> R.drawable.ic_status_engine
+    }
+
+/** The description under a directory row: plain for Simple, a little more exact for Advanced and Full. */
+@Composable
+private fun SettingsCategory.about() = when (this) {
+    SettingsCategory.APPEARANCE ->
+        profileText(R.string.settings_appearance_about_simple, R.string.settings_appearance_about)
+    SettingsCategory.EXPERIENCE ->
+        profileText(R.string.settings_experience_about_simple, R.string.settings_experience_about)
+    SettingsCategory.ENGINE -> profileText(R.string.settings_engine_about_simple, R.string.settings_engine_about)
+}
+
+/** The page's Reset, if it has one, as a quiet action for the top bar. */
+@Composable
+internal fun SettingsBarActions(page: SettingsCategory?, onReset: () -> Unit) {
+    val description = when (page) {
+        SettingsCategory.APPEARANCE -> R.string.settings_reset
+        SettingsCategory.EXPERIENCE -> R.string.settings_reset_experience
+        else -> return
+    }
+    val label = stringResource(R.string.settings_reset_short)
+    val text = stringResource(description)
+    TextButton(
+        onClick = onReset,
+        modifier = Modifier.heightIn(min = MinTouchTarget).semantics { contentDescription = text },
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+    ) { Text(label, style = MaterialTheme.typography.labelLarge) }
+}
+
+/** The directory, or the page [page] when one is open. Pages cross-fade; with motion off they switch at once. */
 @Composable
 internal fun SettingsScreen(
-    model: EngineViewModel, preferences: AppPreferences, requested: SettingsCategory?, onShown: () -> Unit,
+    model: EngineViewModel, preferences: AppPreferences, page: SettingsCategory?, onOpen: (SettingsCategory) -> Unit,
+    resetFor: SettingsCategory?, onResetClosed: () -> Unit,
 ) {
+    // Reads the engine's local files only; nothing here checks for an update or touches the network.
     LaunchedEffect(model) { model.refresh() }
-    val scroll = rememberScrollState()
     val motion = LocalExperience.current.motion
-    val spacing = Downwind.spacing
-    val tops = remember { mutableStateMapOf<SettingsCategory, Int>() }
-    val focus = remember { SettingsCategory.entries.associateWith { FocusRequester() } }
-    LaunchedEffect(requested) {
-        val target = requested ?: return@LaunchedEffect
-        withFrameNanos { }
-        tops[target]?.let { if (motion.travels) scroll.animateScrollTo(it) else scroll.scrollTo(it) }
-        runCatching { focus.getValue(target).requestFocus() }
-        onShown()
+    Crossfade(
+        targetState = page,
+        modifier = Modifier.fillMaxSize(),
+        animationSpec = if (motion.animates) tween(motionMillis(MotionTokens.SETTINGS_PAGE, motion)) else snap(),
+        label = "settingsPage",
+    ) { shown ->
+        when (shown) {
+            null -> SettingsDirectory(model, preferences, onOpen)
+            SettingsCategory.APPEARANCE ->
+                AppearanceSettings(preferences, resetFor == SettingsCategory.APPEARANCE, onResetClosed)
+            SettingsCategory.EXPERIENCE ->
+                ExperienceSettings(preferences, resetFor == SettingsCategory.EXPERIENCE, onResetClosed)
+            SettingsCategory.ENGINE -> EngineSettings(model)
+        }
     }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(scroll).padding(spacing.l),
-        verticalArrangement = Arrangement.spacedBy(spacing.l),
-    ) {
-        SettingsCategory.entries.forEachIndexed { position, category ->
-            if (position > 0) HorizontalDivider(color = Downwind.colors.hairline)
-            Column(
-                Modifier.onGloballyPositioned { tops[category] = it.positionInParent().y.roundToInt() },
-                verticalArrangement = Arrangement.spacedBy(spacing.s),
-            ) {
-                Text(
-                    stringResource(category.title),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.focusRequester(focus.getValue(category)).focusable().semantics { heading() },
+}
+
+@Composable
+private fun SettingsDirectory(model: EngineViewModel, preferences: AppPreferences, onOpen: (SettingsCategory) -> Unit) {
+    val spacing = Downwind.spacing
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(spacing.page),
+            verticalArrangement = Arrangement.spacedBy(spacing.s + spacing.rowExtra),
+        ) {
+            SettingsCategory.entries.forEach { category ->
+                SettingsDirectoryRow(
+                    icon = category.icon,
+                    title = stringResource(category.title),
+                    description = category.about(),
+                    summary = summary(category, model, preferences),
+                    onClick = { onOpen(category) },
                 )
-                when (category) {
-                    SettingsCategory.APPEARANCE -> AppearanceSettings(preferences)
-                    SettingsCategory.EXPERIENCE -> ExperienceSettings(preferences)
-                    SettingsCategory.ENGINE -> Engine(model)
-                }
             }
         }
     }
 }
 
+/** The current choices of a category, in one line. */
 @Composable
-private fun AppearanceSettings(preferences: AppPreferences) {
-    val appearance = preferences.appearance
-    var customOpen by rememberSaveable { mutableStateOf(false) }
-    var resetOpen by rememberSaveable { mutableStateOf(false) }
-    SectionTitle(stringResource(R.string.settings_theme))
-    ChoiceGroup(
-        ThemeChoice.entries, appearance.theme,
-        label = {
+private fun summary(category: SettingsCategory, model: EngineViewModel, preferences: AppPreferences): String =
+    when (category) {
+        SettingsCategory.APPEARANCE -> {
+            val appearance = preferences.appearance
             stringResource(
-                when (it) {
-                    ThemeChoice.SYSTEM -> R.string.theme_system
-                    ThemeChoice.LIGHT -> R.string.theme_light
-                    ThemeChoice.DARK -> R.string.theme_dark
-                    ThemeChoice.OLED -> R.string.theme_oled
-                },
+                R.string.settings_appearance_summary,
+                stringResource(appearance.theme.nameRes()),
+                stringResource(appearance.accent.nameRes()),
+                stringResource(appearance.density.nameRes()),
             )
-        },
-        onSelect = { choice -> preferences.changeAppearance { it.copy(theme = choice) } },
-    )
-    SectionTitle(stringResource(R.string.settings_accent))
-    val dynamic = appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    AccentPicker(
-        selected = appearance.accent, custom = appearance.customAccent, dimmed = dynamic,
-        onSelect = { choice ->
-            if (choice == AccentChoice.CUSTOM) customOpen = true
-            else preferences.changeAppearance { it.copy(accent = choice) }
-        },
-    )
-    Hint(stringResource(R.string.settings_accent_current, stringResource(appearance.accent.nameRes())))
-    if (dynamic) Hint(stringResource(R.string.settings_accent_dynamic_note))
-    val custom = appearance.customAccent
-    val palette = palette(Downwind.colors.kind)
-    val adjusted = !dynamic && appearance.accent == AccentChoice.CUSTOM && custom != null &&
-        deriveAccent(custom, palette).accent != custom
-    if (adjusted) Hint(stringResource(R.string.settings_accent_adjusted))
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        SwitchRow(stringResource(R.string.settings_dynamic), appearance.dynamicColor) { on ->
-            preferences.changeAppearance { it.copy(dynamicColor = on) }
         }
-        Hint(stringResource(R.string.settings_dynamic_hint))
-    }
-    SwitchRow(stringResource(R.string.settings_gradients), appearance.gradients) { on ->
-        preferences.changeAppearance { it.copy(gradients = on) }
-    }
-    Hint(stringResource(R.string.settings_gradients_hint))
-    SectionTitle(stringResource(R.string.settings_typography))
-    SegmentedControl(
-        TypographyChoice.entries, appearance.typography,
-        label = { stringResource(if (it == TypographyChoice.DOWNWIND) R.string.typography_downwind else R.string.typography_system) },
-        onSelect = { choice -> preferences.changeAppearance { it.copy(typography = choice) } },
-    )
-    Hint(stringResource(R.string.settings_typography_hint))
-    SectionTitle(stringResource(R.string.settings_density))
-    SegmentedControl(
-        DensityChoice.entries, appearance.density,
-        label = {
-            stringResource(
-                when (it) {
-                    DensityChoice.COMPACT -> R.string.density_compact
-                    DensityChoice.BALANCED -> R.string.density_balanced
-                    DensityChoice.SPACIOUS -> R.string.density_spacious
-                },
-            )
-        },
-        onSelect = { choice -> preferences.changeAppearance { it.copy(density = choice) } },
-    )
-    Hint(stringResource(R.string.settings_density_hint))
-    SectionTitle(stringResource(R.string.settings_preview))
-    AppearancePreview()
-    OutlinedButton(onClick = { resetOpen = true }) { Text(stringResource(R.string.settings_reset)) }
-    if (customOpen) CustomAccentDialog(
-        initial = custom ?: AERO_BLUE_SEED,
-        onApply = { color ->
-            preferences.changeAppearance { it.copy(accent = AccentChoice.CUSTOM, customAccent = color) }
-            customOpen = false
-        },
-        onDismiss = { customOpen = false },
-    )
-    if (resetOpen) ConfirmDialog(
-        title = stringResource(R.string.reset_title),
-        text = stringResource(R.string.reset_text),
-        confirm = stringResource(R.string.reset_confirm),
-        onConfirm = {
-            preferences.resetAppearance()
-            resetOpen = false
-        },
-        onDismiss = { resetOpen = false },
-        dismiss = stringResource(R.string.custom_cancel),
-    )
-}
-
-@Composable
-private fun ExperienceSettings(preferences: AppPreferences) {
-    val profile = preferences.profile ?: ExperienceProfile.SIMPLE
-    SectionTitle(stringResource(R.string.profile_title))
-    ChoiceGroup(
-        ExperienceProfile.entries, profile,
-        label = { stringResource(it.title) },
-        detail = { stringResource(it.detail) },
-        onSelect = { preferences.profile = it },
-    )
-    if (profile != ExperienceProfile.SIMPLE) {
-        SectionTitle(stringResource(R.string.settings_terminology))
-        ChoiceGroup(
-            Terminology.entries, preferences.terminology,
-            label = {
-                stringResource(
-                    if (it == Terminology.FRIENDLY) R.string.terminology_friendly
-                    else R.string.terminology_technical,
-                )
-            },
-            onSelect = { preferences.terminology = it },
+        SettingsCategory.EXPERIENCE -> stringResource(
+            R.string.settings_experience_summary,
+            stringResource((preferences.profile ?: me.ditom.downwind.ExperienceProfile.SIMPLE).title),
+            stringResource(preferences.motion.nameRes()),
         )
-    }
-    Hint(stringResource(R.string.settings_terminology_hint))
-    SectionTitle(stringResource(R.string.settings_motion))
-    SegmentedControl(
-        MotionChoice.entries, preferences.motion,
-        label = {
-            stringResource(
-                when (it) {
-                    MotionChoice.SYSTEM -> R.string.motion_system
-                    MotionChoice.REDUCED -> R.string.motion_reduced
-                    MotionChoice.OFF -> R.string.motion_off
-                },
-            )
-        },
-        onSelect = { preferences.motion = it },
-    )
-    Hint(stringResource(R.string.settings_motion_hint))
-    SwitchRow(stringResource(R.string.settings_haptics), preferences.haptics) { preferences.haptics = it }
-    Hint(stringResource(R.string.settings_haptics_hint))
-    SwitchRow(stringResource(R.string.settings_tips), preferences.tips) { preferences.tips = it }
-    SwitchRow(stringResource(R.string.settings_thumbnails), preferences.thumbnails) { preferences.thumbnails = it }
-    Hint(stringResource(R.string.settings_thumbnails_hint))
-}
-
-@Composable
-private fun Engine(model: EngineViewModel) {
-    val installed = model.installedEngine
-    Text(
-        if (installed == null) stringResource(R.string.status_engine_reading)
-        else stringResource(
-            R.string.engine_in_use,
-            stringResource(
-                if (installed.bundled) R.string.status_engine_bundled else R.string.status_engine_updated,
-                installed.version,
-            ),
-        ),
-    )
-    model.bundledVersion?.let { Hint(stringResource(R.string.engine_bundled_with, it)) }
-    LastCheck(model)
-    val downloading = model.queue.active != null
-    val free = !model.busy && !downloading
-    OutlinedButton(enabled = !model.busy, onClick = model::checkForUpdate) {
-        Text(stringResource(R.string.engine_check))
-    }
-    model.availableUpdate?.let { version ->
-        Button(enabled = free, onClick = model::installUpdate) {
-            Text(stringResource(R.string.engine_install, version))
+        SettingsCategory.ENGINE -> {
+            val installed = model.installedEngine
+            if (installed == null) stringResource(R.string.status_engine_reading)
+            else {
+                val base = stringResource(
+                    R.string.settings_engine_summary, installed.version,
+                    stringResource(if (installed.bundled) R.string.engine_kind_bundled else R.string.engine_kind_updated),
+                )
+                if (model.availableUpdate != null) stringResource(R.string.settings_engine_summary_update, base) else base
+            }
         }
     }
-    if (installed?.bundled == false) {
-        OutlinedButton(enabled = free, onClick = model::rollback) { Text(stringResource(R.string.engine_earlier)) }
-    }
-    if (downloading) Hint(stringResource(R.string.engine_busy_hint))
-    model.message?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-    if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (model.cancellable) {
-        OutlinedButton(onClick = model::cancelUpdate) { Text(stringResource(R.string.engine_cancel)) }
-    }
+
+internal fun ThemeChoice.nameRes() = when (this) {
+    ThemeChoice.SYSTEM -> R.string.theme_system_short
+    ThemeChoice.LIGHT -> R.string.theme_light
+    ThemeChoice.DARK -> R.string.theme_dark
+    ThemeChoice.OLED -> R.string.theme_oled
+}
+
+internal fun DensityChoice.nameRes() = when (this) {
+    DensityChoice.COMPACT -> R.string.density_compact
+    DensityChoice.BALANCED -> R.string.density_balanced
+    DensityChoice.SPACIOUS -> R.string.density_spacious
+}
+
+internal fun MotionChoice.nameRes() = when (this) {
+    MotionChoice.SYSTEM -> R.string.motion_system
+    MotionChoice.REDUCED -> R.string.motion_reduced
+    MotionChoice.OFF -> R.string.motion_off
 }

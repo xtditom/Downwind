@@ -53,6 +53,8 @@ internal fun PrimaryButton(
     /** A calmer neutral fill, for an action that is no longer the main one on the screen. */
     quiet: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(horizontal = Downwind.spacing.xl, vertical = Downwind.spacing.m),
+    /** A picture of the button (the appearance preview): not clickable, not focusable, no press effect. */
+    decorative: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val colors = Downwind.colors
@@ -76,7 +78,10 @@ internal fun PrimaryButton(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .background(fill)
-            .clickable(source, LocalIndication.current, enabled = enabled && !busy, role = Role.Button, onClick = onClick)
+            .then(
+                if (decorative) Modifier
+                else Modifier.clickable(source, LocalIndication.current, enabled = enabled && !busy, role = Role.Button, onClick = onClick),
+            )
             .padding(contentPadding),
         contentAlignment = Alignment.Center,
     ) {

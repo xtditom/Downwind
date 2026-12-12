@@ -62,7 +62,7 @@ import me.ditom.downwind.AboutSection
 import me.ditom.downwind.AppPreferences
 import me.ditom.downwind.ExperienceProfile
 import me.ditom.downwind.R
-import me.ditom.downwind.SettingsCategory
+import me.ditom.downwind.presentation.SettingsCategory
 import me.ditom.downwind.ThemeChoice
 import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.motionMillis

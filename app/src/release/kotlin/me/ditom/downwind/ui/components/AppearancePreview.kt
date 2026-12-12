@@ -1,6 +1,21 @@
 package me.ditom.downwind.ui.components
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import me.ditom.downwind.presentation.animates
+import me.ditom.downwind.presentation.motionMillis
+import me.ditom.downwind.ui.LocalExperience
+import me.ditom.downwind.ui.theme.MotionTokens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +38,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -36,24 +50,59 @@ import me.ditom.downwind.ui.theme.MinTouchTarget
 import me.ditom.downwind.ui.theme.Radii
 
 /**
- * A small, inert Home built from the live theme, so every appearance choice shows here as it is made. It is hidden
- * from accessibility services except for one description, and nothing in it does anything.
+ * The Appearance preview as a workspace pane: a header (three window dots, a title and a chevron) that collapses it,
+ * over an inset frame holding a small, inert Home built from the live theme, so the theme, accent, gradients, typeface
+ * and density chosen above all show here at once. It is not a second app screen: it uses the real button and tokens but
+ * nothing in it is clickable or focusable, and it is read out as one description. Only the header is interactive.
  */
 @Composable
-internal fun AppearancePreview(modifier: Modifier = Modifier) {
+internal fun AppearancePreview(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val colors = Downwind.colors
+    val spacing = Downwind.spacing
+    val motion = LocalExperience.current.motion
+    val pane = RoundedCornerShape(Radii.large)
+    val title = stringResource(R.string.settings_preview)
+    val state = stringResource(if (expanded) R.string.state_expanded else R.string.state_collapsed)
+    Column(
+        modifier.fillMaxWidth().clip(pane).background(scheme.surfaceVariant)
+            .border(Borders.hairline, colors.hairline, pane)
+            .then(if (motion.animates) Modifier.animateContentSize(tween(motionMillis(MotionTokens.EXPANDABLE, motion))) else Modifier),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
+                .toggleable(value = expanded, role = Role.Button, onValueChange = { onToggle() })
+                .semantics { stateDescription = state }
+                .padding(horizontal = spacing.m),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.s),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                repeat(3) { Box(Modifier.size(7.dp).clip(CircleShape).background(scheme.onSurfaceVariant.copy(alpha = 0.35f))) }
+            }
+            Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f).semantics { heading() })
+            Icon(painterResource(R.drawable.ic_expand), null, Modifier.rotate(if (expanded) 180f else 0f))
+        }
+        if (expanded) PreviewFrame(Modifier.padding(start = spacing.s, end = spacing.s, bottom = spacing.s))
+    }
+}
+
+/** The inset frame and the inert Home inside it. */
+@Composable
+private fun PreviewFrame(modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val colors = Downwind.colors
     val spacing = Downwind.spacing
     val description = stringResource(R.string.preview_description)
-    val frame = RoundedCornerShape(Radii.large)
+    val frame = RoundedCornerShape(Radii.medium)
     Column(
         modifier.fillMaxWidth()
-            // One description for the whole picture; its pieces are neither read out nor reachable by keyboard.
+            // One description for the whole picture; its pieces are neither read out nor reachable by keyboard
+            // (none of them is focusable to begin with).
             .clearAndSetSemantics { contentDescription = description }
-            .focusProperties { canFocus = false }
             .clip(frame)
             .background(scheme.background)
-            .border(Borders.hairline, colors.hairline, frame)
+            .border(Borders.hairline, colors.outline, frame)
             .padding(spacing.m),
         verticalArrangement = Arrangement.spacedBy(spacing.m),
     ) {
@@ -72,7 +121,7 @@ internal fun AppearancePreview(modifier: Modifier = Modifier) {
                 color = scheme.onSurfaceVariant,
             )
         }
-        PrimaryButton(stringResource(R.string.home_check), onClick = {}, modifier = Modifier.fillMaxWidth())
+        PrimaryButton(stringResource(R.string.home_check), onClick = {}, modifier = Modifier.fillMaxWidth(), decorative = true)
         Row(
             Modifier.fillMaxWidth().heightIn(min = MinTouchTarget).clip(field).background(scheme.onSurface.copy(alpha = 0.10f))
                 .border(Borders.control, scheme.primary.copy(alpha = 0.55f), field).padding(horizontal = spacing.m),
