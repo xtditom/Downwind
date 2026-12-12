@@ -6,7 +6,9 @@ These describe the project as it is. Update them as milestones change the facts.
 
 | Document | Holds |
 | --- | --- |
-| [STATUS](STATUS.md) | Current checkpoint, approved scope, limitations, blockers, next step |
+| [STATUS](STATUS.md) | Current checkpoint, approved scope, next step |
+| [BACKLOG](BACKLOG.md) | The authoritative register of open blockers, defects, verification gaps, improvements, technical debt and owner decisions, with IDs, priorities and target milestones |
+| [BUILD_INPUTS](BUILD_INPUTS.md) | Build inputs that are not in Git: inventory, digests, tiers, local archives, restore and verification, restricted material |
 | [REQUIREMENTS](REQUIREMENTS.md) | Product vision, requirements, design intentions, scope limits |
 | [ARCHITECTURE](ARCHITECTURE.md) | Decisions and their reasons, components, boundaries |
 | [DESIGN_SYSTEM](DESIGN_SYSTEM.md) | Profiles, navigation and screen behaviour; what is approved, provisional, deferred and undecided |

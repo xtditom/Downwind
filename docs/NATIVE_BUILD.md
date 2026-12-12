@@ -21,6 +21,8 @@ GitHub Actions is the primary Linux builder for FFmpeg/FFprobe, QuickJS-NG and t
 
 ## Run after owner approval
 
+The workflow's artifacts expire after three days. The archives the build uses are inventoried, with digests and the run that made them, in [build inputs](BUILD_INPUTS.md).
+
 Once the reviewed workflow is on the default branch, open **Actions → Build native engines → Run workflow**, select `main`, choose the approved component (`ffmpeg`, `quickjs`, `quickjs-evaluator` or `openssl`), and dispatch once. `ffmpeg` remains the default. The workflow runs one component at a time with read-only checkout and no persisted credentials. FFmpeg and OpenSSL have 60-minute timeouts, and both QuickJS jobs have 30 minutes. Each successful run uploads only its own artifact. Failed builds upload available allowlisted diagnostics. Both artifact types expire after three days. [GitHub manual dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) · [Evaluator build and approval gate](QUICKJS_EVALUATOR.md)
 
 On an approved Ubuntu 24.04 x86-64 VM, check that Git, Bash, curl, GnuPG, GCC for host tools, GNU Make, unzip, xz, gzip, tar and standard GNU utilities are available. Allow outbound HTTPS to the upstream download hosts. Start with 8 GiB of free disk for a run and its retained working files. The script requires 6 GiB free before downloads, fetches about 700 MiB of pinned archives and caps build parallelism at four jobs. Reduce `DOWNWIND_BUILD_JOBS` to `2` or `1` if memory is limited. Use a work path without whitespace or shell metacharacters. From the checkout root run the same script used by the workflow.

@@ -30,6 +30,7 @@ Components are wired with simple constructors. Background and recovery behavior 
 | Shares and notification taps only change what is shown; backups hold preferences only | No action without review, and no private state leaves the device. | [Application layer](#application-layer-and-platform-boundary) |
 | Hand-rolled navigation and vector icons | Two destinations and a panel do not justify a new dependency. | [Application layer](#application-layer-and-platform-boundary) |
 | Experience profiles are presentation rules in one package | One place to decide visibility, and no way for a profile to change what a download does. | [Design system](DESIGN_SYSTEM.md#profiles-implemented) |
+| The repository is the single source of truth; open issues live in one register; build inputs outside Git are inventoried by digest and archived privately | A new contributor or session can continue from the repository alone. A build input that exists once on one machine is a risk, and an unrestricted copy of third-party player code is a legal and security risk, so that code never leaves the machine. | [Backlog](BACKLOG.md), [Build inputs](BUILD_INPUTS.md) |
 
 *Superseded.* QuickJS-NG was first chosen as the evaluator; it could not finish the larger workloads within its limits. Bellard QuickJS failed a security review. A source-built Node/V8 replaced them in the internal build until 1.2E.25. The QuickJS-NG and V8 code that remains is debug reference only. Player-by-player review gave way to bounded admission in 1.2E.21, and the single resumable job to the queue in 1.2E.28.
 

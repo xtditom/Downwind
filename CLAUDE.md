@@ -4,7 +4,7 @@ Project rules, approval gates and efficiency expectations live in AGENTS.md and 
 
 @AGENTS.md
 
-This file adds codebase orientation only. Start milestone work from [docs/STATUS.md](docs/STATUS.md) (it holds only the current checkpoint; earlier ones are in [docs/STATUS_HISTORY.md](docs/STATUS_HISTORY.md)). The [documentation map](docs/README.md) lists the rest.
+This file adds codebase orientation only. Start milestone work from [docs/STATUS.md](docs/STATUS.md) (it holds only the current checkpoint; earlier ones are in [docs/STATUS_HISTORY.md](docs/STATUS_HISTORY.md)) and the open items in [docs/BACKLOG.md](docs/BACKLOG.md), the authoritative register of issues. The repository is the single source of truth ([rules](AGENTS.md#source-of-truth)). The [documentation map](docs/README.md) lists the rest.
 
 ## What the app is right now
 
@@ -32,7 +32,8 @@ Source sets are swapped by Gradle properties in [app/build.gradle.kts](app/build
 | `branding/source/`, `tools/branding/` | The untouched original logos (never packaged in the APK) and the Pillow script that derives the launcher and Extras resources ([how](tools/branding/README.md)). |
 | `tools/native-build/` | Native engine build scripts (FFmpeg, QuickJS, OpenSSL, Node/V8 for Android), patches, ELF/ABI checks. CI ([build-native-engines.yml](.github/workflows/build-native-engines.yml)) runs these only by manual `workflow_dispatch`. |
 | `tools/diagnostics/` | Python fixture and assessment scripts, `check_release_apk.py` and `check_dependency_checksums.py`. |
-| `docs/` | Core docs (REQUIREMENTS, ARCHITECTURE, ROADMAP, TESTING, STATUS) plus one evidence document per phase. Read only the section you need. |
+| `tools/build-inputs/` | `manifest.json` (every build input outside Git, with SHA-256 and provenance) and `build_inputs.py` (verify, scan, sanitize, backup, pack, check and restore; tests beside it; `backup` writes new or changed approved inputs as ZIPs to the synchronized Drive folder, only on the owner's request) and the optional `Protect-Archives.ps1` (GnuPG; the owner types the passphrase, never you). Explained in [docs/BUILD_INPUTS.md](docs/BUILD_INPUTS.md). |
+| `docs/` | Core docs (REQUIREMENTS, ARCHITECTURE, ROADMAP, TESTING, STATUS, BACKLOG, BUILD_INPUTS) plus one evidence document per phase. Read only the section you need. |
 
 Keep this separation: engine code and output parsing stay out of Compose, and Android storage APIs stay out of engine code.
 
@@ -45,7 +46,7 @@ Keep this separation: engine code and output parsing stay out of Compose, and An
 | `-PdownwindEvaluatorDiagnostics=true` | Allocation diagnostics build in `app/build/ejs-diagnostics/`. |
 | `-PdownwindActualPlayerReplay=true`, `-PdownwindReviewedPlayerReplay=<path>` | Adds private replay fixtures under `.native-work` to androidTest assets. The path must stay inside `.native-work`. |
 
-**Every APK build depends on local, untracked inputs.** The `prepare*PythonProbe` tasks (and `prepareDebugV8DeviceProbe`) read pinned archives, wheels and fixtures from `.native-work/` (gitignored), the NDK `28.2.13676358` Windows toolchain, and `pwsh.exe`. A fresh clone cannot build an APK without them. Pinned versions are named in `app/build.gradle.kts`: Python 3.14.10, FFmpeg 8.1.4, QuickJS-NG 0.18.0, OpenSSL 3.5.10, yt-dlp 2026.11.23, yt_dlp_ejs 0.8.0 and certifi 2026.11.20. Do not change these pins without the verification AGENTS.md requires.
+**Every APK build depends on local, untracked inputs.** The `prepare*PythonProbe` tasks (and `prepareDebugV8DeviceProbe`) read pinned archives, wheels and fixtures from `.native-work/` (gitignored), the NDK `28.2.13676358` Windows toolchain, and `pwsh.exe`. A fresh clone cannot build an APK without them. [docs/BUILD_INPUTS.md](docs/BUILD_INPUTS.md) lists them, and `python tools/build-inputs/build_inputs.py verify --scope release` checks them. Pinned versions are named in `app/build.gradle.kts`: Python 3.14.10, FFmpeg 8.1.4, QuickJS-NG 0.18.0, OpenSSL 3.5.10, yt-dlp 2026.11.23, yt_dlp_ejs 0.8.0 and certifi 2026.11.20. Do not change these pins without the verification AGENTS.md requires.
 
 Native executables ship as `lib*.so` with legacy (extracted) JNI packaging because Android blocks execution from writable app directories. Keep that packaging in place.
 
@@ -69,7 +70,7 @@ Configuration cache is on. The primary test device is an Infinix X6837 (API 33, 
 
 ## Gotchas
 
-- `.native-work/` holds private captures, fixtures and engine artifacts. Never commit or quote its contents, full media URLs or player bytes.
+- `.native-work/` holds private captures, fixtures and engine artifacts. Never commit or quote its contents, full media URLs or player bytes. It is a working folder, never the only record of anything important. Do not move, delete or upload anything in it without approval; third-party player code and private replay fixtures never leave the machine ([restricted material](docs/BUILD_INPUTS.md#restricted-material)).
 - `ExampleUnitTest`/`ExampleInstrumentedTest` are template leftovers, not coverage.
 - Native code calls `evaluate` and `poll` by name. R8 once removed both without failing the build; run [check_release_apk.py](tools/diagnostics/check_release_apk.py) after changing keep rules, the JNI bridge or R8 settings. Tests run on debug and do not see R8 failures.
 - Revoking a runtime permission kills the app process, including an instrumented one. Restore permissions after `am instrument`, not inside a test.

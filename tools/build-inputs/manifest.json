@@ -1,0 +1,813 @@
+{
+ "schema": 1,
+ "note": "Paths are relative to .native-work/. Digests are SHA-256. Explained in docs/BUILD_INPUTS.md. Holds no credentials, signed URLs or private file contents.",
+ "restrictedPaths": [
+  "actual-player-e16/private",
+  "live-player-e17-followup/private",
+  "live-player-e17-capture/private",
+  "sandbox-e25/replay-assets",
+  "Any other path named private or holding captured player code"
+ ],
+ "archives": [
+  {
+   "id": "tier-a-release-inputs",
+   "version": 1,
+   "tier": "A",
+   "title": "Release build inputs, verification material and diagnostics source",
+   "entries": [
+    "cpython-android",
+    "cpython-android-sigstore",
+    "ffmpeg-android-zip",
+    "openssl-android-zip",
+    "quickjs-ng-zip",
+    "quickjs-evaluator-zip",
+    "wheel-yt-dlp",
+    "wheel-yt-dlp-ejs",
+    "wheel-certifi",
+    "wheel-records",
+    "media-fixtures",
+    "quickjs-ng-source"
+   ],
+   "cloudFolder": "01-Release-Build-Inputs",
+   "retention": "Permanent. A new version only when a pin changes; older versions stay until the owner approves removal"
+  },
+  {
+   "id": "tier-b-v8-xt-build10",
+   "version": 1,
+   "tier": "B",
+   "title": "Experimental V8 libnode.so (XT-VM build #10), its provenance and probe fixtures",
+   "entries": [
+    "v8-xt-build10",
+    "v8-fixtures-e7"
+   ],
+   "cloudFolder": "02-Experimental-Native-Builds",
+   "retention": "Long-term. Only the selected XT-VM build #10 is kept; other libnode builds are not preserved"
+  },
+  {
+   "id": "tier-c-e30-evidence",
+   "version": 1,
+   "tier": "C",
+   "title": "E30 restore-point APKs and reviewed, sanitized development evidence",
+   "entries": [
+    "restore-point-e30-final",
+    "restore-point-e30-before",
+    "e30-baseline-records",
+    "e30-device-records-sanitized"
+   ],
+   "cloudFolder": "03-Development-Evidence",
+   "retention": "Per entry (retention field); the archive version is kept until its last entry expires"
+  }
+ ],
+ "inputs": [
+  {
+   "id": "cpython-android",
+   "kind": "file",
+   "path": "inputs/python-3.14.10-aarch64-linux-android.tar.gz",
+   "tier": "A",
+   "role": "release",
+   "purpose": "CPython 3.14.10 for Android arm64, the embedded interpreter and its native support libraries",
+   "requiredBy": [
+    "assembleDebug",
+    "assembleRelease",
+    "assembleInternal"
+   ],
+   "version": "3.14.10",
+   "sourceRevision": "CPython release 3.14.10",
+   "provenance": "https://www.python.org/ftp/python/3.14.10/python-3.14.10-aarch64-linux-android.tar.gz, authenticated with the sigstore bundle below",
+   "availability": [
+    "redownloadable"
+   ],
+   "restore": "Download from python.org, then verify the digest and the bundle (docs/PYTHON_PROBE.md).",
+   "size": 23027305,
+   "sha256": "423c80b957330cf0ebb92b9b20f2294c292144a441bdb0ceb8c69d14928e569b",
+   "documentedIn": [
+    "ENGINE_RESEARCH.md",
+    "NATIVE_BUILD.md",
+    "PYTHON_PROBE.md"
+   ],
+   "scanAllow": [
+    "private-key"
+   ],
+   "scanAllowReason": "Reviewed: the private keys are CPython's own public test fixtures under lib/python3.14/test/certdata, shipped upstream in the signed archive. Not Downwind secrets."
+  },
+  {
+   "id": "cpython-android-sigstore",
+   "kind": "file",
+   "path": "inputs/python-3.14.10-aarch64-linux-android.tar.gz.sigstore",
+   "tier": "A",
+   "role": "verification",
+   "purpose": "Sigstore bundle that authenticates the CPython archive (checked with Cosign, not by Gradle)",
+   "requiredBy": [
+    "manual authenticity check"
+   ],
+   "version": "3.14.10",
+   "sourceRevision": "CPython release 3.14.10",
+   "provenance": "https://www.python.org/ftp/python/3.14.10/python-3.14.10-aarch64-linux-android.tar.gz.sigstore",
+   "availability": [
+    "redownloadable"
+   ],
+   "restore": "Download next to the archive from python.org.",
+   "size": 7259,
+   "sha256": "bbd27cdf1fe4e91707b3bdadaf31b831ec27c7df03dd1e588c32bafd5780e732",
+   "documentedIn": [
+    "PYTHON_PROBE.md"
+   ]
+  },
+  {
+   "id": "ffmpeg-android-zip",
+   "kind": "file",
+   "path": "downloads/ffmpeg-8.1.4-android-arm64-api29.zip",
+   "tier": "A",
+   "role": "release",
+   "purpose": "FFmpeg and FFprobe 8.1.4 for Android arm64 (libffmpeg.so, libffprobe.so, shared libraries, notices)",
+   "requiredBy": [
+    "assembleDebug",
+    "assembleRelease",
+    "assembleInternal"
+   ],
+   "version": "8.1.4",
+   "sourceRevision": "Downwind 21362e6608971fbdb3df4af45588c89a5011fa92, ffmpeg-8.1.4.tar.xz",
+   "provenance": "https://github.com/xtditom/Downwind/actions/runs/47068641294 (Build native engines #1, artifact 15700506987, component ffmpeg)",
+   "availability": [
+    "preserved-only",
+    "rebuildable-unproven"
+   ],
+   "restore": "Restore from the private archive. The CI artifact expired (3-day retention). A rebuild by the workflow is possible; byte identity with this file is not proven (docs/NATIVE_BUILD.md).",
+   "size": 2224911,
+   "sha256": "f9cbdeae849a3288e4ea8f1967122dde2e15d89d2f5167399ac9fb9503fd9555",
+   "documentedIn": [
+    "FFMPEG_PROBE.md"
+   ]
+  },
+  {
+   "id": "openssl-android-zip",
+   "kind": "file",
+   "path": "downloads/openssl-3.5.10-android-arm64-api29.zip",
+   "tier": "A",
+   "role": "release",
+   "purpose": "OpenSSL 3.5.10 libcrypto and libssl for Android arm64, used by the embedded Python",
+   "requiredBy": [
+    "assembleDebug",
+    "assembleRelease",
+    "assembleInternal"
+   ],
+   "version": "3.5.10",
+   "sourceRevision": "Downwind fa046f49da81fb343f7e78ea3263214e41fa5dfa, OpenSSL 3.5.10",
+   "provenance": "https://github.com/xtditom/Downwind/actions/runs/47114564080 (Build native engines #4, component openssl)",
+   "availability": [
+    "preserved-only",
+    "rebuildable-unproven"
+   ],
+   "restore": "Restore from the private archive. A rebuild by the workflow is possible; byte identity is not proven (docs/OPENSSL_PROBE.md).",
+   "size": 3742066,
+   "sha256": "4ab71c7f442b54a0b5a73f029a84bf676936464901a602da5653c7d6ecc5b309",
+   "documentedIn": [
+    "OPENSSL_PROBE.md"
+   ]
+  },
+  {
+   "id": "quickjs-ng-zip",
+   "kind": "file",
+   "path": "downloads/quickjs-ng-0.18.0-android-arm64-api29.zip",
+   "tier": "A",
+   "role": "release",
+   "purpose": "QuickJS-NG 0.18.0 command-line build; verified by the release build, packaged only in debug",
+   "requiredBy": [
+    "assembleDebug",
+    "assembleRelease",
+    "assembleInternal"
+   ],
+   "version": "0.18.0",
+   "sourceRevision": "QuickJS-NG v0.18.0 d7215b0ad3fc2c562e8317fd9bca058fd4863804, Downwind 418f69ba26cadec4129dd7898dcea18e5011fa92",
+   "provenance": "https://github.com/xtditom/Downwind/actions/runs/47078002873 (Build native engines #2, artifact 15705156791, component quickjs)",
+   "availability": [
+    "preserved-only",
+    "rebuildable-unproven"
+   ],
+   "restore": "Restore from the private archive. A rebuild by the workflow is possible; byte identity is not proven (docs/QUICKJS_PROBE.md).",
+   "size": 451107,
+   "sha256": "1c6000f4bb5b9b70ce5ae9d2da927018a85f1115313ed3dbb8dcb90604ce2735",
+   "documentedIn": [
+    "QUICKJS_PROBE.md"
+   ]
+  },
+  {
+   "id": "quickjs-evaluator-zip",
+   "kind": "file",
+   "path": "downloads/quickjs-evaluator-ba8db47-android-arm64-api29.zip",
+   "tier": "A",
+   "role": "release",
+   "purpose": "QuickJS-NG isolated evaluator library; verified by the release build, packaged only in debug",
+   "requiredBy": [
+    "assembleDebug",
+    "assembleRelease",
+    "assembleInternal"
+   ],
+   "version": "ba8db47",
+   "sourceRevision": "QuickJS-NG ba8db47f2ed77b73cee26d3beb5a82ddaa4318ed, Downwind 3548a0286eb407679ca09ccbc9ca64784c1f29fd",
+   "provenance": "https://github.com/xtditom/Downwind/actions/runs/47169818409 (Build native engines #5, component quickjs-evaluator)",
+   "availability": [
+    "preserved-only",
+    "rebuildable-unproven"
+   ],
+   "restore": "Restore from the private archive. A rebuild by the workflow is possible; byte identity is not proven (docs/QUICKJS_EVALUATOR.md).",
+   "size": 403097,
+   "sha256": "e5ecc9bd3a3caf8f74424afb68873621bbb0f3396289474ad88ec9e45b9236c2",
+   "documentedIn": [
+    "QUICKJS_EVALUATOR.md"
+   ]
+  },
+  {
+   "id": "wheel-yt-dlp",
+   "kind": "file",
+   "path": "python-wheels/yt_dlp-2026.11.23-py3-none-any.whl",
+   "tier": "A",
+   "role": "release",
+   "purpose": "yt-dlp 2026.11.23, the bundled extractor",
+   "requiredBy": [
+    "assembleDebug",
+    "assembleRelease",
+    "assembleInternal"
+   ],
+   "version": "2026.11.23",
+   "sourceRevision": "PyPI yt-dlp 2026.11.23",
+   "provenance": "https://pypi.org/project/yt-dlp/2026.11.23/ (PEP 740 attestation checked, docs/ENGINE_PROBE.md)",
+   "availability": [
+    "redownloadable"
+   ],
+   "restore": "Download the wheel from PyPI and compare the digest.",
+   "size": 3186416,
+   "sha256": "e9188e0c559905f7ee05acc1ba0b6fb3f310e7565bf6dea5f62b5300e0775e35",
+   "documentedIn": [
+    "ENGINE_PROBE.md",
+    "ENGINE_RESEARCH.md"
+   ],
+   "scanAllow": [
+    "google-api-key",
+    "aws-access-key"
+   ],
+   "scanAllowReason": "Reviewed: client keys written in the public upstream extractor source (cybrary, googledrive, shahid, stacommu, wrestleuniverse). Not Downwind secrets."
+  },
+  {
+   "id": "wheel-yt-dlp-ejs",
+   "kind": "file",
+   "path": "python-wheels/yt_dlp_ejs-0.8.0-py3-none-any.whl",
+   "tier": "A",
+   "role": "release",
+   "purpose": "yt-dlp-ejs 0.8.0, the challenge solver scripts",
+   "requiredBy": [
+    "assembleDebug",
+    "assembleRelease",
+    "assembleInternal"
+   ],
+   "version": "0.8.0",
+   "sourceRevision": "PyPI yt-dlp-ejs 0.8.0",
+   "provenance": "https://pypi.org/project/yt-dlp-ejs/0.8.0/ (PEP 740 attestation checked, docs/ENGINE_PROBE.md)",
+   "availability": [
+    "redownloadable"
+   ],
+   "restore": "Download the wheel from PyPI and compare the digest.",
+   "size": 53443,
+   "sha256": "79300e5fca7f937a1eeede11f0456862c1b41107ce1d726871e0207424f4bdb4",
+   "documentedIn": [
+    "EJS_PREPROCESSING_ASSESSMENT.md",
+    "ENGINE_PROBE.md",
+    "ENGINE_RESEARCH.md"
+   ]
+  },
+  {
+   "id": "wheel-certifi",
+   "kind": "file",
+   "path": "python-wheels/certifi-2026.11.20-py3-none-any.whl",
+   "tier": "A",
+   "role": "release",
+   "purpose": "certifi 2026.11.20, the CA bundle",
+   "requiredBy": [
+    "assembleDebug",
+    "assembleRelease",
+    "assembleInternal"
+   ],
+   "version": "2026.11.20",
+   "sourceRevision": "PyPI certifi 2026.11.20",
+   "provenance": "https://pypi.org/project/certifi/2026.11.20/ (PEP 740 attestation checked, docs/ENGINE_PROBE.md)",
+   "availability": [
+    "redownloadable"
+   ],
+   "restore": "Download the wheel from PyPI and compare the digest.",
+   "size": 127913,
+   "sha256": "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+   "documentedIn": [
+    "ENGINE_PROBE.md",
+    "ENGINE_RESEARCH.md"
+   ]
+  },
+  {
+   "id": "wheel-records",
+   "kind": "set",
+   "path": "python-wheels",
+   "tier": "A",
+   "role": "verification",
+   "purpose": "PyPI release metadata, PEP 740 attestation bundles and provenance records for the three wheels",
+   "requiredBy": [
+    "manual authenticity check"
+   ],
+   "version": "2026.11.23 / 0.8.0 / 2026.11.20",
+   "sourceRevision": "PyPI release records",
+   "provenance": "Written by tools/native-probe/Prepare-PythonWheels.ps1 from PyPI and its attestations",
+   "availability": [
+    "regenerable"
+   ],
+   "restore": "Run tools/native-probe/Prepare-PythonWheels.ps1 (network), or restore from the private archive.",
+   "exact": false,
+   "fileCount": 9,
+   "totalSize": 262461,
+   "files": {
+    "certifi.bundle.json": "813160bb58657b35dd15ed08be8bb13148461ea6acdde6605df91f1176355d23",
+    "certifi.provenance.json": "99d29b015af8fd9b21b1b99cb2fa3542c51c9290644e763d809a811a910dfe03",
+    "certifi.release.json": "ed1cd535b2dfd4a8336c63d859221f402b90eb4eb1cced0d28596530107da376",
+    "yt-dlp-ejs.bundle.json": "3da43609cb1b6911887ca64eee40e008445869c36767b2aeee33f016d8baadd5",
+    "yt-dlp-ejs.provenance.json": "be9fb1cfaf8df0235cbd976ab39de38b1b7796377db2897341847fffb7236bbe",
+    "yt-dlp-ejs.release.json": "6169d71753ceb893c760e3e9a93344925388a2b715841856b3c5f6914318938e",
+    "yt-dlp.bundle.json": "937238199273f89026142d0ac92e17222c953f8df4cc93fe3fc7f1329ee9f36f",
+    "yt-dlp.provenance.json": "a9e20db0e478a95d81fda37cc110db9b0fa38d1335af287d6090b54819b74931",
+    "yt-dlp.release.json": "143805644f4054e0db3c2b60a5eba482357488fc08010d86659df78b48b05c68"
+   }
+  },
+  {
+   "id": "media-fixtures",
+   "kind": "set",
+   "path": "media-fixtures",
+   "tier": "A",
+   "role": "release",
+   "purpose": "Seven one-second media fixtures. The release build requires the folder to exist; only debug packages the files",
+   "requiredBy": [
+    "assembleDebug",
+    "assembleRelease",
+    "assembleInternal"
+   ],
+   "version": "generated",
+   "sourceRevision": "tools/native-probe/New-MediaFixtures.ps1",
+   "provenance": "Generated locally with the pinned FFmpeg by tools/native-probe/New-MediaFixtures.ps1",
+   "availability": [
+    "regenerable"
+   ],
+   "restore": "Restore from the private archive. Regenerating works, but the output is not proven byte-identical, so digests would change.",
+   "exact": true,
+   "fileCount": 7,
+   "totalSize": 71631,
+   "files": {
+    "aac.m4a": "63e604e6ee64ce86a17d98514ecf88ad3495dc5acdf28a38c8bd3d891a04620a",
+    "aac.mp4": "c6520ce1f4b5f5124a0fc5aa1b51ed70a2235cc2d164e2d2ea47f92dc8a5229f",
+    "av1.mp4": "d570d1bbf32c6b73d79b720b8564363aff4f6d4737134233d8b591103cc5a90b",
+    "combined.mp4": "63d5d8c3bd2205c2e327a290009cc95637d392e0cb247b6f064647f8fc590d9f",
+    "h264.mp4": "2f511199976bad43d1e169f926adc66cd7b914c8bef22904bc0128ddeb7c0d73",
+    "opus.webm": "277e384f550e51e28b2cafa8cf25e4b92b92f2099c5e4178f51a1a0811b81370",
+    "vp9.webm": "0a4c005c8cebb0ad09b6e9ce90d0b0e2afb23dabea88c96c18daa029020d3f9b"
+   }
+  },
+  {
+   "id": "quickjs-ng-source",
+   "kind": "file",
+   "path": "inputs/quickjs-ng-ba8db47.tar.gz",
+   "tier": "A",
+   "role": "diagnostics",
+   "purpose": "QuickJS-NG source at ba8db47, built only for the allocation diagnostics (-PdownwindEvaluatorDiagnostics)",
+   "requiredBy": [
+    "assembleDebug with -PdownwindEvaluatorDiagnostics=true"
+   ],
+   "version": "ba8db47",
+   "sourceRevision": "QuickJS-NG ba8db47f2ed77b73cee26d3beb5a82ddaa4318ed",
+   "provenance": "GitHub source archive of that commit; the signed commit authenticates the contents (docs/QUICKJS_EVALUATOR.md)",
+   "availability": [
+    "redownloadable"
+   ],
+   "restore": "Download the commit archive from GitHub. Archive bytes are not guaranteed stable, so compare the digest, or restore from the private archive.",
+   "size": 931551,
+   "sha256": "3d5a8705df6a2b1b5ba93641711682872570c3722c210f99e4f68979f3f9dadf",
+   "documentedIn": [
+    "EVALUATOR_RESOURCE_BUDGET.md",
+    "QUICKJS_EVALUATOR.md"
+   ]
+  },
+  {
+   "id": "v8-xt-build10",
+   "kind": "set",
+   "path": "v8-device-e11/xt",
+   "tier": "B",
+   "role": "experimental",
+   "purpose": "Node.js 24.24.0 libnode.so (V8 13.6) for Android arm64, headers, licenses and the build evidence of XT-VM build #10",
+   "requiredBy": [
+    "assembleDebug with -PdownwindV8DeviceProbe=true",
+    "V8 device tests"
+   ],
+   "version": "Node.js 24.24.0, build #10 (XT-VM)",
+   "sourceRevision": "Node.js v24.24.0 source with the Downwind recipe at fc78327da69fcf4ac282eee3a281cc2f49470939",
+   "provenance": "docs/NODE_ANDROID_BUILD.md and docs/V8_DEVICE_QUALIFICATION.md; the folder carries its own SHA256SUMS and evidence",
+   "availability": [
+    "preserved-only",
+    "rebuildable-unproven"
+   ],
+   "restore": "Restore from the private archive. A rebuild takes about 2 hours and two builds of the same source differed (docs/NODE_ANDROID_BUILD.md). Not shipped.",
+   "exact": false,
+   "fileCount": 165,
+   "totalSize": 123475578,
+   "files": {
+    "SHA256SUMS": "505170ae24ae0123cd5ef66be61ce334a2f10c376a11b0f7185f06490cbb8849",
+    "evidence/SHASUMS256.txt.asc": "c72c1756262c6a8e044c73da5773727c8a693a5d30122216afd2e13ffee52e18",
+    "evidence/abi-check.log": "f3aeb927007d00cb545de586fc54463681f907c47824ae2462b59c76726bf351",
+    "evidence/abi-preflight.log": "abc02894deb85bfaf387522e1aa7d7a487d4bac4ec55c541ae2dcb6e837c7884",
+    "evidence/api29-exports.txt": "3a78001418380fc04d53f00f9f5c2524b6b84aed24d2b2fa84f785b397fa29a9",
+    "evidence/approved-optional-weak.txt": "a6ac2da62887449d30fcf8327ac79bcf934fed5a835524192b09f2d2ce1f317e",
+    "evidence/build-node-android.sh": "8c1cdd9bc1f8c55502fee8a68272910e3418a8ad380605d72e7e0518ca5362f7",
+    "evidence/build-time.txt": "7c500c565b10b064c4b16942f85a2b49aefad1ca9731062e6ba325e5a056f2da",
+    "evidence/build.log": "3f5947326ae7fa76c8828d75d904f6797078fb8552b3e6536e66415bd6fc6395",
+    "evidence/check-elf.sh": "3340b283be9586c5abfd9726f5b756ee0aac57ac78b399db4eff59a507f35b9b",
+    "evidence/check-node-android-abi.sh": "4946a34c63a2908cb39cdf860c4ec2f71673840a6557eff13a06eec29e83a6ce",
+    "evidence/config.gypi": "5603085b486c79d99d59933668cb9fc3a4d0fdfdc03beb44dca54d9913f67968",
+    "evidence/configure.log": "c8272ada767077822c26b43533fb8cb2d580c071751c97f2662bdd19e1af0e31",
+    "evidence/elf-check.log": "23468db4c91778248e7021e61c02aa6387bf00ff70be6f241bc5998d962d4c6f",
+    "evidence/elf/libnode.so.txt": "f3eb2b0d0a4a9fc8e5fffde8e94d9ddc74da05d3aacc0f2868af47776ccb07c1",
+    "evidence/elf/needed.txt": "d7db06ffe83f1d42d3d6e1b5001341e762952d7cfb296bba40014c6a6b939527",
+    "evidence/exports.txt": "8a1abc6ae37e714710e04bac24efaec2cf2b1bc7c43e40fa7f95cce1ea37a314",
+    "evidence/host-link-preflight.log": "e21d5e36c004344c4b8c66a3fb7898a3da9a23ac6fbb23ca9f38ec6ceb343cbc",
+    "evidence/import-bindings.txt": "229110958775cbeb4785d972b0ae4ea136d59a2b10dceebe6be9ea3e9f10030a",
+    "evidence/imports.txt": "571928358332a6e11660a228c88b751b3d3835e5fe78812e4269688ca745e002",
+    "evidence/missing-imports.txt": "a6ac2da62887449d30fcf8327ac79bcf934fed5a835524192b09f2d2ce1f317e",
+    "evidence/node-android-compat.patch": "98dbe002d2640356897cc4a600e690388f98f3bcdc68cf464de972e94d6877fb",
+    "evidence/node-android-downwind.patch": "a6705b414db0e8c370e0cd953a2f1e4c464c942b47e564d1b46fc4dedf6abcb8",
+    "evidence/node-android-pins.sh": "231d2532ed788ef6d79ae3b3076a375e596131d52456eac51c5aa85fcbfe662a",
+    "evidence/optional-weak-imports.txt": "a6ac2da62887449d30fcf8327ac79bcf934fed5a835524192b09f2d2ce1f317e",
+    "evidence/patch.log": "491c6719c57720fdae5dc30f473136e01d35e7eb6e9bc04490fa813b3727884d",
+    "evidence/provenance.txt": "60ecaaec6320a8f1e7641b41c8475325a4c4770029c4ed27d9da05aa2291fa75",
+    "evidence/signature.txt": "354483c47ffd7848b3918726f67d15d84e778a2b7ef0dba83072dc67481de137",
+    "evidence/signer.asc": "5115095e2f8010c75da052ecb1cfb3af630e084f0f8daa93a863557b01b0f90a",
+    "evidence/size.txt": "2176310404182a60df9bcdfb193d541bcb9231d17f4476a9501ed3af75790209",
+    "evidence/source.properties": "c00aa236fdb205e9be9edd9e2169763e48aca52735efff4e16f34205d49783b5",
+    "evidence/strip.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "evidence/strong-imports.txt": "fac89fdc5f387988bcd396cb32eccc7fc1b17a14355bee58a38485b1f97b1a91",
+    "evidence/test-node-android-abi.sh": "01abae4f5a5ed48a77c9df2a31283d2cfa0a02e6fb1114dd6d79782f5de2a058",
+    "evidence/unresolved-symbols.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "evidence/verification.log": "5a294ade488f3258d972ec24b254b3653e5cb1d6c92188401e0223c9a48d271c",
+    "evidence/weak-imports.txt": "88ba717028140d25916d572de2891b0d1a43f2de7c22faba2cbf9e76b4b937ed",
+    "include/APIDesign.md": "7d8ef429f7873483f777c9413f45b1c742af62f34c122526ed935642387734dd",
+    "include/DEPS": "9a4cc7760086a96f8bebd15f4e16cd6cbe889559f8767c01b7a28253f4a99941",
+    "include/DIR_METADATA": "542b874e06f2acdd2870c121c7dedef6620c306f6af8b7817704b9f733bb14e3",
+    "include/OWNERS": "b8721531c34f2936cf08054032807073fa3d1fc8082c20c82779fbad38c140e5",
+    "include/cppgc/DEPS": "219acd95f9b0cc528a6d506775e22f2f1f0b5b255ff3a52bcc9de48be7361f6b",
+    "include/cppgc/OWNERS": "5fe69d53f8ddb9bd6033ef645a2b7896aaa15f053703ffe40bb3d7e1132ec6fa",
+    "include/cppgc/README.md": "917355b77342420a876d7cf1b820f697af5f130985a820311ecc99de8a8ce091",
+    "include/cppgc/allocation.h": "c694f793b748b67e8c3869f05ee7ae83aaed1c59e01a1bf6891e9c921d4255a9",
+    "include/cppgc/common.h": "3c64e8f6eb258720401ec5079869c2148213f72f6d4d4df6df89d546b07a2c1a",
+    "include/cppgc/cross-thread-persistent.h": "35cb3964217662a99e9c3cefaf75127a049fb50160cd6292cb1f09039df8c936",
+    "include/cppgc/custom-space.h": "e07586be071fa0bc194efd585b0c9e483bb332049ee12693de27801879b9c868",
+    "include/cppgc/default-platform.h": "8b19c860a0a7a2fcb635f728831b10c3c2dd1870c5b3f35f76bcd61b8b600901",
+    "include/cppgc/explicit-management.h": "17772b2437ac8463b95dd331c2e7be371f3bb89c933c7cff0bfc09a254d94106",
+    "include/cppgc/garbage-collected.h": "d8f031f6fc0b0fea3a32c5f9cfe2e423246898f5985316856c25d5c37b6f3b82",
+    "include/cppgc/heap-consistency.h": "0df4c398bbe23e984fc552ffc6193483d1766eaa99057e9e318a7d51b4c7d836",
+    "include/cppgc/heap-handle.h": "29e12945e9bc2b6382e97d1527b19d858e54c75149a09107c29bffa53f3c8ad9",
+    "include/cppgc/heap-state.h": "9e4ac38fc7e351a3138c3c99e5ea6a09e61e6ddd8b02b4fc2e48100199e9dadc",
+    "include/cppgc/heap-statistics.h": "5dd7fe151cc31777d88418f7ccfd44e9affe3570ef04fd59f34a568100147313",
+    "include/cppgc/heap.h": "2afd83536f15879b859f9f12ca341aff9c462aa541769d0744025daefd92f5a9",
+    "include/cppgc/internal/api-constants.h": "74cb3158b7013379627b3740ab7d077fc4eb240c8b944106e1d8c0e7f5bbbe2d",
+    "include/cppgc/internal/atomic-entry-flag.h": "270e86353643206f2a15023f7c8b9d0d6f16393f8407b48b006fba1e45068ff9",
+    "include/cppgc/internal/base-page-handle.h": "fe5fee5093005e6a1f2eaf408a324d558c58c1a382f5fa3512c7ec6a1fc8f3bc",
+    "include/cppgc/internal/caged-heap-local-data.h": "1c3db27ea1b6996400a501fb61901ae6ec6f425f1261dc4f99d9ebf7b21d937d",
+    "include/cppgc/internal/caged-heap.h": "2416fb184f0e202c79937ec646f5327a790adf7e88f9a0cfd4a8c5bb7692d8cc",
+    "include/cppgc/internal/compiler-specific.h": "b2d551452c8ac212b56712341d3c5c4238a56c2aed77e646e9a8580fcc2ce809",
+    "include/cppgc/internal/conditional-stack-allocated.h": "bdf7c12a28ab8042f1144cc2012f7427e6c425361132f2daad7d9aa3b46bc746",
+    "include/cppgc/internal/finalizer-trait.h": "249dc1add987c14d9f94d342828d3341192656557a5603eb3259bde07e808b80",
+    "include/cppgc/internal/gc-info.h": "250ea5b06fb3198dc86b8678896311a06bf73d21e0f54bac7db922e586484797",
+    "include/cppgc/internal/logging.h": "e36812e64ebf940bc427894397121e261867d6088d6573635b0fc78a1a5e8381",
+    "include/cppgc/internal/member-storage.h": "060bdec6d59781942ff8757763807692b3433d8f7c92695594c93dc3590d1d36",
+    "include/cppgc/internal/name-trait.h": "84c247ea3a06588574a5f78bf6191e381dfbb4b10fcf5294704b1d713a118e67",
+    "include/cppgc/internal/persistent-node.h": "295ca9840be82bdfe276b452ae97ea86e085ef7541dea3bbf2228f983d4d4f54",
+    "include/cppgc/internal/pointer-policies.h": "8e059e6804edde2e17df758345c4c968a12956f2f5c7bfa8fcc37c2542cdefdb",
+    "include/cppgc/internal/write-barrier.h": "25444565b9c2f4dae373cc25b69e72ca411cffe87e7a4a985c4f8e5b310144dd",
+    "include/cppgc/liveness-broker.h": "4390c573e7a792598e1f7d4d000ba345d0d3d627cf98c6f9f4094ef106084ccb",
+    "include/cppgc/macros.h": "c9b0848f9493424ddea9c1ebf968c9ffefe0ebe0998c0acbf1d22488cb70007b",
+    "include/cppgc/member.h": "3533e2b31b6bae4cf7280ee34675a69e80d4477f594b1bf65081b8c3f1d32dc4",
+    "include/cppgc/name-provider.h": "6eb0507058fa913e5f7d16e9057cf7cbc1749af9c1b83ad3a8d878628c2640d4",
+    "include/cppgc/object-size-trait.h": "b595c4cb82e4923f67cf207382b518751667be55ee86086b6b8eedaf5baa1b35",
+    "include/cppgc/persistent.h": "4c02f981125fd501d7f58d841da94cbb8015ebe1847966c2339db4e311b50dce",
+    "include/cppgc/platform.h": "1b965dd49cf734030909913a27d8a9da4f4a8ed6638e1b511fdaedd330b06b5f",
+    "include/cppgc/prefinalizer.h": "a166ad493a02e382acb093bfd56425ac177504aedcc650ac4dd37f7de38ce56b",
+    "include/cppgc/process-heap-statistics.h": "97831f0ab6b7b7932fcf045b15ca66289eaf9a3218850a6672b7253e59846d44",
+    "include/cppgc/sentinel-pointer.h": "13f78abbe810a9959bb2126a5ca4de7795fe0c7b21c18a261cd278bfa4035fd7",
+    "include/cppgc/source-location.h": "aadb7df97fbe5320787b16ae01d0de46f95054846908406b3ec72914b48942fa",
+    "include/cppgc/testing.h": "d7e6d067eb779d41fc790854dcb2d8e8f58af3a7595979000c8929c83bde86e1",
+    "include/cppgc/trace-trait.h": "950993565adb04dba8c6a991c62f5f4878325258b3801853577b4f44e97a5aec",
+    "include/cppgc/type-traits.h": "493513a2ef75e6e7c80ae3f425f7b88966b020e9a7068c464179b49cd730c48f",
+    "include/cppgc/visitor.h": "1089fc76f82b5791c9add90a58b71dd5d6aaf92f76e6198c3beff3c0e7c247ad",
+    "include/js_protocol-1.2.json": "90f3db8f0bae67327b8a311031e25a26cae5e1dd85fbe386fbc07a28d240700c",
+    "include/js_protocol-1.3.json": "8d353fb92f09347bc8779e3fcf3309aae66f658c0a2370915c514998976f4cc2",
+    "include/js_protocol.pdl": "9541b1454d1c352ef852dc0b6321569438271731068c803f980afb65def58982",
+    "include/libplatform/DEPS": "c19d5d4c024737fb748dbf1d9a5e346b43f717d05d4fde782565f21b8e644835",
+    "include/libplatform/libplatform-export.h": "3c488969cd90904d8b201c0a2492e9a354f0acf251e3b1e78a5447b47c4cf39a",
+    "include/libplatform/libplatform.h": "505c159596da96cdffa0d8f6467061b4218bb86a1de37133b96b88bf2d106253",
+    "include/libplatform/v8-tracing.h": "57c1d3c4ea4db2e0af7790105a82c21719dd48cbc4b17232981645ab981dfccc",
+    "include/v8-array-buffer.h": "5ab664c31420db10083db3efb9712666eb0fa1c14c71f4bbbf9c11f9e3ae991e",
+    "include/v8-callbacks.h": "8fe95d3b62906b8b5ff5c7c7cfb02d10dcc71e1a8328728422d3887634926eb4",
+    "include/v8-container.h": "30c8fce13776a8b02e0268f55ba604a0cc359f28b91bcda84c07e7d87343e1e6",
+    "include/v8-context.h": "8059e175eea93b622aae4d4dbd796b39fcdd5d15fa502bfb2aa86019fa5a8e8e",
+    "include/v8-cppgc.h": "112b01dbcd87a407e1e4efe467641a1da2cce2d233b2c1fe9582998205a9ba19",
+    "include/v8-data.h": "e2755bf6e3ddab5fd36176b0c79ff3ac9cf01c85502a74f2973b60ff1d8d910f",
+    "include/v8-date.h": "bcb25002ce911e826fe66fc8f788d3c70b17d77713cce8a43851c3fcf1390130",
+    "include/v8-debug.h": "2c5776228c8a010d10e920e153c4368d35dec80a97a671c2789cca6321ab6ea8",
+    "include/v8-embedder-heap.h": "94317e3b040d721f21867d5a5333fa5aa2850d0228df4c2301ac93070fa1aa61",
+    "include/v8-embedder-state-scope.h": "8ac9da5d0502946981ecadec567a9e6658bb97591da5e585a3247cc7ccf924c3",
+    "include/v8-exception.h": "a56b9a825bd5a95e3a091f16e1f49c9e56b0aa7392fd584d34e3bf3452b4f6f3",
+    "include/v8-extension.h": "ad2783655342544e49ad5323e04aefd112facbf5f6630d2f3050fbee1da4bcd0",
+    "include/v8-external-memory-accounter.h": "077b67c9a6e566ec82cf373788b517f8ad11eacb3b138e952082e9010b26d439",
+    "include/v8-external.h": "234042362502bc29d2e5fa652b3ca50aeff60bbacbb045a3e9e4ca10b3bb59fd",
+    "include/v8-fast-api-calls.h": "c6c8b22ebf8014ef5b1cb04bec2af7549754cede52b745474aae1762e060b842",
+    "include/v8-forward.h": "13a977a548417301d77359e6116a9a06a27d3b60cdeefed2614bf832aa95fc37",
+    "include/v8-function-callback.h": "0a04fb5fe15f0956db82c286cee3ab21a5630b37b1c89249a5beda79358a5064",
+    "include/v8-function.h": "335c745cdc90804e34ea3694da3bd5db88492e73c4e94c5169c55b67a8604b74",
+    "include/v8-handle-base.h": "a39ce35b295ac1225e6842ab5f3a422384a5c5dbe13b5c5f384a245252670b14",
+    "include/v8-initialization.h": "7c88a037f0b4396f8e285ff3e62fc4c1b34ea4d8e7d5c7f149d8d1f1316df533",
+    "include/v8-inspector-protocol.h": "a6d0d6a35f1eb3558cd04bf918c244d5a550bb451a99459cea1c11312fb16bd1",
+    "include/v8-inspector.h": "02de3f8668a07ed2f6745908765efe1e69ba66a0361a33632f30283406fc1b28",
+    "include/v8-internal.h": "eb74fc0740b7f858a03e319e077c1698d2083325f3154c67771b120fb48f8520",
+    "include/v8-isolate.h": "db213aa2a3c1e381588583ab3fbae8c282be4384d57fa498863a0065f1c8aa29",
+    "include/v8-json.h": "7ac22ac74ebac312a5901478e398ef1d3a29f0ef56accb6d6736d47e0dbb4cdc",
+    "include/v8-local-handle.h": "f2d45e5b71ebde65715bd08460ca1a19ac7d096f95257df33e15cea23694ba4d",
+    "include/v8-locker.h": "a3f67133e57b85f46482e312ec1400ba00cf831fe4fe4556872d270b000a72e9",
+    "include/v8-maybe.h": "4b34196e6643c7b0757ea2fb1179a15c031ac2961ea6f99bbeab2df816b11b00",
+    "include/v8-memory-span.h": "294c6c5271329d65fcc1253f4a6c72b36fbada6eb8ac85b407ae5e583c3ba824",
+    "include/v8-message.h": "ce6fcfeeafa8d6528e7be5c5b9d58f09927b88a110a0bfacb5fbb0dc9ad0aa96",
+    "include/v8-metrics.h": "501d49d4e2a941dd2c97bbabfcfc5b965a611f3fce2b138dae8fe7d7b975a699",
+    "include/v8-microtask-queue.h": "4616dbb7376a61a1c0643e8006c14642b7c78c78e314fdf6651ddd51c961d285",
+    "include/v8-microtask.h": "e055cf06808240053f30672c424716db7d87cd15029a1dbd1cf2a2f9a3b3dc3b",
+    "include/v8-object.h": "fa891650c8d9279a552136e76d416ef6fafbbc73dca9db4d981644b0d42fca15",
+    "include/v8-persistent-handle.h": "92dc3b3241a2e42f08e4e959b0bea9814ed2863303e5fea23c175ad019b7a0f6",
+    "include/v8-platform.h": "44a7fb139483b65dd5e962665d79d25fdf632910690632222991bda5e063f326",
+    "include/v8-primitive-object.h": "d9c187b42f7ee96ec20ad4d9ac91a9a1eed3efc227a831736bba362f9c2b22ba",
+    "include/v8-primitive.h": "22b7f84fc79e55144323a29be18ccb657e09fa3be5d2a2fd5380cbe4c82e4a28",
+    "include/v8-profiler.h": "5e4e427164d4c886edcd978100a9b43851cf754a28576a3884b9a853d43eecf6",
+    "include/v8-promise.h": "d9e1d89bde1ba8998d3d9aea60f1c5635ad9b36714b91a48bf0bde9b14410908",
+    "include/v8-proxy.h": "0883885e2477071a1176151443b38754edde22b04a0a05d05fe3764ae44622b5",
+    "include/v8-regexp.h": "8bdbcbb83463c77495973fe30294273d00a5c5cff90e8428415f5d2f034d0a8a",
+    "include/v8-sandbox.h": "e3831b68766d59f1bfeeed2f629b1d0085c02fe2543175b1acdee63dcd1aeb82",
+    "include/v8-script.h": "d753f702cf724070eaa683a8314313995535384dd74ca7b5a54a3f06152d5b0a",
+    "include/v8-snapshot.h": "4228f27fc7794598efdc0d465268d70707212155b12a7c347d5fd8a0c137c779",
+    "include/v8-source-location.h": "4e7890937c1d3de89bce3ff8749f9e6560994251385acf927b599f1f77a66a66",
+    "include/v8-statistics.h": "f9547cff9044e7a8a518287ff20867a29a2c198a87ec070fd8b252825d997dac",
+    "include/v8-template.h": "3527a7124e8fdb555102f1d9616a6010aa8de2bd94cfbb07496332b6afaacbc7",
+    "include/v8-trace-categories.h": "09adc58a3201d471cd3f5a1d049b0ddcde02a3e8ebd4a933ee55461c195e2b08",
+    "include/v8-traced-handle.h": "c190953ea39cdfed8058e67b23c74255376c065c8c565c9f821fa467997756f8",
+    "include/v8-typed-array.h": "4af778470c542677ea099ca334a042c448ce3b9f4d3b96a7fa6d599492651c64",
+    "include/v8-unwinder-state.h": "64cc945fd9e9b054d4384d1c973865eb0cb5d4bce28f529b1c10c6bcd194d2a7",
+    "include/v8-unwinder.h": "2e27b3e40167e2eeb3d2ba53ad4723ed41d12dd5a1fe2d572344ab0062ca7756",
+    "include/v8-util.h": "20e565119361d4809d96bac43b31d8861f53c1d14df87479d966c8128ac7eae0",
+    "include/v8-value-serializer-version.h": "8e508bf6fb7b3d74ec3394af16a283c31bc71a357943d5535680a444fd4ecb33",
+    "include/v8-value-serializer.h": "bc1d30d03ee47dd548b3ce30609a66fc47d252b3454603dffa28a3a9c1dd1cb6",
+    "include/v8-value.h": "4bdb297358d309e003ea09279f2cf0e94024dbdafdd34a106513344b70d1685c",
+    "include/v8-version-string.h": "d8ee8253ba981ec63c37ce44c242ae349029bfd1a0534bfc0a8a4b30d4cded06",
+    "include/v8-version.h": "7a945b923eec649417fc366a50b1439af006869ca764f37d1d07be15eed47802",
+    "include/v8-wasm-trap-handler-posix.h": "869c55adee0889469706f2c4f4f4ebf3b306413f262b02ce69ad1d9d8b9af07d",
+    "include/v8-wasm-trap-handler-win.h": "95ac127b38204e0619eca07aab0968d8ef7659058d4515bd5180600d8ac1593d",
+    "include/v8-wasm.h": "f6e41223234a00ea662b8706cc080acccca476a9c5d253e9ad2347eb3fcf12c1",
+    "include/v8-weak-callback-info.h": "ffe109dcb5b0364c7d0653470c845f01c10573e6a5ab369f4dc7a0ccedc689d8",
+    "include/v8.h": "e27a005daa45f342845ffb9b33409686c380b1d5a97f46f3ab4749517a213d25",
+    "include/v8config.h": "7454d35a34b52b23a50f9ef2742dc0c57025cd9eb1f85c27b7618fe2b269bacf",
+    "lib/arm64-v8a/libnode.so": "6ce9505b3a553612e1df1cd9be022519e80a3240e9313630d33e9595a519199a",
+    "licenses/NDK-cpufeatures-NOTICE": "c870d52f42a8f93023b99a85fe68d02637d6b04e5f35bbcd7f98759adb4e4d49",
+    "licenses/NOTICE": "faf0dc52cf6ce9ab09a04b0c074a378dd2565ee1ed9bc1179d83793bcdba012e",
+    "licenses/NOTICE.toolchain": "789714a9076571c580cf531bdcebec776a4d889c12c3c1108adafc6e4338710a",
+    "licenses/Node-LICENSE": "0d3371e921ea91519c5fb046f169eb2fb3ac3a9cee53d06a7e87604425dc491b",
+    "licenses/nbytes-LICENSE": "782ab5b8ae1540c1a2b102fdd00990ed268d4a3a98e90ad7fe724b489d7bb0f2",
+    "licenses/node-android-NOTICE.txt": "cf5bdac7f18b604514d3156e09fba926569ef5264a9c9a2e302dc5778a2b8f21"
+   }
+  },
+  {
+   "id": "v8-fixtures-e7",
+   "kind": "set",
+   "path": "v8-device-e7/fixtures",
+   "tier": "B",
+   "role": "experimental",
+   "purpose": "Four trusted EJS-derived JavaScript fixtures for the V8 device probe",
+   "requiredBy": [
+    "assembleDebug with -PdownwindV8DeviceProbe=true"
+   ],
+   "version": "generated",
+   "sourceRevision": "tools/diagnostics/prepare_v8_fixtures.py with the pinned wheels",
+   "provenance": "Generated locally from the pinned yt-dlp-ejs wheel",
+   "availability": [
+    "regenerable"
+   ],
+   "restore": "Restore from the private archive. Regeneration is possible; byte identity is not proven (later fixture sets differ in size).",
+   "exact": true,
+   "fileCount": 4,
+   "totalSize": 4802458,
+   "files": {
+    "object-records.js": "20fe888ab5b092e00596ab3d82fb098ea72d1405860800a0ac65bfc54a19a686",
+    "packed-table.js": "25eb848b67bfee15ec61de0a764615b7071bcb56e833d9d6cfda663b375058cd",
+    "small.js": "b0a7d5ddcef4135a1e81bf2b3dd2499a28311b34458a8c2f21c84effcedab6e7",
+    "structured.js": "1126877694966d3764765f5d09d49d3789b6e3b8eec9c51529e053ac8223b30d"
+   }
+  },
+  {
+   "id": "cosign",
+   "kind": "file",
+   "path": "tools/cosign-windows-amd64.exe",
+   "tier": "D",
+   "role": "tooling",
+   "purpose": "Cosign v3.1.6, checks the CPython sigstore bundle",
+   "requiredBy": [
+    "manual authenticity check"
+   ],
+   "version": "3.1.6",
+   "sourceRevision": "sigstore/cosign v3.1.6",
+   "provenance": "https://github.com/sigstore/cosign/releases/tag/v3.1.6, digest published upstream (docs/PYTHON_PROBE.md)",
+   "availability": [
+    "redownloadable"
+   ],
+   "restore": "Download from the release page and compare the digest.",
+   "size": 192786944,
+   "sha256": "0a5abb35f16b18266d6f3991cb69f8933c4449c1eafb475ae57bde554b273ddf",
+   "documentedIn": [
+    "PYTHON_PROBE.md"
+   ]
+  },
+  {
+   "id": "sigstore-tuf",
+   "kind": "set",
+   "path": "tools/sigstore-tuf",
+   "tier": "D",
+   "role": "tooling",
+   "purpose": "Sigstore TUF root cache used by Cosign",
+   "requiredBy": [
+    "manual authenticity check"
+   ],
+   "version": "cache",
+   "sourceRevision": "tuf-repo-cdn.sigstore.dev",
+   "provenance": "Created by Cosign on first use",
+   "availability": [
+    "regenerable"
+   ],
+   "restore": "Cosign recreates it.",
+   "exact": false,
+   "fileCount": 6,
+   "totalSize": 19620,
+   "files": {
+    "tuf-repo-cdn.sigstore.dev.json": "06b9c24e67fcbe4bc4da923ed71245633c67ef2362fd409c5de0f69d7ea25ef0",
+    "tuf-repo-cdn.sigstore.dev/root.json": "f1560a649c25d2f0495780da557facfdf2b612493acc45fdd95d8bbf2c26b96c",
+    "tuf-repo-cdn.sigstore.dev/snapshot.json": "6d61405faa993ba3d07556b79d1e319627cdc06ff879a7b5700967dc25d1d224",
+    "tuf-repo-cdn.sigstore.dev/targets.json": "6a697f7f8908c8ab26c11786ecb490b54acec97fa8c802e399f065f8a0cc1acd",
+    "tuf-repo-cdn.sigstore.dev/targets/trusted_root.json": "6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66",
+    "tuf-repo-cdn.sigstore.dev/timestamp.json": "8e5c4f980a9d035dfcd5ccb69c812424f54e168bbd2ca0ae7b46ff681eeea39d"
+   }
+  },
+  {
+   "id": "ndk-r28c-linux-zip",
+   "kind": "file",
+   "path": "ffmpeg-preflight/android-ndk-r28c-linux.zip",
+   "tier": "D",
+   "role": "tooling",
+   "purpose": "Linux NDK r28c archive used by the native engine build scripts on CI or a Linux VM (the APK build uses the SDK-managed Windows NDK)",
+   "requiredBy": [
+    "tools/native-build/build-*.sh on Linux"
+   ],
+   "version": "r28c (28.2.13676358)",
+   "sourceRevision": "android-ndk-r28c-linux.zip",
+   "provenance": "Official Google download, SHA-1 and SHA-256 recorded in docs/NATIVE_BUILD.md",
+   "availability": [
+    "redownloadable"
+   ],
+   "restore": "Download from Google and compare the digests in docs/NATIVE_BUILD.md.",
+   "size": 722261334,
+   "sha256": "dfb20d396df28ca02a8c708314b814a4d961dc9074f9a161932746f815aa552f",
+   "documentedIn": [
+    "NATIVE_BUILD.md",
+    "NODE_ANDROID_BUILD.md"
+   ]
+  },
+  {
+   "id": "restore-point-e30-final",
+   "kind": "file",
+   "path": "phase-1.2E.30C/stage5b/apk/stage5b-internal.apk",
+   "tier": "C",
+   "role": "restore-point",
+   "purpose": "The final E30 `internal` APK, byte-identical to the build installed on the Infinix at the close of E30 (a restore point for the owner's phone)",
+   "requiredBy": [
+    "restoring the test phone after device runs"
+   ],
+   "version": "1.0-internal, E30C Stage 5B build",
+   "sourceRevision": "Downwind 1acd17c (E30C Stage 5B); application code unchanged by the closure commit 82d439f",
+   "provenance": "Built locally with :app:assembleInternal and signed with the debug key (docs/STATUS_HISTORY.md, Stage 5B)",
+   "availability": [
+    "preserved-only",
+    "rebuildable-unproven"
+   ],
+   "retention": "Until the next release candidate is approved",
+   "restore": "Restore from the private archive, then `adb install -r` only with the owner's approval (docs/TESTING.md).",
+   "size": 18998619,
+   "sha256": "67da83593ec2c911b614a69079663121db998638819eb5f1df96d76dd47dc20e",
+   "scanAllow": [
+    "aws-access-key",
+    "google-api-key",
+    "third-party-player-code"
+   ],
+   "scanAllowReason": "Reviewed: the bundled public yt-dlp source holds client keys (the same findings as wheel-yt-dlp), and the app's own tracked offline check script app/src/engine/assets/internal_engine_check.py holds the synthetic fixture `var _yt_player = {};`. No captured third-party player code."
+  },
+  {
+   "id": "restore-point-e30-before",
+   "kind": "file",
+   "path": "phase-1.2E.30C/baseline/installed-infinix-base.apk",
+   "tier": "C",
+   "role": "restore-point",
+   "purpose": "The app as installed on the owner's Infinix before E30C, pulled from the phone (the E30A `internal` build, debug-key signed)",
+   "requiredBy": [
+    "restoring the test phone after device runs"
+   ],
+   "version": "1.0-internal, 1.2E.30A build",
+   "sourceRevision": "Downwind f3c4906 (1.2E.30A) with an uncommitted .gitignore edit",
+   "provenance": "Pulled with adb as base.apk (phase-1.2E.30C baseline record)",
+   "availability": [
+    "preserved-only",
+    "rebuildable-unproven"
+   ],
+   "retention": "Until E31 closes",
+   "restore": "Restore from the private archive, then `adb install -r` only with the owner's approval (docs/TESTING.md).",
+   "size": 18520445,
+   "sha256": "05fd282b27d2c29bc502dbb0b472e934ec36333cbe0817ea0cef48770114f204",
+   "scanAllow": [
+    "aws-access-key",
+    "google-api-key",
+    "third-party-player-code"
+   ],
+   "scanAllowReason": "Reviewed: the bundled public yt-dlp source holds client keys (the same findings as wheel-yt-dlp), and the app's own tracked offline check script app/src/engine/assets/internal_engine_check.py holds the synthetic fixture `var _yt_player = {};`. No captured third-party player code."
+  },
+  {
+   "id": "e30-baseline-records",
+   "kind": "set",
+   "path": "phase-1.2E.30C/baseline",
+   "exact": false,
+   "tier": "C",
+   "role": "evidence",
+   "purpose": "The E30 performance baseline taken on the Infinix: method and numbers, APK digests, frame statistics, memory and start-up times. Reviewed, no private data",
+   "requiredBy": [
+    "comparing later performance measurements"
+   ],
+   "version": "E30A baseline, December 12, 2026",
+   "sourceRevision": "Downwind f3c4906",
+   "provenance": "Written by hand and by adb during E30C Stage 0",
+   "availability": [
+    "preserved-only"
+   ],
+   "retention": "Until a later benchmark replaces it",
+   "restore": "Restore from the private archive.",
+   "fileCount": 5,
+   "totalSize": 3753,
+   "files": {
+    "README.md": "e93ffe54d743348d5dd8f9e67888a338b403b7efb302148d250b3b1ca11c601f",
+    "apk-sha256.txt": "36a478f1ddd672fd5f3423ed8c8227296af06e5fa74581d3723e9827fbdd6c6c",
+    "gfxinfo.txt": "807887a1c47fdfecc79858b145c0008231ff01fcd4924e55dead767dca8d855d",
+    "meminfo-idle.txt": "cb0ffbf6d3db6041d7a213b7069425966a57464bd6abafbcae4a3317c70dcb57",
+    "startup.txt": "b9a26fea761ee693452f2e2cc2a62094ec8b0382c25eb0b1196e1dbb80d2e9b8"
+   }
+  },
+  {
+   "id": "e30-device-records-sanitized",
+   "kind": "set",
+   "origin": "sanitized",
+   "path": "phase-1.2E.30C",
+   "exact": false,
+   "tier": "C",
+   "role": "evidence",
+   "purpose": "Device-state records of E30C (settings before and after Stage 5B, installed size). Redacted copies: file names of the owner's own downloads, install directories, user ids and local paths are replaced",
+   "requiredBy": [
+    "restoring the test phone's settings after device runs"
+   ],
+   "version": "E30C Stage 5B",
+   "sourceRevision": "Downwind 1acd17c",
+   "provenance": "Redacted by `build_inputs.py sanitize` from the originals named in sanitizedFrom; the rules are in the tool and listed in docs/BUILD_INPUTS.md",
+   "availability": [
+    "regenerable"
+   ],
+   "retention": "Until the same device state is recorded again",
+   "restore": "Run `build_inputs.py sanitize --staging <folder>` against the originals, or restore from the private archive.",
+   "fileCount": 3,
+   "files": {
+    "baseline/installed-size-infinix.txt": "5c60784e50d6a69706b420bae0ee66a8cf28580dc1117d802822866ecb7830de",
+    "stage5b/device-state-before.txt": "0cf22e4ca9fee6c9297e4853f9a8fdef62e65bd184179efd3c7f92b0ed48fe98",
+    "stage5b/device-state-after.txt": "17b6ece8293b00de61d13897f9e00884afe3c8889588a259c5c6ea82ea588620"
+   },
+   "sanitizedFrom": {
+    "baseline/installed-size-infinix.txt": {
+     "path": "phase-1.2E.30C/baseline/installed-size-infinix.txt",
+     "sha256": "574d0372e32daca43fa3aef0e5b5a979d692067a62e23daf3c42ffca79d26c14"
+    },
+    "stage5b/device-state-before.txt": {
+     "path": "phase-1.2E.30C/stage5b/device-state-before.txt",
+     "sha256": "5d1f4d748726f9ffccc144d6ddcc9d05f1e2ccac8e1f064ace30c499d35d4ed2"
+    },
+    "stage5b/device-state-after.txt": {
+     "path": "phase-1.2E.30C/stage5b/device-state-after.txt",
+     "sha256": "8b474de3eea687d3e3b6b6c4959c4327b3da2cac1229ec5198b47be650eb78a1"
+    }
+   },
+   "totalSize": 2699
+  }
+ ]
+}
