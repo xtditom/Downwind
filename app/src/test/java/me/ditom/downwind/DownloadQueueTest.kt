@@ -24,6 +24,7 @@ import me.ditom.downwind.download.TransferRate
 import me.ditom.downwind.engine.AudioCodec
 import me.ditom.downwind.engine.VideoCodec
 import me.ditom.downwind.engine.YouTubeFormat
+import me.ditom.downwind.presentation.redownloadChoice
 import me.ditom.downwind.transfer.TransferProgress
 import me.ditom.downwind.transfer.TransferRole
 import org.junit.Assert.assertEquals
@@ -331,6 +332,24 @@ class DownloadQueueTest {
             assertEquals(it.label, YouTubeFormat.fromSuffix(it.filenameSuffix)?.label)
         }
         assertNull(YouTubeFormat.fromSuffix("fixture.mp4"))
+    }
+
+    @Test
+    fun aConfirmedChoiceKeepsItsExactFormatFromQueueToRedownload() {
+        // Two variants of one quality, which only a complete list shows side by side, and another frame rate.
+        val formats = listOf(
+            YouTubeFormat(AudioCodec.AAC_LC, VideoCodec.H264, 1080, 60),
+            YouTubeFormat(AudioCodec.HE_AAC, VideoCodec.AV1, 1080, 60, recommended = false),
+            YouTubeFormat(AudioCodec.OPUS, VideoCodec.VP9, 1080, 48, recommended = false),
+            YouTubeFormat(AudioCodec.HE_AAC, recommended = false),
+        )
+        val records = formats.map { record("a", it.filenameSuffix).copy(mimeType = it.mimeType) }
+        records.forEach { assertEquals(AddResult.ADDED, manager.add(it)) }
+        // As written to disk, which is what a later run of the job reads.
+        assertEquals(formats.map { it.filenameSuffix }, records.map { journal.load(it.id)?.format })
+        records.forEach { runner.finish(saved(it)) }
+        val kept = records.map { checkNotNull(history.load(it.id)) }
+        assertEquals(formats, kept.map { redownloadChoice(formats.reversed(), it.format) })
     }
 
     private fun saved(record: DownloadRecord): JobEnd {

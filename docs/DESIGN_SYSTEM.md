@@ -33,7 +33,7 @@ A profile may change terminology, descriptions, information depth, visual hierar
 - A first-launch welcome asks for a profile and recommends Simple. Existing installations see it once and lose nothing. The profile can be changed later in Extras and Settings.
 - A floating dock of three items: **Home | Downloads | Extras**. Downloads is the downloads center, with Queue and History tabs. Extras opens a panel from the left and leaves the current destination selected.
 - Home has centred branding, a status indicator at the top right, one link field, Paste, **Check URL** and tips. Check URL never downloads.
-- Switching profile never changes or clears the selected format, including one picked through temporary advanced access.
+- Switching profile never changes or clears the selected format, including a variant outside the curated list ([selection](#format-selection-and-download-review)). *(Temporary advanced access, part of the original decision, was removed December 13, 2026.)*
 - The default selection is provisional. It prefers a format the device can play and never hides a compatibility warning.
 - Motion preferences obey Android's accessibility setting. The app can only reduce motion.
 - Theme, terminology and motion are independent of the profile.
@@ -100,6 +100,8 @@ Approved by the owner and built in stages, each reviewed before the next. **All 
 
 ### Implemented in Stage 3
 
+*What Stage 3 built. Its format selection, review and size bullets have since been replaced by [Format selection and download review](#format-selection-and-download-review).*
+
 - **Welcome.** Three radio-style cards (name, one sentence, a three-line text comparison), Simple preselected and marked Recommended, one Continue button pinned at the bottom; a short fade and rise on entry. Selecting only selects; Continue commits and keeps any pending shared link.
 - **Home.** No top bar: the wordmark and the Status glyph sit on the page background. An outlined link field (transparent fill, accent border while focused), a Paste text button and the primary **Check URL** button, which shows an in-button progress ring and "Checking…" while it works and turns into a quiet neutral button once a result is shown. Cancel is unchanged. After a lookup failure that another try could pass, the same primary button says **Retry**, Paste stays beside it, and there is no second button under the error; changing the link brings **Check URL** back. A tip, when enabled, is the last element: one quiet wrapping line with a thin left bar, height fixed to the longest tip (so every tip is kept short enough for one line on a normal phone, which a JVM test limits), no controls, a crossfade every 8 s. It rotates only while nothing is happening (field unfocused, no lookup or listing, screen resumed, not pressed, motion not Off, touch exploration off), which [tipMayRotate](../app/src/engine/kotlin/me/ditom/downwind/presentation/Shell.kt) decides.
 - **Status Center.** The glyph takes the theme's status colours (ready green, attention amber, problem red, unknown grey, checking a blue ring); shape and spoken label still carry the state. The popup is anchored at the top end with a scale-and-fade, translucent like the dock, with a centred title and one tappable row per component ([details](#status-center-refinement)).
@@ -156,21 +158,19 @@ Two more visual styles, more fonts, coordinated colour profiles and independent 
 | --- | --- | --- | --- |
 | Quality, real resolution, container, size | yes | yes | yes |
 | Compatibility warnings, errors, download controls | yes | yes | yes |
-| Codec and frame rate | after **More options** | yes | yes |
-| Other formats of one quality | after **More options** | per group | per group |
-| Stream IDs, average bitrate, media type, byte count | no | no | selected format, **Technical details** |
+| Choices listed and how to see the rest, codecs, counts, **Recommended**, review layout | see [Format selection and download review](#format-selection-and-download-review) | | |
+| Stream IDs, media type, byte count | no | no | selected format, **Technical details** |
 | Queue and History cards: codecs, frame rate, speed, processing note, file name, video and stream IDs, exact size, media type | none, and no **Details**: the card carries only title, kind, quality badge, resolution (1080p60), container, size, time, state, progress and actions | the Simple card plus compact facts inline: the codec pair beside the time (History) or with the streams note (Queue), and received bytes, speed and the fetched stream on the progress line; no **Details** | the clean Simple card with every technical fact once behind **Details**: codecs, frame rate (where the saved name records it), media type, exact size, file name, video and stream IDs, and a running job's streams note, received bytes, speed and stream |
-| Quality names | always friendly | friendly or technical | friendly or technical |
+| Quality presentation setting | yes | yes | yes |
 
-- **More options for this download** gives Simple the Advanced view for the current listing only.
-- Friendly names carry the real height: Low (below 480p), SD, HD (720p), FHD (1080p), QHD (1440p), 4K (2160p). Technical names are the height alone. Audio is named by file type or codec, never by a resolution.
+- Friendly names carry the real height: Low (below 480p), SD, HD (720p), FHD (1080p), QHD (1440p), 4K (2160p). Home shows no Low badge. Technical names are the height alone. Audio is named by file type or codec, never by a resolution.
 - Only formats the listing offers are shown. Sizes, frame rates and combinations are never invented, and an average bitrate appears only when the duration is known.
 
 ### Rules for new features
 
 1. A control that starts, stops or removes something, and any warning or error, is shown in every profile.
 2. Information that helps choose or diagnose goes in Advanced or Full. Add it to `Details` and read it from there; screens do not branch on the profile name.
-3. Nothing may be reachable in one profile only. A simpler profile needs a visible way to the same choice.
+3. Nothing may be reachable in one profile only. A simpler profile needs a visible way to the same choice. For formats that way is **Show all available downloads**, and in Advanced also each quality's **Other formats** ([format selection](#format-selection-and-download-review)). *(An owner amendment earlier on December 13, 2026 that made codec and container variants Full-only was superseded the same day.)*
 4. A selection stays visible and marked when the profile changes.
 5. A tip describes something that exists today, and lists the profiles it is true for.
 
@@ -180,93 +180,13 @@ Two more visual styles, more fonts, coordinated colour profiles and independent 
 
 **Navigation.** The dock floats above the system gesture area. Downloads carries the number of running and waiting jobs. While a job runs, a strip above the dock shows its title and real progress; tapping it opens the queue. Wide (600 dp or more) and landscape windows use a side rail with the same three items and put the strip at the bottom of the content. The strip is hidden on the Queue tab. Back closes Extras, then Settings or About, then returns from Downloads to Home, then leaves.
 
-**Home.** The wordmark, the Status glyph, a link field labelled "Type or paste a link", a small Paste button and **Check URL** (it never downloads). After a listing: the media header, then formats grouped by quality, video first, then audio, with the recommended choice of each group in front. The preselected choice is the best recommended, playable video up to 1080p, otherwise the closest ([rule](../app/src/engine/kotlin/me/ditom/downwind/presentation/FormatPresentation.kt)). A bar above the dock names the choice and opens the Review sheet; Start download is one tap there.
+**Home.** The wordmark, the Status glyph, a link field labelled "Type or paste a YouTube link", a small Paste button and **Check URL** (it never downloads). After a listing: the media header, then the choices under Video | Audio only ([which are listed](#format-selection-and-download-review)). The preselected choice is the best recommended, playable video up to 1080p, otherwise the closest ([rule](../app/src/engine/kotlin/me/ditom/downwind/presentation/FormatPresentation.kt)). A bar above the dock names the choice and opens the Review sheet; Start download is one tap there.
 
 **Tips.** One local tip, changing every 8 seconds only while Home is in front and the pause rules above allow it. Tips can be switched off and on in Settings.
 
 **Status Center.** The glyph takes the theme's status colours (ready green, attention amber, problem red, unknown grey, checking a blue ring); shape and spoken label still carry the state. The popup is anchored at the top end with a scale-and-fade, translucent like the dock, with a centred title and one tappable row per component ([details](#status-center-refinement)).
-- **Media header.** A 16:9 thumbnail (120 dp), the title, "channel · duration" and the number of options. The thumbnail fades in over a neutral placeholder; a failure keeps the placeholder. It is decorative for TalkBack.
-- **Format selection.** A Video | Audio only segmented control; groups of rows built with the shared selection language (a neutral lift, an accent hairline and a check disc). Each row shows the quality, container, "About size" and a codec line; **Recommended** appears only where a group offers a choice. Advanced and Full have an animated "Other formats" expander; Simple keeps "More options". A selection bar above the dock names the choice and opens the review.
-- **Review download.** A bottom sheet, same facts in every profile (thumbnail, title, channel and duration, quality, format, size, destination); Advanced and Full add codecs and frame rate, Full adds an expandable technical block. Cancel keeps the selection; Start is one tap.
-- **After Start.** The app stays on Home; the sheet slides away, the Downloads icon nudges, the badge updates, and a themed "Added to queue · View" message leads to the Queue.
-- **Size wording.** "About X" for every offered format (muxing changes the final size); an unknown size is never shown as a number.
-- **Show thumbnails.** In Experience, on by default, in every profile, not part of Reset appearance. The hint names the host. Off removes the thumbnail box and cancels in-flight requests.
-- **Surfaces.** `frosted` can skip its rounded clip (`clipped = false`) and then draws fill and sheen along the shape. Large panels that animate must not be clipped: the Extras panel's clip cost each frame 7 to 9 ms of render and GPU time on the Infinix (measurement in [STATUS](STATUS.md)).
 
-### Implemented in Stage 4
-
-- **Downloads.** A Queue | History segmented control replaces the tab row; the default-tab logic is unchanged.
-- **Queue rows.** A hairline card per job: 96 dp thumbnail (when **Show thumbnails** is on), title, "quality · size" and a state chip (icon plus word; only the icon takes the status colour). Active jobs show the engine's real progress (a determinate bar with "X of Y · speed · time left", or an indeterminate bar when the engine reports none). Stopped jobs show the kept data as a determinate bar and text, the reason and one next step. Advanced and Full add the codec line, Full the stream IDs. The main action (Pause, Resume or Retry) is a visible button; Cancel, Remove, Move up and Move down sit in a labelled **More** menu. Every action keeps its earlier rule and confirmation ([QueueRules](../app/src/engine/kotlin/me/ditom/downwind/presentation/QueueRules.kt), JVM-tested).
-- **History rows.** Date groups (Today, Yesterday, Earlier this week, Earlier; calendar days in the device zone, [HistoryGroups](../app/src/engine/kotlin/me/ditom/downwind/presentation/HistoryGroups.kt)), then a card with thumbnail, title, "format · size" and the completion time. A missing file shows a **File missing** chip, a dimmed thumbnail and disables Open and Share; an unverifiable one shows **Could not verify**. Advanced and Full add the codec line and file name, Full the media type. **Remove from history** is in the More menu and still says the file stays.
-- **About, Privacy Policy and Licenses** are three pages. Extras opens each directly and Back returns to where it came from (About when opened from About). About shows the product name, version, status, the project license statement and the repository, with rows to the other two. **Privacy Policy** is marked as a provisional summary: no formal policy is published. It states what is on the device, each network destination (YouTube, `i.ytimg.com` only with Show thumbnails on, GitHub only for engine updates) and what is stored and backed up. **Licenses** lists the components in the APK with their versions and license names, and opens the license texts the APK already carries; it states that the notice review is unfinished and lists what is not reviewed (AndroidX and Compose; the logo's authorship and license). Nothing is a legal conclusion. A link to a formal document appears only when [DocumentLinks](../app/src/release/kotlin/me/ditom/downwind/ui/DocumentLinks.kt) holds one; today only the repository.
-- **Density** now reaches every screen through the spacing tokens, the new ones included (Home already did).
-- **Strings.** The Queue, History, About, Privacy, Licenses and dialog texts are resources. The Home and Engine view-model messages and the notification progress and reason texts moved in Stage 5A (below).
-- **Weight.** No clip on animated panels; rows animate placement only (`animateItem`), snapping when motion is reduced.
-
-### Stage 5A: verification and consistency (no visual change)
-
-- **Strings.** The Home and Engine view-model messages and the notification progress labels and stop reasons are resources with unchanged text (`StageFiveTest` pins the moved text to the earlier literals). Left as literals on purpose, because they are Context-free, JVM-tested and feed the notification's final text: `DownloadResult.describe`, `TransferFailure.message`, `notStartedMessage` (in `DownloadManager`), the duration units and the license descriptions in `Notices.kt`. Engine-supplied update failure text is shown as received.
-- **Findings of this stage** (all but the last two were fixed in Stage 5B, below): the selection bar kept the earlier video choice after switching to Audio only; the Custom accent slider is a plain slider, not a hue strip (deferred); the Appearance preview was reported to expose navigation labels; rows with identical titles gave identical action descriptions; the keyboard reached the Status glyph after Paste; the dock was reported at about 22 dp of accessibility height; landscape clipped the lower Extras tree; wide windows (about 617 dp) use the rail but do not cap the content width (deferred).
-
-### Stage 5B: corrections (no visual redesign)
-
-- **Selection follows the picker.** Switching Video and Audio only now moves the selection with it: to the choice last made in that kind, otherwise that kind's default (`choiceForKind`). The summary bar, the Review sheet and the queued download read the one selection, so they cannot disagree.
-- **Keyboard order.** The top bar (Back or the Status glyph) is placed before the Scaffold in the tree, so Tab meets it first, as the eye does. Home: Status, link field, Paste, then the dock; Settings and the information pages: Back first.
-- **Appearance preview.** Its pieces are neither in the accessibility tree (one description for the whole picture, as before) nor reachable by keyboard (`canFocus = false`).
-- **Row actions.** History actions say "title, quality, completed time"; Queue actions say "title, quality" ("Open: Me at the zoo, Low 240p · MP4, completed Dec 12, 1:15 PM").
-- **Extras in landscape.** A window at least 640 dp wide and under 520 dp high, at font scale below 1.3, shows the panel in three columns (identity and profile, Settings tree, About tree, up to 720 dp wide), so nothing needs scrolling. Larger fonts keep the single scrolling column; its end was reached by scrolling on the device.
-- **Dock size.** The cell height is now set before the touch and semantics modifiers, so both cover the whole 56 dp cell. The "22 dp" bounds seen earlier come from `uiautomator`, which clips every node of every window 108 px short of the screen edge (the Extras scrim in landscape ends 108 px before the right edge too); the visual dock, 142 px (55 dp) tall, and the working touch area agree. TalkBack was not run.
-- **Left for later milestones:** the Custom accent slider's look; the three-column panel's use of wide space; everything in the owner-led visual stage.
-
-### Not verified and not built
-
-Not verified: a TalkBack pass, the Realme C25s run, real accessibility bounds of the dock, the thumbnail retry counts on a device, haptics, and Reduced or Off motion on screens other than Home, Downloads and Extras. Not built: the owner-led visual refinement (including the Custom accent slider's look and the use of wide windows). Open issues from device testing are in [STATUS](STATUS.md).
-
-### Provisional
-
-Every colour value except the approved accent seeds, plus spacing, radii, elevations, translucency, marker strength, durations, type weights and the primary button gradient. They change freely after device review; the tests pin only the contrast each pair must keep.
-
-### Deferred
-
-Two more visual styles, more fonts, coordinated colour profiles and independent colour properties, cookie management, backup and restore, download presets, filename templates, more yt-dlp options, other platforms, advanced command configuration, a possible Full-profile command console (it needs its own design and security discussion; no shell execution), and better battery guidance.
-
-## Profiles (implemented)
-
-[ExperienceRules.kt](../app/src/engine/kotlin/me/ditom/downwind/presentation/ExperienceRules.kt) is the one place that decides what a profile shows.
-
-| | Simple | Advanced | Full |
-| --- | --- | --- | --- |
-| Quality, real resolution, container, size | yes | yes | yes |
-| Compatibility warnings, errors, download controls | yes | yes | yes |
-| Codec and frame rate | after **More options** | yes | yes |
-| Other formats of one quality | after **More options** | per group | per group |
-| Stream IDs, average bitrate, media type, byte count | no | no | selected format, **Technical details** |
-| Queue and History cards: codecs, frame rate, speed, processing note, file name, video and stream IDs, exact size, media type | none, and no **Details**: the card carries only title, kind, quality badge, resolution (1080p60), container, size, time, state, progress and actions | the Simple card plus compact facts inline: the codec pair beside the time (History) or with the streams note (Queue), and received bytes, speed and the fetched stream on the progress line; no **Details** | the clean Simple card with every technical fact once behind **Details**: codecs, frame rate (where the saved name records it), media type, exact size, file name, video and stream IDs, and a running job's streams note, received bytes, speed and stream |
-| Quality names | always friendly | friendly or technical | friendly or technical |
-
-- **More options for this download** gives Simple the Advanced view for the current listing only.
-- Friendly names carry the real height: Low (below 480p), SD, HD (720p), FHD (1080p), QHD (1440p), 4K (2160p). Technical names are the height alone. Audio is named by file type or codec, never by a resolution.
-- Only formats the listing offers are shown. Sizes, frame rates and combinations are never invented, and an average bitrate appears only when the duration is known.
-
-### Rules for new features
-
-1. A control that starts, stops or removes something, and any warning or error, is shown in every profile.
-2. Information that helps choose or diagnose goes in Advanced or Full. Add it to `Details` and read it from there; screens do not branch on the profile name.
-3. Nothing may be reachable in one profile only. A simpler profile needs a visible way to the same choice.
-4. A selection stays visible and marked when the profile changes.
-5. A tip describes something that exists today, and lists the profiles it is true for.
-
-## Screens (implemented)
-
-**Welcome.** Shown while no profile is stored. A link shared at that moment is kept and appears on Home after the choice.
-
-**Navigation.** The dock floats above the system gesture area. Downloads carries the number of running and waiting jobs. While a job runs, a strip above the dock shows its title and real progress; tapping it opens the queue. Wide (600 dp or more) and landscape windows use a side rail with the same three items and put the strip at the bottom of the content. The strip is hidden on the Queue tab. Back closes Extras, then Settings or About, then returns from Downloads to Home, then leaves.
-
-**Home.** Link field labelled "Type or paste a link", a small Paste button and **Check URL**. After a listing, formats are grouped by quality, video first, then audio, with the recommended choice of each group in front. The preselected choice is the best recommended, playable video up to 1080p, otherwise the closest ([rule](../app/src/engine/kotlin/me/ditom/downwind/presentation/FormatPresentation.kt)). Adding to the queue still asks for confirmation.
-
-**Tips.** One local tip, changing every 8 seconds only while Home is in front and nothing is being typed or looked up. Using previous or next stops rotation until Home is entered again. Tips can be hidden and re-enabled in Settings.
-
-**Status Center.** The Home icon has five states, each with its own shape and spoken label:
+It has five states, each with its own shape and spoken label:
 
 | State | When |
 | --- | --- |
@@ -280,7 +200,7 @@ See [Status Center refinement](#status-center-refinement) for what the popup sho
 
 **Downloads.** Queue and History tabs. Entering without a requested tab shows Queue while it has any entry, otherwise History. A notification opens its own tab, and the tab never changes while the user is on it. Operations and confirmations are those of 1.2E.29.
 
-**Extras.** The logo, wordmark, version, the profile switcher, and the Settings and About trees ([Stage 2](#implemented-in-stage-2)). **Settings** has Appearance, Experience and Engine & Updates. There is no Downloads or Advanced tools category because there is nothing to put in one. **About** states the product name, version, prototype status, the license status (none chosen yet) and the source link, which opens only on a tap, with rows to the provisional Privacy Policy and Licenses pages.
+**Extras.** The logo, wordmark, version, the profile switcher, and the Settings and About trees ([Stage 2](#implemented-in-stage-2)). **Settings** has Appearance, Experience and Download Engine. There is no Downloads or Advanced tools category because there is nothing to put in one. **About** states the product name, version, prototype status, the license status (none chosen yet) and the source link, which opens only on a tap, with rows to the provisional Privacy Policy and Licenses pages.
 
 ## Status Center refinement
 
@@ -304,7 +224,7 @@ Approved by the owner after the Status Center refinement and implemented; verifi
 - **Custom accent.** The dialog shows the colour as a ribbon beside the exact hex field (validation unchanged; an incomplete entry keeps the last valid colour and disables Use colour), then a **hue strip**: the Material slider (so touch, arrow keys and accessibility actions work) with the full spectrum, drawn at the saturation and lightness the slider applies, as its track and a ringed thumb filled with the current colour. The note "Adjusted for readability." appears when the theme will draw a different lightness.
 - **Dynamic colours.** On Android 12 and later, switched on, they override the stored accent; the page says so in words and dims the ribbons, and the stored accent returns when it is switched off.
 - **Flow Switch.** A 52 × 30 dp rounded-rectangle track (9 dp corners) and a 22 dp square thumb with 6 dp corners. Off: neutral track with an outline, thumb at the start, a dash. On: accent track, thumb at the end, a check. The slide is `MotionTokens.SWITCH` (120 ms), shortened for Reduced and instant for Off, and drawn without recomposition. The row around it is the switch (role Switch, 48 dp minimum, the existing haptic toggle cue). Settings only for now.
-- **Experience.** The three profile cards of the Welcome screen (Simple marked Recommended), then *Motion & feedback* (motion, haptics), *Home & media* (tips, thumbnails) and *Quality names* (friendly or technical for Advanced and Full; one explaining line for Simple). Extras' compact profile selector is unchanged and shares the same state.
+- **Experience.** The three profile cards of the Welcome screen (Simple marked Recommended), then *Motion & feedback* (motion, haptics), *Home & media* (tips, thumbnails) and *Quality presentation* (the [same three options](#format-selection-and-download-review) in every profile). Extras' compact profile selector is unchanged and shares the same state.
 - **Profile-aware.** Simple: dynamic colours and gradient accents sit under a collapsed **More options**. Advanced and Full: they follow the accent directly, under an accent line with the colour value (Simple has no accent line; the checked tile says it). No setting is created to tell profiles apart, and none is erased by changing profile.
 - **Reset.** A quiet text button at the right of the top app bar on the Appearance and Experience pages only (48 dp minimum height; its description names what it resets), a confirmation with a warning icon and a red heading, and a red confirming button. The two resets are independent ([ARCHITECTURE](ARCHITECTURE.md#application-layer-and-platform-boundary)).
 - **Profile-aware descriptions (permanent requirement, owner-approved).** Every Settings option and category has descriptive text that follows the experience profile. **Simple:** concise, plain-language. **Advanced:** more informative, including relevant technical behaviour. **Full:** the same as Advanced, with additional technical detail only where it is genuinely useful. This applies to all future Settings options and categories. When profile-specific wording gives no benefit, reuse one description. Essential warnings, privacy information and limitations are never omitted from any profile. In code: `forProfile` (pure, tested) and the `profileText` composable choose between string resources whose Simple variants end in `_simple`; Advanced falls back to Simple and Full to Advanced when no variant is given.
@@ -331,7 +251,7 @@ Approved by the owner after the Download Engine and About refinement and impleme
 - **Link field and check.** The label is "Type or paste a YouTube link". While a check runs, **Cancel** takes the place of Paste in the same row, beside the existing **Checking…** button; the separate message and Cancel button are gone. The row is a polite live region.
 - **Loading skeleton.** Plain shapes that outline the video information and the quality choices while the check runs: no text, no request, announced by nothing (the action row does that). The picture box is left out when thumbnails are off. Full motion adds one slow fade of the whole block as a single layer; reduced motion and none keep it still. It is removed on success, failure and cancellation. A cancelled or replaced check's late result is turned away by `LookupGate` ([tests](../app/src/test/java/me/ditom/downwind/HomeDownloadsRefinementTest.kt)).
 - **Passing notice.** "Link check cancelled." appears in the shell above the dock and the active-download strip (above the strip beside a side rail), for 5 seconds or the user's accessibility timeout if longer, with a thin line that runs down (not drawn when animations are off; a Dismiss button always works). An *important* notice has no time and waits for Dismiss; none uses that today, and errors keep their place on the screen ([TransientNotice](../app/src/engine/kotlin/me/ditom/downwind/presentation/TransientNotice.kt)).
-- **Queue cards.** Kept: hairline card, thumbnail, title, state chip. New: a media icon (a picture with a play mark for video, a note for audio, both with spoken names), a compact **quality badge** (4K, QHD, FHD, HD, SD, Low) shown only with friendly quality names, then the real resolution (video only), container and size. The chip says what the job is doing (Preparing, Downloading, Checking, Merging or Processing, Saving) besides Waiting, Paused, Interrupted, Failed, Cancelled and Stopping, so the progress line does not repeat "Downloading". **Pause, Resume or Retry** is a filled button; **More** is at the trailing edge. Every action, its availability and its confirmation are unchanged.
+- **Queue cards.** Kept: hairline card, thumbnail, title, state chip. New: a media icon (a picture with a play mark for video, a note for audio, both with spoken names), a compact **quality badge** (4K, QHD, FHD, HD, SD, Low) shown only when [Quality presentation](#format-selection-and-download-review) resolves to badges, then the real resolution (video only), container and size. The chip says what the job is doing (Preparing, Downloading, Checking, Merging or Processing, Saving) besides Waiting, Paused, Interrupted, Failed, Cancelled and Stopping, so the progress line does not repeat "Downloading". **Pause, Resume or Retry** is a filled button; **More** is at the trailing edge. Every action, its availability and its confirmation are unchanged.
 - **Progress.** Everyone: the percentage (only when the engine reports a total) and the time left, on the card. Advanced adds bytes received, speed and which stream is being fetched to the same line, and one compact line with the codec pair and the streams note (for example "H.264 + AAC-LC · 2 streams, merged on this device"). Full keeps those figures, the codecs and the streams note behind its Details instead of repeating them. With no total the bar is indeterminate and no figure is made up; speed and time left appear only while transferring.
 - **History cards.** The same badge and icon. "Completed" is gone: the card gives the time, with the weekday under "Earlier this week" and the date under "Earlier", because the group heading names the day only for Today and Yesterday. Advanced puts the codec pair beside the time ("11:46 PM · H.264 + AAC-LC") and the line wraps when it must; Simple and Full state the time alone. **Open** is the filled primary action, **Remove** (the record only, same confirmation) is beside it, and **More** holds **Share**, **Copy link** and **Delete from device**. An entry kept after an in-app deletion shows a neutral **File deleted** chip and a sentence saying so; **Redownload** takes the place of Open, and Share and Delete from device are disabled. A file that is merely unavailable (moved, renamed, deleted elsewhere, or not visible to the app) keeps the red **File unavailable** chip, is never called deleted and offers no Redownload.
 - **Copy link** copies `https://www.youtube.com/watch?v=<ID>`, rebuilt from the stored video ID; it is disabled for anything that is not an 11-character ID. A media address is never involved.
@@ -350,13 +270,39 @@ Approved by the owner on December 13, 2026, after a review of the whole app agai
 | Settings directory row | one line: theme and accent for Appearance; otherwise what the category is for, or "Update available" for a found engine update | description and current choices | as Advanced |
 | Accent in the directory with dynamic colours on | "Wallpaper colours" | "Dynamic colours" | "Dynamic colours" |
 | Thumbnails switch | **Show video pictures**: from YouTube, kept on this phone, none loaded when off | **Show thumbnails**: where they appear, YouTube's image server, cached | **Show thumbnails**: i.ytimg.com, at most 10 MiB, clearable by Android |
-| Option count on Home | only after **More options** | "11 download options" | adds "from 23 formats" |
-| "Recommended" on a format | only where a choice that is not recommended (a kept selection) is listed beside it, or the others can be opened | where there is a choice | where there is a choice |
 | Active-download strip | stage, percentage, time left | adds bytes received, speed and stream | as Simple |
 | Engine Recovery panel | left out only while the bundled engine is in use (nothing to go back from); shown when an update is in use or the engine is not yet read | always | always |
 | Density hint | spacing only | and controls stay easy to tap | and targets stay at least 48 dp |
 
-The welcome and Experience profile cards describe what each profile has now, and the Review issues engine text names no engine component in Simple. **Owner decisions:** the **Check URL** label stays; the Queue and History card designs stay (the strip shares their progress line).
+The option count and **Recommended** rules of this round were replaced later the same day by [Format selection and download review](#format-selection-and-download-review). The welcome and Experience profile cards describe what each profile has now, and the Review issues engine text names no engine component in Simple. **Owner decisions:** the **Check URL** label stays; the Queue and History card designs stay (the strip shares their progress line).
+
+## Format selection and download review
+
+Approved by the owner on December 13, 2026 and implemented the same day, then revised the same day after the owner's visual review: how the other choices are reached, and what Automatic means. This text replaces the earlier version (no expanders in any profile, plain text in Advanced under Automatic, codec and container variants Full-only). Verification and gaps are in [STATUS](STATUS.md). This is the one specification for Home's choices, Quality presentation and the review. Rules: [FormatPresentation](../app/src/engine/kotlin/me/ditom/downwind/presentation/FormatPresentation.kt) and [ExperienceRules](../app/src/engine/kotlin/me/ditom/downwind/presentation/ExperienceRules.kt).
+
+| | Simple | Advanced | Full |
+| --- | --- | --- | --- |
+| Listed at first | one curated choice per resolution and frame rate | the same | every selectable choice |
+| Other choices of one quality | no control of their own | that quality's **Other formats** disclosure | already listed |
+| **Show all available downloads**, below the choices | yes | yes | not needed |
+| Codecs | none (every row in the complete list) | compact, on each row | compact, on each row, with the average bitrate when the duration is known |
+| Count above the list | none | listed choices (all of them in the complete list) | all choices and the source format count |
+| Recommended | never | never | the engine's recommended choice, only if the device can play it and another playable, non-recommended choice sits beside it |
+| Audio | by file type, "M4A audio" (by codec, with bitrate, in the complete list) | codec and file type, with bitrate | as Advanced |
+| Review | compact summary | labelled rows | labelled rows and Technical details |
+
+- **Curated choice.** The recommended one, else the first playable one, else the first with its warning, so a quality is never hidden. Audio: M4A and OGG (HE-AAC only without AAC-LC). Order within a quality: recommended, playable, then codec. No raw source stream is offered.
+- **Other formats** (Advanced). One disclosure per resolution and frame rate, and one for audio, only where it holds something: "Other formats for FHD 1080p60 (2)" opens to "Hide other formats for …" (below 480p the label is the resolution alone, as Home has no Low name). While closed, a kept variant sits beside the curated choice; opened, it takes its own place again, so picking a row never moves it. What is open lasts as long as the listing. It uses the expandable motion and none when motion is off.
+- **Show all available downloads** (Simple and Advanced). Shows the same choices in the same order as Full, with what tells them apart (codecs on every row, audio named by codec, with bitrate), without per-quality disclosures and without Recommended; **Show fewer downloads**, in the same place, returns. It is a temporary view of this listing, for Video and Audio only alike: the profile, the selection, the presentation preference, warnings and the review do not change, and a new or cleared listing starts curated. The list starts at its top after either tap. It is not offered where there is nothing more to show. Stream IDs and other technical details stay Full's.
+- **Frame rates.** Choices are told apart by the rate their name states: 48, 50 and 60 stay separate; rates of 30 and below are one. The engine groups a listing's sources the same way ([how a choice is identified](ARCHITECTURE.md#download-flow-and-files)).
+- **Row.** Quality badge, FPS badge, resolution and container, then the codec line, then any warning, with the size at the right, centred on the row (under the name where width is short). Badges: SD and above, none for Low; FPS 48, 50 and 60 only; none on audio, on the selection panel or in the review. The resolution notation keeps the rate (1080p60). Groups have no headings; in a complete list the gap between groups is one step larger than inside one. A screen reader hears the FPS badge as "60 frames per second" and the size as "about 145 MB".
+- **Recommended** sits under the size in bold, in the primary text colour, with no badge or colour of its own.
+- **Size.** "≈ 145 MB" for an estimate; an unknown size is never a number.
+- **Quality presentation** (replaces Quality names, offered in every profile): **Automatic** (default: badges in Simple and Advanced, plain text in Full), **Friendly badges**, **Normal text**. Outside the complete list, Simple names audio by file type under all three. The old setting migrates: never chosen to Automatic, friendly to Friendly badges, technical to Normal text ([storage](ARCHITECTURE.md#application-layer-and-platform-boundary)). Queue and History follow it and keep their Low badge; they get no FPS badge.
+- **Save folder.** Every text that names it shows the real path, `Download/Downwind`, taken from the publisher: the review, the saved tip, the finished message, save failures, both Delete from device dialogs and the Privacy summary.
+- **Selection.** A profile, presentation or view change never reselects. The last other variant selected per kind stays listed in a curated list, naming its codecs. A confirmed download never changes format.
+- **Simple review.** Title and media header, one summary panel (format name and size), the destination `Download/Downwind` with a folder icon, any compatibility warning, the codec line of a kept variant, Cancel and Download. The "allowed to" sentence stays in the Advanced and Full review and in About. Confirmation is unchanged.
+- **Provisional.** The 48 dp row height and its padding, the neutral FPS badge, and the width rule that moves the size under the name (row width less 72 dp and an 80 dp size column, scaled by the font, leaves less than 120 dp for the name).
 
 ## Motion and accessibility (implemented)
 

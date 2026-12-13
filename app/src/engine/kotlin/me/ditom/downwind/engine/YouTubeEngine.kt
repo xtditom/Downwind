@@ -56,6 +56,12 @@ internal enum class AudioCodec(val id: String, val label: String, val tag: Strin
 }
 
 /**
+ * The frame rate as a choice's name states it: the rate itself above 30, and 0 for every ordinary rate. Choices are
+ * told apart by it, so 48, 50 and 60 fps stay separate, while 24, 25 and 30 (which no name records) are one.
+ */
+internal fun namedFrameRate(fps: Int) = if (fps > 30) fps else 0
+
+/**
  * One download choice. A null [videoCodec] is audio only. [height] is the source's quality tier and [fps]
  * its frame rate. [recommended] marks one choice per quality and per common audio codec; the rest are
  * alternative codecs. [playable] is false when this device lists no decoder for the picture.
@@ -72,7 +78,7 @@ internal data class YouTubeFormat(
     // VP9 pairs with Opus in WebM, H.264 and AV1 with AAC in MP4: stream copy, no transcoding.
     private val webm = videoCodec == VideoCodec.VP9
     private val opus = audio == AudioCodec.OPUS
-    private val quality = if (height == null) "" else "${height}p" + if (fps > 30) "$fps" else ""
+    private val quality = if (height == null) "" else "${height}p" + (namedFrameRate(fps).takeIf { it > 0 } ?: "")
     val mimeType = when {
         videoCodec == null -> if (opus) "audio/ogg" else "audio/mp4"
         webm -> "video/webm"
@@ -101,6 +107,69 @@ internal data class YouTubeFormat(
                 YouTubeFormat(audio, codec, quality.groupValues[1].toInt(), quality.groupValues[2].toIntOrNull() ?: 0)
             }
             return format.takeIf { it.filenameSuffix == suffix }
+        }
+    }
+}
+
+/** The choice a saved [suffix] names, or null when the listing does not offer it. A download never takes another. */
+internal fun List<YouTubeFormat>.named(suffix: String) = firstOrNull { it.filenameSuffix == suffix }
+
+/** One picture source of a listing. [fps] is rounded; [source] is what the caller downloads it with. */
+internal data class ListedPicture<S>(
+    val height: Int,
+    val codec: VideoCodec,
+    val fps: Int,
+    val playable: Boolean,
+    val source: S,
+)
+
+/** A choice a listing offers and the sources behind it. [picture] is null for audio only. */
+internal data class ListedChoice<S>(val format: YouTubeFormat, val picture: S?, val sound: S)
+
+/** The audio codecs that share a container with [codec], best first. */
+private fun pairs(codec: VideoCodec, available: Set<AudioCodec>) =
+    (if (codec == VideoCodec.VP9) listOf(AudioCodec.OPUS) else listOf(AudioCodec.AAC_LC, AudioCodec.HE_AAC))
+        .filter { it in available }
+
+/**
+ * The choices a listing's sources make, in the order they are offered. Pictures are told apart by quality tier, named
+ * frame rate and codec, and two sources for the same one refuse the whole listing. One picture codec for each quality
+ * and named rate is recommended: one this device decodes, then the most widely playable. A pairing whose streams
+ * together exceed [maxBytes] is not offered.
+ */
+internal fun <S> listingChoices(
+    pictures: List<ListedPicture<S>>,
+    audio: Map<AudioCodec, S>,
+    maxBytes: Long,
+    bytes: (S) -> Long,
+): List<ListedChoice<S>> {
+    val video = sortedMapOf<Triple<Int, Int, VideoCodec>, ListedPicture<S>>(
+        compareBy<Triple<Int, Int, VideoCodec>> { it.first }.thenBy { it.second }.thenBy { it.third })
+    for (picture in pictures) {
+        check(video.put(Triple(picture.height, namedFrameRate(picture.fps), picture.codec), picture) == null)
+    }
+    val sounds = audio.toSortedMap()
+    val preferred = video.entries.groupBy { it.key.first to it.key.second }.values.mapNotNull { choices ->
+        choices.filter { pairs(it.key.third, sounds.keys).isNotEmpty() }
+            .minWithOrNull(compareBy({ !it.value.playable }, { it.key.third }))?.key
+    }.toSet()
+    return buildList {
+        for ((key, picture) in video) {
+            val (height, _, codec) = key
+            val paired = pairs(codec, sounds.keys)
+            for (sound in paired) {
+                val track = sounds.getValue(sound)
+                val total = bytes(picture.source) + bytes(track)
+                if (total > maxBytes) continue
+                val format = YouTubeFormat(sound, codec, height, picture.fps, total,
+                    recommended = key in preferred && sound == paired.first(), playable = picture.playable)
+                add(ListedChoice(format, picture.source, track))
+            }
+        }
+        for ((codec, sound) in sounds) {
+            val format = YouTubeFormat(codec, bytes = bytes(sound),
+                recommended = codec != AudioCodec.HE_AAC || AudioCodec.AAC_LC !in sounds)
+            add(ListedChoice(format, null, sound))
         }
     }
 }
@@ -509,9 +578,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         check(report.getString("status") == "ok" && report.getString("video_id") == videoId)
         val sources = report.getJSONArray("private_pair")
         check(sources.length() <= MAX_SOURCES)
-        // Keyed by quality tier, high frame rate or not, and codec. The extractor lists each itag once.
-        val video = sortedMapOf<Triple<Int, Int, VideoCodec>, Picture>(
-            compareBy<Triple<Int, Int, VideoCodec>> { it.first }.thenBy { it.second }.thenBy { it.third })
+        val pictures = mutableListOf<ListedPicture<Source>>()
         val audio = sortedMapOf<AudioCodec, Source>()
         for (index in 0 until sources.length()) {
             val row = sources.getJSONObject(index)
@@ -526,45 +593,25 @@ internal class YouTubeEngine private constructor(private val context: Context) {
                 val fps = row.optDouble("fps", 30.0).roundToInt()
                 val pictureHeight = row.optInt("picture_height", height)
                 val pictureWidth = row.optInt("picture_width", pictureHeight * 16 / 9)
-                val picture = Picture(source, fps, decodes(codec, pictureWidth, pictureHeight, fps))
-                check(video.put(Triple(height, if (fps > 30) 1 else 0, codec), picture) == null)
+                val playable = decodes(codec, pictureWidth, pictureHeight, fps)
+                pictures.add(ListedPicture(height, codec, fps, playable, source))
             } else {
                 val codec = AudioCodec.entries.first { it.id == row.getString("audio_codec") }
                 check(AUDIO_ITAGS[itag] == codec && audio.put(codec, source) == null)
             }
         }
-        // One recommended codec per quality: one this device decodes, then the most widely playable.
-        val preferred = video.entries.groupBy { it.key.first to it.key.second }.values.mapNotNull { choices ->
-            choices.filter { pairs(it.key.third, audio.keys).isNotEmpty() }
-                .minWithOrNull(compareBy({ !it.value.playable }, { it.key.third }))?.key
-        }.toSet()
-        val plans = buildMap {
-            for ((key, picture) in video) {
-                val (height, _, codec) = key
-                val sounds = pairs(codec, audio.keys)
-                for (sound in sounds) {
-                    val track = audio.getValue(sound)
-                    val bytes = picture.source.request.maxBytes + track.request.maxBytes
-                    if (bytes > MAX_INPUT) continue
-                    val format = YouTubeFormat(sound, codec, height, picture.fps, bytes,
-                        recommended = key in preferred && sound == sounds.first(), playable = picture.playable)
-                    put(format, YouTubePlan(
-                        DownloadPlan.Merge(picture.source.request, track.request, webm = codec == VideoCodec.VP9),
-                        mapOf(TransferRole.VIDEO_ONLY to picture.source.itag, TransferRole.AUDIO_ONLY to track.itag),
-                        mapOf(TransferRole.VIDEO_ONLY to picture.source.identity,
-                            TransferRole.AUDIO_ONLY to track.identity),
-                    ))
-                }
-            }
-            for ((codec, sound) in audio) {
-                val format = YouTubeFormat(codec, bytes = sound.request.maxBytes,
-                    recommended = codec != AudioCodec.HE_AAC || AudioCodec.AAC_LC !in audio)
-                put(format, YouTubePlan(
-                    DownloadPlan.SaveAudio(sound.request, opus = codec == AudioCodec.OPUS),
-                    mapOf(TransferRole.AUDIO_ONLY to sound.itag),
-                    mapOf(TransferRole.AUDIO_ONLY to sound.identity),
-                ))
-            }
+        val plans = listingChoices(pictures, audio, MAX_INPUT) { it.request.maxBytes }.associate { choice ->
+            val picture = choice.picture
+            val sound = choice.sound
+            choice.format to if (picture == null) YouTubePlan(
+                DownloadPlan.SaveAudio(sound.request, opus = choice.format.audio == AudioCodec.OPUS),
+                mapOf(TransferRole.AUDIO_ONLY to sound.itag),
+                mapOf(TransferRole.AUDIO_ONLY to sound.identity),
+            ) else YouTubePlan(
+                DownloadPlan.Merge(picture.request, sound.request, webm = choice.format.videoCodec == VideoCodec.VP9),
+                mapOf(TransferRole.VIDEO_ONLY to picture.itag, TransferRole.AUDIO_ONLY to sound.itag),
+                mapOf(TransferRole.VIDEO_ONLY to picture.identity, TransferRole.AUDIO_ONLY to sound.identity),
+            )
         }
         val metadata = YouTubeMetadata(
             title = report.getString("title"),
@@ -578,11 +625,6 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         return YouTubeListing(videoId, metadata, plans, generation.current())
     }
 
-    /** The audio codecs that share a container with [codec], best first. */
-    private fun pairs(codec: VideoCodec, available: Set<AudioCodec>) =
-        (if (codec == VideoCodec.VP9) listOf(AudioCodec.OPUS) else listOf(AudioCodec.AAC_LC, AudioCodec.HE_AAC))
-            .filter { it in available }
-
     /** Whether Android lists a decoder for this picture. Unknown counts as yes: the label only warns. */
     private fun decodes(codec: VideoCodec, width: Int, height: Int, fps: Int): Boolean = runCatching {
         val format = MediaFormat.createVideoFormat(codec.mime, width, height)
@@ -590,7 +632,6 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format) != null
     }.getOrDefault(true)
 
-    private data class Picture(val source: Source, val fps: Int, val playable: Boolean)
     private data class Source(val itag: String, val request: TransferRequest, val identity: String)
 
     /** The source's `lmt` (last modification time) query value, or "" when absent or ambiguous. */

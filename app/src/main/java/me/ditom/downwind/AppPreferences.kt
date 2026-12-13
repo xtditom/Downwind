@@ -18,12 +18,23 @@ internal enum class ExperienceProfile {
     }
 }
 
-/** Quality names for the Advanced and Full profiles. Simple always uses [FRIENDLY]. */
-internal enum class Terminology {
-    FRIENDLY, TECHNICAL;
+/** How a quality is named once the preference and the profile are resolved: friendly badges or plain text. */
+internal enum class Terminology { FRIENDLY, TECHNICAL }
+
+/** What the user asked for under Quality presentation. */
+internal enum class QualityPresentation {
+    AUTOMATIC, FRIENDLY_BADGES, NORMAL_TEXT;
 
     companion object {
-        fun parse(value: String?) = entries.firstOrNull { it.name == value } ?: FRIENDLY
+        /**
+         * The stored choice, or, where there is none, what the earlier Quality names setting meant ([legacy]):
+         * friendly names were badges, technical names normal text. Never chosen, or unreadable, is Automatic.
+         */
+        fun parse(value: String?, legacy: String?) = entries.firstOrNull { it.name == value } ?: when (legacy) {
+            Terminology.FRIENDLY.name -> FRIENDLY_BADGES
+            Terminology.TECHNICAL.name -> NORMAL_TEXT
+            else -> AUTOMATIC
+        }
     }
 }
 
@@ -43,7 +54,9 @@ internal enum class MotionChoice {
 internal class AppPreferences(private val stored: SharedPreferences) {
     private var appearanceState by mutableStateOf(Appearance.read(Reader(stored)))
     private var profileState by mutableStateOf(ExperienceProfile.parse(stored.getString(PROFILE, null)))
-    private var terminologyState by mutableStateOf(Terminology.parse(stored.getString(TERMINOLOGY, null)))
+    private var presentationState by mutableStateOf(
+        Reader(stored).let { QualityPresentation.parse(it.string(PRESENTATION), it.string(LEGACY_TERMINOLOGY)) },
+    )
     private var motionState by mutableStateOf(MotionChoice.parse(stored.getString(MOTION, null)))
     private var tipsState by mutableStateOf(stored.getBoolean(TIPS, true))
     private var hapticsState by mutableStateOf(readFlag(HAPTICS, true))
@@ -71,20 +84,20 @@ internal class AppPreferences(private val stored: SharedPreferences) {
         }
     }
 
-    /** Removes only the appearance keys. The profile, terminology, motion, tips, queue and history are untouched. */
+    /** Removes only the appearance keys. The profile, quality presentation, motion, tips, queue and history are untouched. */
     fun resetAppearance() {
         appearanceState = Appearance()
         stored.edit { Appearance.KEYS.forEach { remove(it) } }
     }
 
     /**
-     * Restores the experience defaults: Simple (the recommended profile, so onboarding stays complete), friendly names,
+     * Restores the experience defaults: Simple (the recommended profile, so onboarding stays complete), Automatic presentation,
      * system motion, haptics, tips and thumbnails on. Only these keys change; appearance, queue, history and the
      * engine are untouched.
      */
     fun resetExperience() {
         profileState = ExperienceProfile.SIMPLE
-        terminologyState = Terminology.FRIENDLY
+        presentationState = QualityPresentation.AUTOMATIC
         motionState = MotionChoice.SYSTEM
         tipsState = true
         hapticsState = true
@@ -107,11 +120,15 @@ internal class AppPreferences(private val stored: SharedPreferences) {
             stored.edit { if (value == null) remove(PROFILE) else putString(PROFILE, value.name) }
         }
 
-    var terminology: Terminology
-        get() = terminologyState
+    /** Reading migrates the earlier setting without writing; the first choice made here replaces it. */
+    var qualityPresentation: QualityPresentation
+        get() = presentationState
         set(value) {
-            terminologyState = value
-            stored.edit { putString(TERMINOLOGY, value.name) }
+            presentationState = value
+            stored.edit {
+                putString(PRESENTATION, value.name)
+                remove(LEGACY_TERMINOLOGY)
+            }
         }
 
     var motion: MotionChoice
@@ -166,13 +183,15 @@ internal class AppPreferences(private val stored: SharedPreferences) {
     companion object {
         const val FILE = "preferences"
         private const val PROFILE = "profile"
-        private const val TERMINOLOGY = "terminology"
+        private const val PRESENTATION = "quality_presentation"
+        /** The earlier Quality names setting, only read to migrate it. */
+        private const val LEGACY_TERMINOLOGY = "terminology"
         private const val MOTION = "motion"
         private const val TIPS = "tips"
         private const val HAPTICS = "haptics"
         private const val THUMBNAILS = "thumbnails"
         /** What **Reset experience** removes (each returns to its default); the profile is rewritten as Simple instead. */
-        val EXPERIENCE_KEYS = listOf(TERMINOLOGY, MOTION, TIPS, HAPTICS, THUMBNAILS)
+        val EXPERIENCE_KEYS = listOf(PRESENTATION, LEGACY_TERMINOLOGY, MOTION, TIPS, HAPTICS, THUMBNAILS)
         private var instance: AppPreferences? = null
 
         fun get(context: Context) = instance ?: AppPreferences(

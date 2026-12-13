@@ -18,7 +18,7 @@ import me.ditom.downwind.presentation.Details
 import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.details
 import me.ditom.downwind.presentation.motionLevel
-import me.ditom.downwind.presentation.terminology
+import me.ditom.downwind.presentation.qualityStyle
 
 /** How the screens present themselves: read from one place, so no screen decides on its own. */
 internal data class Experience(
@@ -45,5 +45,6 @@ internal fun rememberExperience(activity: ComponentActivity, preferences: AppPre
         onDispose { activity.lifecycle.removeObserver(observer) }
     }
     val profile = preferences.profile ?: ExperienceProfile.SIMPLE
-    return Experience(profile, terminology(profile, preferences.terminology), motionLevel(preferences.motion, animations))
+    val terminology = qualityStyle(profile, preferences.qualityPresentation)
+    return Experience(profile, terminology, motionLevel(preferences.motion, animations))
 }

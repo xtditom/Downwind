@@ -42,6 +42,7 @@ import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.Tip
 import me.ditom.downwind.presentation.tipMayRotate
 import me.ditom.downwind.presentation.tipsFor
+import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.ui.theme.Downwind
 import me.ditom.downwind.ui.theme.MotionTokens
 
@@ -60,7 +61,8 @@ internal fun HomeTip(
     val experience = LocalExperience.current
     val spacing = Downwind.spacing
     val tips = tipsFor(experience.profile)
-    val texts = tips.map { stringResource(it.text) }
+    // Only the saved-files tip has a placeholder: the folder the publisher writes to.
+    val texts = tips.map { stringResource(it.text, MediaPublisher.FOLDER) }
     var index by rememberSaveable { mutableIntStateOf(0) }
     var pressed by remember { mutableStateOf(false) }
     val exploring = rememberTouchExploration()
@@ -124,8 +126,7 @@ private val Tip.text
         Tip.CHECK_FIRST -> R.string.tip_check
         Tip.SAVED_IN -> R.string.tip_saved
         Tip.PROFILES -> R.string.tip_profiles
-        Tip.MORE_OPTIONS -> R.string.tip_more_options
-        Tip.ALTERNATIVES -> R.string.tip_alternatives
+        Tip.ALL_FORMATS -> R.string.tip_all_formats
         Tip.TERMINOLOGY -> R.string.tip_terminology
         Tip.STREAM_DETAILS -> R.string.tip_streams
         Tip.QUEUE_CONTROLS -> R.string.tip_queue

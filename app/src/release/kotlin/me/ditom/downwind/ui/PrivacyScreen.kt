@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import me.ditom.downwind.R
+import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.ui.theme.Downwind
 
 /**
@@ -51,7 +52,7 @@ internal fun PrivacyScreen(activity: ComponentActivity) {
                 Entry(R.string.privacy_store_settings, R.string.privacy_stored_settings)
                 Entry(R.string.privacy_store_queue, R.string.privacy_stored_queue)
                 Entry(R.string.privacy_store_images, R.string.privacy_stored_images)
-                Entry(R.string.privacy_store_files, R.string.privacy_stored_files)
+                Entry(R.string.privacy_store_files, R.string.privacy_stored_files, MediaPublisher.FOLDER)
             }
         }
         SettingsGroup(stringResource(R.string.privacy_controls_title)) {
@@ -89,9 +90,9 @@ private fun Destination(name: Int, text: Int) {
 }
 
 @Composable
-private fun Entry(title: Int, text: Int) {
+private fun Entry(title: Int, text: Int, vararg args: Any) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(stringResource(title), style = MaterialTheme.typography.titleSmall)
-        Text(stringResource(text))
+        Text(stringResource(text, *args))
     }
 }

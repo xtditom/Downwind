@@ -19,6 +19,7 @@ import me.ditom.downwind.engine.ListingResult
 import me.ditom.downwind.engine.YouTubeEngine
 import me.ditom.downwind.engine.YouTubeListing
 import me.ditom.downwind.engine.YouTubeUrl
+import me.ditom.downwind.engine.named
 
 /**
  * Runs a queued job with the YouTube engine: list the video again for signed addresses, then download. A job
@@ -90,7 +91,7 @@ internal class EngineJobRunner(
         }
 
         private fun download(listing: YouTubeListing) {
-            val format = listing.metadata.formats.firstOrNull { it.filenameSuffix == record.format }
+            val format = listing.metadata.formats.named(record.format)
             if (format == null) {
                 onEnd(JobEnd.NotStarted("FORMAT_UNAVAILABLE", jobSpecific = true))
                 return

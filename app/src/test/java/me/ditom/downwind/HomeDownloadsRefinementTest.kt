@@ -863,9 +863,27 @@ class HomeDownloadsRefinementTest {
     fun everyHomeTipIsShortEnoughForOneLineOnAPhone() {
         // The tip area keeps the height of the longest tip of the profile, so one long tip leaves a gap under all others.
         val tips = Regex("""<string name="tip_[a-z_]+">([^<]+)</string>""")
-            .findAll(java.io.File("src/release/res/values/strings.xml").readText()).map { it.groupValues[1] }.toList()
+            .findAll(java.io.File("src/release/res/values/strings.xml").readText())
+            // The one placeholder is the folder downloads are saved in; measure it as shown.
+            .map { it.groupValues[1].replace("%1\$s", "Download/Downwind") }.toList()
         assertEquals(Tip.entries.size, tips.size)
         tips.forEach { assertTrue("${it.length}: $it", it.length <= 90) }
+    }
+
+    @Test
+    fun theSaveFolderIsNamedOnlyByThePublisher() {
+        // The path is Android's, so it is not spelled out anywhere text is written: strings take it as a placeholder.
+        val spelled = Regex("""Downloads?/Downwind""")
+        val written = listOf("main", "engine", "release").flatMap { set ->
+            java.io.File("src/$set").walk().filter { it.isFile && it.extension in setOf("kt", "xml") }.toList()
+        }
+        assertTrue(written.any { it.name == "MediaPublisher.kt" } && written.any { it.name == "strings.xml" })
+        assertEquals(emptyList<String>(), written.filter { spelled.containsMatchIn(it.readText()) }.map { it.name })
+        val strings = resource("src/release/res/values/strings.xml")
+        for ((name, placeholder) in listOf(
+            "tip_saved" to "%1\$s", "privacy_stored_files" to "%1\$s",
+            "history_delete_unchecked_text" to "%2\$s", "history_delete_text" to "%4\$s",
+        )) assertTrue(name, placeholder in strings.getValue(name))
     }
 
     @Test

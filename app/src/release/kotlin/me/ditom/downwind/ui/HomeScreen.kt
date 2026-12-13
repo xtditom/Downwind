@@ -102,9 +102,10 @@ import me.ditom.downwind.Lookup
 import me.ditom.downwind.R
 import me.ditom.downwind.engine.YouTubeFormat
 import me.ditom.downwind.engine.YouTubeListing
-import me.ditom.downwind.presentation.details
-import me.ditom.downwind.presentation.showsOptionCount
-import me.ditom.downwind.presentation.showsSourceFormatCount
+import me.ditom.downwind.presentation.OptionCount
+import me.ditom.downwind.presentation.listedCount
+import me.ditom.downwind.presentation.listingDetails
+import me.ditom.downwind.presentation.optionCount
 import me.ditom.downwind.ui.components.Appear
 import me.ditom.downwind.ui.components.PrimaryButton
 import me.ditom.downwind.ui.theme.Downwind
@@ -162,9 +163,9 @@ internal fun HomeScreen(
     val headerTop by animateDpAsState(if (ready != null) 0.dp else spacing.s, tween(moveMillis), label = "headerTop")
 
     val formatKind = ready?.let { rememberFormatKind(model, it.listing) }
-    // A new result, a cleared one and each kind of choice start at their top.
+    // A new result, a cleared one, each kind of choice and the complete list start at their top.
     val pageScroll = key(ready?.listing?.videoId) { rememberScrollState() }
-    val listScroll = key(ready?.listing?.videoId, formatKind?.value) { rememberScrollState() }
+    val listScroll = key(ready?.listing?.videoId, formatKind?.value, model.showAll) { rememberScrollState() }
 
     Column(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -235,7 +236,6 @@ internal fun HomeScreen(
         ReviewSheet(
             listing = listing, format = format,
             queued = model.queue.active != null || model.queue.waiting > 0,
-            temporaryAdvanced = model.temporaryAdvanced,
             onStart = {
                 started = true
                 if (model.confirm()) {
@@ -409,10 +409,11 @@ private fun VideoHeader(model: HomeViewModel, listing: YouTubeListing, kind: Mut
         Text(stringResource(R.string.home_no_formats))
         return
     }
-    val shown = details(experience.profile, model.temporaryAdvanced)
-    if (showsOptionCount(shown)) {
-        val count = metadata.formats.size
-        val source = if (showsSourceFormatCount(shown)) {
+    val counted = optionCount(experience.profile)
+    if (counted != OptionCount.NONE) {
+        val complete = listingDetails(experience.profile, model.showAll).completeList
+        val count = listedCount(metadata.formats, complete, model.kept.all)
+        val source = if (counted == OptionCount.ALL_WITH_SOURCES) {
             " " + pluralStringResource(R.plurals.format_extracted, metadata.formatCount, metadata.formatCount)
         } else ""
         Hint(pluralStringResource(R.plurals.format_count, count, count) + source)
@@ -437,7 +438,7 @@ private fun SelectionBar(model: HomeViewModel, selected: YouTubeFormat) {
     val choice: @Composable (Modifier) -> Unit = {
         Column(it) {
             Text(formatTitle(selected, terminology), style = MaterialTheme.typography.titleSmall)
-            Hint(sizeText(selected))
+            SizeLabel(selected)
         }
     }
     val review: @Composable (Modifier) -> Unit = {

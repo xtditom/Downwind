@@ -2,13 +2,14 @@ package me.ditom.downwind.presentation
 
 import me.ditom.downwind.engine.ListingFailure
 import me.ditom.downwind.engine.YouTubeFormat
+import me.ditom.downwind.engine.named
 
 /**
  * The format a Redownload starts from: the one the file was saved in, only if this listing still offers exactly that.
  * Otherwise null, and the screen says so; another format is never put in its place without telling the user.
  */
 internal fun redownloadChoice(formats: List<YouTubeFormat>, savedSuffix: String): YouTubeFormat? =
-    formats.firstOrNull { it.filenameSuffix == savedSuffix }
+    formats.named(savedSuffix)
 
 /** Where Home is in its one task. */
 internal enum class HomeStage { IDLE, CHECKING, RESULT }

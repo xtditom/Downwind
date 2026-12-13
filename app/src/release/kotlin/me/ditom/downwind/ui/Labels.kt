@@ -7,6 +7,7 @@ import me.ditom.downwind.Terminology
 import me.ditom.downwind.engine.AudioCodec
 import me.ditom.downwind.engine.YouTubeFormat
 import me.ditom.downwind.presentation.QualityTier
+import me.ditom.downwind.presentation.audioNamesCodec
 import me.ditom.downwind.presentation.container
 import me.ditom.downwind.presentation.qualityTier
 
@@ -28,14 +29,20 @@ internal fun qualityName(height: Int, highFrameRate: Boolean, fps: Int, terminol
     return "$tier $resolution"
 }
 
-/** The one-line name of a choice. Audio is named by its file or codec, never by a resolution. */
+/**
+ * The one-line name of a choice. Audio is named by its file or codec, never by a resolution. [namesCodec] is the
+ * profile's own unless a list is showing more than that.
+ */
 @Composable
-internal fun formatTitle(format: YouTubeFormat, terminology: Terminology): String {
+internal fun formatTitle(
+    format: YouTubeFormat, terminology: Terminology,
+    namesCodec: Boolean = audioNamesCodec(LocalExperience.current.details),
+): String {
     val height = format.height
     if (format.videoCodec != null && height != null) {
         return qualityName(height, format.fps > 30, format.fps, terminology) + " · " + container(format)
     }
-    if (terminology == Terminology.TECHNICAL) return "${format.audio.label} · ${container(format)}"
+    if (namesCodec) return "${format.audio.label} · ${container(format)}"
     val friendly = stringResource(R.string.format_audio_friendly, container(format))
     // Two audio choices share the M4A file type, so the less common codec is named.
     return if (format.audio == AudioCodec.HE_AAC) "$friendly (${format.audio.label})" else friendly
@@ -75,7 +82,8 @@ internal fun storedTitle(suffix: String, terminology: Terminology): String =
 internal fun formatQuality(format: YouTubeFormat, terminology: Terminology): String {
     val height = format.height
     if (format.videoCodec != null && height != null) return qualityName(height, format.fps > 30, format.fps, terminology)
-    return if (terminology == Terminology.TECHNICAL) format.audio.label else stringResource(R.string.format_audio_friendly, container(format))
+    if (audioNamesCodec(LocalExperience.current.details)) return format.audio.label
+    return stringResource(R.string.format_audio_friendly, container(format))
 }
 
 @Composable

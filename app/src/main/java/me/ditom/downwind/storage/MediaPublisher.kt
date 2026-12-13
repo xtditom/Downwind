@@ -182,6 +182,9 @@ internal class MediaPublisher(
     }
 
     companion object {
-        val DESTINATION = "${Environment.DIRECTORY_DOWNLOADS}/Downwind/"
+        /** Where downloads are saved, as the app names it to people. Text that names the folder takes it from here. */
+        val FOLDER = "${Environment.DIRECTORY_DOWNLOADS}/Downwind"
+        /** The same folder as MediaStore records it. */
+        val DESTINATION = "$FOLDER/"
     }
 }

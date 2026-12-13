@@ -9,9 +9,8 @@ import androidx.compose.ui.res.stringResource
 import me.ditom.downwind.AppPreferences
 import me.ditom.downwind.ExperienceProfile
 import me.ditom.downwind.MotionChoice
+import me.ditom.downwind.QualityPresentation
 import me.ditom.downwind.R
-import me.ditom.downwind.Terminology
-import me.ditom.downwind.presentation.offersTerminologyChoice
 import me.ditom.downwind.ui.components.LocalHaptics
 import me.ditom.downwind.ui.components.SegmentedControl
 import me.ditom.downwind.ui.theme.Downwind
@@ -66,21 +65,29 @@ internal fun ExperienceSettings(preferences: AppPreferences, resetOpen: Boolean,
         }
 
         SettingsGroup(stringResource(R.string.settings_group_format)) {
-            if (!offersTerminologyChoice(profile)) {
-                // Simple always uses friendly names; the stored choice is kept for when Advanced or Full is chosen.
-                Hint(stringResource(R.string.settings_terminology_simple))
-            } else {
-                OptionRows(
-                    Terminology.entries, preferences.terminology,
-                    label = {
-                        stringResource(
-                            if (it == Terminology.FRIENDLY) R.string.terminology_friendly else R.string.terminology_technical,
-                        )
-                    },
-                    onSelect = { preferences.terminology = it },
-                )
-                Hint(stringResource(R.string.settings_terminology_hint))
-            }
+            OptionRows(
+                QualityPresentation.entries, preferences.qualityPresentation,
+                label = {
+                    stringResource(
+                        when (it) {
+                            QualityPresentation.AUTOMATIC -> R.string.presentation_automatic
+                            QualityPresentation.FRIENDLY_BADGES -> R.string.presentation_badges
+                            QualityPresentation.NORMAL_TEXT -> R.string.presentation_text
+                        },
+                    )
+                },
+                onSelect = { preferences.qualityPresentation = it },
+                detail = {
+                    when (it) {
+                        QualityPresentation.AUTOMATIC ->
+                            profileText(R.string.presentation_automatic_hint_simple, R.string.presentation_automatic_hint)
+                        QualityPresentation.FRIENDLY_BADGES ->
+                            profileText(R.string.presentation_badges_hint_simple, R.string.presentation_badges_hint)
+                        QualityPresentation.NORMAL_TEXT ->
+                            profileText(R.string.presentation_text_hint_simple, R.string.presentation_text_hint)
+                    }
+                },
+            )
         }
     }
     if (resetOpen) ConfirmDialog(

@@ -8,7 +8,7 @@ A lightweight, privacy-focused, non-commercial and open-source Android media dow
 
 - The public product name is **Downwind Media Downloader**, chosen because an unrelated application already uses the name Downwind. The README heading, a future website, release announcements and distribution use it.
 - The Android application label, the in-app wordmark and the GitHub repository name stay **Downwind**.
-- Unchanged: the application ID `me.ditom.downwind`, repository URLs, namespaces, technical identifiers and storage paths (for example `Downloads/Downwind` and export file names).
+- Unchanged: the application ID `me.ditom.downwind`, repository URLs, namespaces, technical identifiers and storage paths (for example `Download/Downwind` and export file names).
 - This is a branding decision by the owner, not a verified legal or trademark conclusion.
 
 ## Confirmed scope

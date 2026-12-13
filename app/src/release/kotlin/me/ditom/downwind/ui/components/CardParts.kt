@@ -26,7 +26,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -61,8 +63,7 @@ internal fun MediaKindIcon(kind: MediaKind, modifier: Modifier = Modifier) {
 /** A compact, non-interactive quality name (4K, QHD, FHD, HD, SD, Low). The real resolution always stands beside it. */
 @Composable
 internal fun QualityBadge(tier: QualityTier, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(Radii.small)
-    Text(
+    Badge(
         stringResource(
             when (tier) {
                 QualityTier.LOW -> R.string.format_quality_low
@@ -73,10 +74,29 @@ internal fun QualityBadge(tier: QualityTier, modifier: Modifier = Modifier) {
                 QualityTier.UHD -> R.string.format_quality_uhd
             },
         ),
+        Downwind.colors.accentStrong, modifier,
+    )
+}
+
+/** "60 FPS", for the higher frame rates on Home. Neutral text, so that it ranks below the quality badge. */
+@Composable
+internal fun FpsBadge(fps: Int, modifier: Modifier = Modifier) {
+    val spoken = pluralStringResource(R.plurals.format_fps_spoken, fps, fps)
+    Badge(
+        stringResource(R.string.format_fps_badge, fps), MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier.semantics { contentDescription = spoken },
+    )
+}
+
+@Composable
+private fun Badge(text: String, color: Color, modifier: Modifier) {
+    val shape = RoundedCornerShape(Radii.small)
+    Text(
+        text,
         modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
             .border(Borders.hairline, Downwind.colors.hairline, shape)
             .padding(horizontal = Downwind.spacing.s, vertical = 2.dp),
-        style = MaterialTheme.typography.labelMedium, color = Downwind.colors.accentStrong, maxLines = 1,
+        style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1,
     )
 }
 

@@ -5,16 +5,9 @@ import androidx.compose.ui.unit.dp
 import me.ditom.downwind.presentation.SettingsCategory
 import me.ditom.downwind.presentation.DirectoryLine
 import me.ditom.downwind.presentation.collapsesColourOptions
-import me.ditom.downwind.presentation.details
 import me.ditom.downwind.presentation.directoryLines
 import me.ditom.downwind.presentation.forProfile
-import me.ditom.downwind.presentation.marksRecommended
-import me.ditom.downwind.presentation.offersMoreOptions
-import me.ditom.downwind.presentation.offersTerminologyChoice
 import me.ditom.downwind.presentation.showsColourValue
-import me.ditom.downwind.presentation.showsOptionCount
-import me.ditom.downwind.presentation.showsSourceFormatCount
-import me.ditom.downwind.presentation.terminology
 import me.ditom.downwind.presentation.SettingsNav
 import me.ditom.downwind.ui.theme.ColorMath
 import me.ditom.downwind.ui.theme.Spacing
@@ -25,9 +18,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** In-memory SharedPreferences, enough for [AppPreferences]. */
-private class FakeStore(initial: Map<String, Any> = emptyMap()) : SharedPreferences {
+internal class FakeStore(initial: Map<String, Any> = emptyMap()) : SharedPreferences {
     val values = initial.toMutableMap()
     override fun getAll() = values.toMap()
+    // Like Android's own, a value of another type throws.
     override fun getString(key: String, default: String?) = values[key] as String? ?: default
     override fun getStringSet(key: String, default: MutableSet<String>?) = default
     override fun getInt(key: String, default: Int) = values[key] as Int? ?: default
@@ -73,7 +67,7 @@ class SettingsRedesignTest {
         val appearance = preferences.appearance
         preferences.resetExperience()
         assertEquals(ExperienceProfile.SIMPLE, preferences.profile)
-        assertEquals(Terminology.FRIENDLY, preferences.terminology)
+        assertEquals(QualityPresentation.AUTOMATIC, preferences.qualityPresentation)
         assertEquals(MotionChoice.SYSTEM, preferences.motion)
         assertTrue(preferences.tips && preferences.haptics && preferences.thumbnails)
         // Onboarding stays complete: the profile is stored, not removed.
@@ -97,7 +91,7 @@ class SettingsRedesignTest {
         preferences.resetAppearance()
         assertEquals(Appearance(), preferences.appearance)
         assertEquals(ExperienceProfile.FULL, preferences.profile)
-        assertEquals(Terminology.TECHNICAL, preferences.terminology)
+        assertEquals(QualityPresentation.NORMAL_TEXT, preferences.qualityPresentation)
         assertEquals(MotionChoice.OFF, preferences.motion)
         assertFalse(preferences.tips || preferences.haptics || preferences.thumbnails)
         assertEquals("kept", store.values["unrelated"])
@@ -109,7 +103,7 @@ class SettingsRedesignTest {
         val store = FakeStore(everything)
         val preferences = AppPreferences(store)
         for (profile in ExperienceProfile.entries) preferences.profile = profile
-        assertEquals(Terminology.TECHNICAL, preferences.terminology)
+        assertEquals(QualityPresentation.NORMAL_TEXT, preferences.qualityPresentation)
         assertEquals("TECHNICAL", store.values["terminology"])
         assertEquals("VIOLET", store.values["accent"])
         assertEquals(true, store.values["dynamicColor"])
@@ -119,7 +113,7 @@ class SettingsRedesignTest {
     @Test
     fun theExperienceKeysAreDisjointFromAppearanceAndTheProfile() {
         assertTrue(AppPreferences.EXPERIENCE_KEYS.none { it in Appearance.KEYS || it == "profile" })
-        assertEquals(setOf("terminology", "motion", "tips", "haptics", "thumbnails"), AppPreferences.EXPERIENCE_KEYS.toSet())
+        assertEquals(setOf("quality_presentation", "terminology", "motion", "tips", "haptics", "thumbnails"), AppPreferences.EXPERIENCE_KEYS.toSet())
     }
 
     @Test
@@ -183,40 +177,11 @@ class SettingsRedesignTest {
     }
 
     @Test
-    fun recommendedIsMarkedOnlyWhereThereIsSomethingToCompare() {
-        val simple = details(ExperienceProfile.SIMPLE)
-        val opened = details(ExperienceProfile.SIMPLE, temporaryAdvanced = true)
-        // Simple's listed recommendations (one video row, or M4A and OGG audio) say nothing beside hidden
-        // alternatives; a kept alternative among them makes the label useful.
-        assertFalse(marksRecommended(simple, choices = 3, otherListed = false))
-        assertTrue(marksRecommended(simple, choices = 3, otherListed = true))
-        assertTrue(marksRecommended(opened, choices = 3, otherListed = false))
-        for (profile in listOf(ExperienceProfile.ADVANCED, ExperienceProfile.FULL)) {
-            assertTrue(marksRecommended(details(profile), choices = 2, otherListed = false))
-            assertFalse(marksRecommended(details(profile), choices = 1, otherListed = false))
-        }
-    }
-
-    @Test
-    fun theOptionCountFollowsWhatCanBeListed() {
-        assertFalse(showsOptionCount(details(ExperienceProfile.SIMPLE)))
-        assertTrue(showsOptionCount(details(ExperienceProfile.SIMPLE, temporaryAdvanced = true)))
-        assertTrue(showsOptionCount(details(ExperienceProfile.ADVANCED)))
-        assertFalse(showsSourceFormatCount(details(ExperienceProfile.SIMPLE, temporaryAdvanced = true)))
-        assertFalse(showsSourceFormatCount(details(ExperienceProfile.ADVANCED)))
-        assertTrue(showsSourceFormatCount(details(ExperienceProfile.FULL)))
-    }
-
-    @Test
     fun theNamedControlRulesBelongToTheRightProfiles() {
         for (profile in ExperienceProfile.entries) {
             val simple = profile == ExperienceProfile.SIMPLE
-            assertEquals(simple, offersMoreOptions(profile))
             assertEquals(simple, collapsesColourOptions(profile))
             assertEquals(!simple, showsColourValue(profile))
-            assertEquals(!simple, offersTerminologyChoice(profile))
-            // The choice is offered exactly where it is honoured.
-            assertEquals(!simple, terminology(profile, Terminology.TECHNICAL) == Terminology.TECHNICAL)
         }
     }
 

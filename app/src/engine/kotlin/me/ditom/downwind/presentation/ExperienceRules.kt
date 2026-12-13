@@ -2,28 +2,51 @@ package me.ditom.downwind.presentation
 
 import me.ditom.downwind.ExperienceProfile
 import me.ditom.downwind.MotionChoice
+import me.ditom.downwind.QualityPresentation
 import me.ditom.downwind.Terminology
+import me.ditom.downwind.engine.YouTubeFormat
 
 /*
  * The one place that decides what each experience profile shows. Screens ask here; they do not branch on the
  * profile themselves. Download controls, sizes, warnings and errors are never gated.
  */
 
-/** Extra information beyond what every profile shows. */
+/** Extra information and depth beyond what every profile shows. */
 internal data class Details(
-    /** Codec, container and frame rate of a choice. */
+    /** Codecs of a choice, and audio named by its codec. */
     val codecs: Boolean,
-    /** Other formats of one quality can be expanded group by group. */
-    val alternatives: Boolean,
+    /** Every choice is listed: each codec and container of every quality, not one per quality. */
+    val completeList: Boolean,
+    /** A curated list keeps each quality's other choices behind its own "Other formats". */
+    val otherFormats: Boolean,
+    /** The engine's recommended choice is labelled where it tells choices apart. */
+    val recommended: Boolean,
     /** Stream identifiers, average bitrate and media type. */
     val technical: Boolean,
 )
 
-/** [temporaryAdvanced] is Simple's "More options for this download": it never changes the saved profile. */
-internal fun details(profile: ExperienceProfile, temporaryAdvanced: Boolean = false): Details = when (profile) {
-    ExperienceProfile.SIMPLE -> Details(codecs = temporaryAdvanced, alternatives = temporaryAdvanced, technical = false)
-    ExperienceProfile.ADVANCED -> Details(codecs = true, alternatives = true, technical = false)
-    ExperienceProfile.FULL -> Details(codecs = true, alternatives = true, technical = true)
+internal fun details(profile: ExperienceProfile): Details = when (profile) {
+    ExperienceProfile.SIMPLE ->
+        Details(codecs = false, completeList = false, otherFormats = false, recommended = false, technical = false)
+    ExperienceProfile.ADVANCED ->
+        Details(codecs = true, completeList = false, otherFormats = true, recommended = false, technical = false)
+    ExperienceProfile.FULL ->
+        Details(codecs = true, completeList = true, otherFormats = false, recommended = true, technical = true)
+}
+
+/** A profile with a curated list offers "Show all available downloads" below it. */
+internal fun offersAllDownloads(profile: ExperienceProfile) = !details(profile).completeList
+
+/**
+ * What the format list shows: the profile's own view or, while the user of a curated profile asked for all downloads,
+ * every choice with the codecs that tell them apart, no per-quality disclosure and no "Recommended". It changes this
+ * listing only, never the profile.
+ */
+internal fun listingDetails(profile: ExperienceProfile, showAll: Boolean): Details {
+    val own = details(profile)
+    return if (showAll && offersAllDownloads(profile)) {
+        own.copy(codecs = true, completeList = true, otherFormats = false)
+    } else own
 }
 
 /** One fact a Queue or History card can state beyond what every profile shows (quality, resolution, container, size, state). */
@@ -84,14 +107,16 @@ internal fun <T> forProfile(profile: ExperienceProfile, simple: T, advanced: T =
     ExperienceProfile.FULL -> full
 }
 
-internal fun terminology(profile: ExperienceProfile, chosen: Terminology) =
-    if (profile == ExperienceProfile.SIMPLE) Terminology.FRIENDLY else chosen
-
-/** The choice between friendly and technical names is offered only where [terminology] honours it. */
-internal fun offersTerminologyChoice(profile: ExperienceProfile) = profile != ExperienceProfile.SIMPLE
-
-/** Simple's "More options for this download"; the others already list every choice. */
-internal fun offersMoreOptions(profile: ExperienceProfile) = profile == ExperienceProfile.SIMPLE
+/**
+ * How choices are named, from the user's preference: Automatic means friendly badges in Simple and Advanced and plain
+ * text in Full. The preference is offered in every profile.
+ */
+internal fun qualityStyle(profile: ExperienceProfile, preference: QualityPresentation) = when (preference) {
+    QualityPresentation.AUTOMATIC ->
+        if (profile == ExperienceProfile.FULL) Terminology.TECHNICAL else Terminology.FRIENDLY
+    QualityPresentation.FRIENDLY_BADGES -> Terminology.FRIENDLY
+    QualityPresentation.NORMAL_TEXT -> Terminology.TECHNICAL
+}
 
 /** Simple keeps dynamic colours and gradients under a collapsed "More options". */
 internal fun collapsesColourOptions(profile: ExperienceProfile) = profile == ExperienceProfile.SIMPLE
@@ -99,19 +124,37 @@ internal fun collapsesColourOptions(profile: ExperienceProfile) = profile == Exp
 /** The "Accent: name, #value" line. Simple's checked, labelled tile already says which accent is chosen. */
 internal fun showsColourValue(profile: ExperienceProfile) = profile != ExperienceProfile.SIMPLE
 
-/** How many choices a listing has, shown where they can all be listed or opened. */
-internal fun showsOptionCount(shown: Details) = shown.alternatives
+/**
+ * Whether audio is named by its codec ("AAC-LC · M4A") rather than by its file type ("M4A audio"). It follows the
+ * profile's depth, not the quality presentation.
+ */
+internal fun audioNamesCodec(shown: Details) = shown.codecs
 
-/** The engine's own count of source formats is a technical fact. */
-internal fun showsSourceFormatCount(shown: Details) = shown.technical
+/** How much the line above the choices says: nothing, how many are listed, or all of them and the source formats. */
+internal enum class OptionCount { NONE, LISTED, ALL_WITH_SOURCES }
+
+internal fun optionCount(profile: ExperienceProfile) = when (profile) {
+    ExperienceProfile.SIMPLE -> OptionCount.NONE
+    ExperienceProfile.ADVANCED -> OptionCount.LISTED
+    ExperienceProfile.FULL -> OptionCount.ALL_WITH_SOURCES
+}
 
 /**
- * "Recommended" means something only where it tells choices apart: the profile can open the others
- * ([Details.alternatives]), or one that is not recommended is already on screen (a kept selection). [choices] is all
- * of a group, [otherListed] whether what is listed while it is closed holds such a one.
+ * "Recommended" goes only on the engine's recommended choice, only in a profile that labels it (Full), only where this
+ * device can play it, and only where [group] holds another playable choice that is not recommended, so that it tells
+ * something apart. Nothing is ever labelled as not recommended.
  */
-internal fun marksRecommended(shown: Details, choices: Int, otherListed: Boolean) =
-    choices > 1 && (shown.alternatives || otherListed)
+internal fun marksRecommended(shown: Details, format: YouTubeFormat, group: List<YouTubeFormat>) =
+    shown.recommended && format.recommended && format.playable && group.any { it.playable && !it.recommended }
+
+/** The review before a download: Simple reads one compact summary, the others the labelled rows. */
+internal enum class ReviewLayout { COMPACT_SUMMARY, STRUCTURED }
+
+internal fun reviewLayout(profile: ExperienceProfile) =
+    if (profile == ExperienceProfile.SIMPLE) ReviewLayout.COMPACT_SUMMARY else ReviewLayout.STRUCTURED
+
+/** "Download only videos you are allowed to." in the review. Simple leaves it to About. */
+internal fun showsAllowedNote(profile: ExperienceProfile) = profile != ExperienceProfile.SIMPLE
 
 /** A line under a Settings directory title. */
 internal enum class DirectoryLine { DESCRIPTION, SUMMARY, UPDATE_NOTICE }

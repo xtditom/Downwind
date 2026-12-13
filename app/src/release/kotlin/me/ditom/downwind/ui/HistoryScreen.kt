@@ -68,6 +68,7 @@ import me.ditom.downwind.presentation.historyActions
 import me.ditom.downwind.presentation.historyStamp
 import me.ditom.downwind.presentation.storedFormat
 import me.ditom.downwind.storage.FileState
+import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.ui.components.DetailsDisclosure
 import me.ditom.downwind.ui.components.FormatMeta
 import me.ditom.downwind.ui.components.LocalThumbnailsEnabled
@@ -149,7 +150,7 @@ internal fun HistoryScreen(activity: ComponentActivity, model: LibraryViewModel,
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text(stringResource(R.string.history_delete_unchecked_title)) },
-            text = { Text(stringResource(R.string.history_delete_unchecked_text, entry.displayName)) },
+            text = { Text(stringResource(R.string.history_delete_unchecked_text, entry.displayName, MediaPublisher.FOLDER)) },
             confirmButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.dialog_ok)) } },
         )
     }
@@ -159,7 +160,9 @@ internal fun HistoryScreen(activity: ComponentActivity, model: LibraryViewModel,
         val canKeep = sourceLink(entry.source) != null
         ConfirmDialog(
             title = stringResource(R.string.history_delete_title),
-            text = stringResource(R.string.history_delete_text, entry.title, entry.displayName, fileSize(entry.bytes)),
+            text = stringResource(
+                R.string.history_delete_text, entry.title, entry.displayName, fileSize(entry.bytes), MediaPublisher.FOLDER,
+            ),
             confirm = stringResource(R.string.history_delete_confirm),
             dismiss = stringResource(R.string.history_delete_keep),
             destructive = true,

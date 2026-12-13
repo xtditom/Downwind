@@ -27,7 +27,6 @@ import me.ditom.downwind.presentation.motionLevel
 import me.ditom.downwind.presentation.newerEngine
 import me.ditom.downwind.presentation.qualityTier
 import me.ditom.downwind.presentation.statusLevel
-import me.ditom.downwind.presentation.terminology
 import me.ditom.downwind.presentation.tipsFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,19 +48,19 @@ class ExperienceTest {
         assertNull(ExperienceProfile.parse(null))
         assertNull(ExperienceProfile.parse("PRO"))
         assertEquals(ExperienceProfile.FULL, ExperienceProfile.parse("FULL"))
-        assertEquals(Terminology.FRIENDLY, Terminology.parse(null))
         assertEquals(MotionChoice.SYSTEM, MotionChoice.parse("FAST"))
     }
 
     @Test
-    fun eachProfileShowsItsOwnDetailAndTemporaryAccessAddsAdvancedOnly() {
+    fun eachProfileShowsItsOwnDetail() {
         val simple = details(ExperienceProfile.SIMPLE)
-        assertFalse(simple.codecs || simple.alternatives || simple.technical)
-        assertEquals(details(ExperienceProfile.ADVANCED), details(ExperienceProfile.SIMPLE, temporaryAdvanced = true))
-        assertFalse(details(ExperienceProfile.ADVANCED).technical)
-        assertTrue(details(ExperienceProfile.FULL).technical)
-        assertEquals(Terminology.FRIENDLY, terminology(ExperienceProfile.SIMPLE, Terminology.TECHNICAL))
-        assertEquals(Terminology.TECHNICAL, terminology(ExperienceProfile.FULL, Terminology.TECHNICAL))
+        assertFalse(simple.codecs || simple.completeList || simple.otherFormats || simple.recommended || simple.technical)
+        val advanced = details(ExperienceProfile.ADVANCED)
+        assertTrue(advanced.codecs && advanced.otherFormats)
+        assertFalse(advanced.completeList || advanced.recommended || advanced.technical)
+        val full = details(ExperienceProfile.FULL)
+        assertTrue(full.codecs && full.completeList && full.recommended && full.technical)
+        assertFalse(full.otherFormats)
     }
 
     @Test
@@ -88,19 +87,19 @@ class ExperienceTest {
         val h264 = video(1080)
         val groups = formatGroups(listOf(video(360), av1, h264, video(1080, fps = 60), heAac, aac, opus))
         assertEquals(listOf(1080, 1080, 360, null), groups.map { it.height })
-        assertEquals(listOf(true, false, false, false), groups.map { it.highFrameRate })
+        assertEquals(listOf(60, 0, 0, 0), groups.map { it.frameRate })
         assertEquals(listOf(h264, av1), groups[1].choices)
         assertEquals(listOf(aac, opus, heAac), groups.last().choices)
     }
 
     @Test
-    fun aSelectedAlternativeStaysInSightWhenItsGroupIsClosed() {
+    fun aKeptAlternativeStaysInSightInACuratedList() {
         val av1 = video(1080, VideoCodec.AV1, recommended = false)
         val group = formatGroups(listOf(video(1080), av1)).single()
-        assertEquals(listOf(video(1080)), group.collapsed(null))
-        assertEquals(listOf(video(1080), av1), group.collapsed(av1))
+        assertEquals(listOf(video(1080)), group.listed(false, emptyList()))
+        assertEquals(listOf(video(1080), av1), group.listed(false, listOf(av1)))
         // A quality with nothing recommended still lists one choice.
-        assertEquals(listOf(av1), formatGroups(listOf(av1)).single().collapsed(null))
+        assertEquals(listOf(av1), formatGroups(listOf(av1)).single().listed(false, emptyList()))
     }
 
     @Test
@@ -182,8 +181,8 @@ class ExperienceTest {
     @Test
     fun eachProfileSeesOnlyTipsAboutWhatItShows() {
         assertTrue(Tip.entries.all { it.profiles.isNotEmpty() })
-        assertTrue(Tip.MORE_OPTIONS in tipsFor(ExperienceProfile.SIMPLE))
+        assertTrue(Tip.ALL_FORMATS in tipsFor(ExperienceProfile.SIMPLE))
         assertFalse(Tip.STREAM_DETAILS in tipsFor(ExperienceProfile.ADVANCED))
-        assertFalse(Tip.MORE_OPTIONS in tipsFor(ExperienceProfile.FULL))
+        assertFalse(Tip.ALL_FORMATS in tipsFor(ExperienceProfile.FULL))
     }
 }

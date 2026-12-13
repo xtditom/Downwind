@@ -10,6 +10,7 @@ import me.ditom.downwind.download.DownloadStage
 import me.ditom.downwind.download.DownloadUpdate
 import me.ditom.downwind.download.notStartedMessage
 import me.ditom.downwind.media.MediaPostprocessFailure
+import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.storage.PublicationFailure
 import me.ditom.downwind.transfer.TransferFailure
 import me.ditom.downwind.transfer.TransferRole
@@ -65,8 +66,8 @@ internal fun DownloadUpdate.describe(context: Context): ProgressText {
 internal fun DownloadResult.describe(mimeType: String): String {
     if (retainedForResume) return "Download interrupted: ${interruption()} The downloaded data is kept. Resume to continue."
     val message = when (val outcome = outcome) {
-        is DownloadOutcome.Saved -> "Saved ${outcome.publication.displayName} to Downloads/Downwind."
-        is DownloadOutcome.SavedWithoutMetadata -> "Saved to Downloads/Downwind."
+        is DownloadOutcome.Saved -> "Saved ${outcome.publication.displayName} to ${MediaPublisher.FOLDER}."
+        is DownloadOutcome.SavedWithoutMetadata -> "Saved to ${MediaPublisher.FOLDER}."
         is DownloadOutcome.Cancelled -> {
             if (outcome.pendingCleanupUnconfirmed == null) "Download cancelled."
             else "Download cancelled. Android could not confirm removal of the pending file."
@@ -79,8 +80,8 @@ internal fun DownloadResult.describe(mimeType: String): String {
         }
         is DownloadOutcome.PublicationFailed -> when {
             outcome.failure.cleanupUnconfirmed != null -> "Saving failed. Android could not confirm removal of the pending file."
-            outcome.failure.reason == PublicationFailure.DEADLINE -> "Saving to Downloads timed out."
-            else -> "Could not save to Downloads. Check available storage."
+            outcome.failure.reason == PublicationFailure.DEADLINE -> "Saving to ${MediaPublisher.FOLDER} timed out."
+            else -> "Could not save to ${MediaPublisher.FOLDER}. Check available storage."
         }
     }
     return if (stagingCleanupFailed) "$message Temporary file cleanup could not be confirmed." else message
@@ -95,7 +96,7 @@ private fun DownloadResult.interruption() = when (val outcome = outcome) {
         else -> "the media connection failed."
     }
     is DownloadOutcome.PostprocessingFailed -> "the playback file could not be prepared. Check available storage."
-    is DownloadOutcome.PublicationFailed -> "the file could not be saved to Downloads. Check available storage."
+    is DownloadOutcome.PublicationFailed -> "the file could not be saved to ${MediaPublisher.FOLDER}. Check available storage."
     else -> "the download stopped."
 }
 

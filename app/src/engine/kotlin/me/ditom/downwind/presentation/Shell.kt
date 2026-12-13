@@ -30,9 +30,9 @@ internal enum class Tip(val profiles: Set<ExperienceProfile> = ExperienceProfile
     CHECK_FIRST,
     SAVED_IN,
     PROFILES,
-    MORE_OPTIONS(setOf(ExperienceProfile.SIMPLE)),
-    ALTERNATIVES(setOf(ExperienceProfile.ADVANCED, ExperienceProfile.FULL)),
-    TERMINOLOGY(setOf(ExperienceProfile.ADVANCED, ExperienceProfile.FULL)),
+    /** Where the variants a curated list leaves out are found. */
+    ALL_FORMATS(setOf(ExperienceProfile.SIMPLE, ExperienceProfile.ADVANCED)),
+    TERMINOLOGY,
     STREAM_DETAILS(setOf(ExperienceProfile.FULL)),
     QUEUE_CONTROLS,
     HISTORY,

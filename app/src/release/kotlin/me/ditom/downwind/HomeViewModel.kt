@@ -24,6 +24,7 @@ import me.ditom.downwind.engine.YouTubeEngine
 import me.ditom.downwind.engine.YouTubeFormat
 import me.ditom.downwind.engine.YouTubeListing
 import me.ditom.downwind.engine.shareArrival
+import me.ditom.downwind.presentation.KeptVariants
 import me.ditom.downwind.presentation.NoticeKind
 import me.ditom.downwind.presentation.TimedNotice
 import me.ditom.downwind.presentation.canRetryLookup
@@ -60,10 +61,13 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         private set
     var selected by mutableStateOf<YouTubeFormat?>(null)
         private set
-    /** Simple's "More options for this download". Lasts as long as the listing; the profile is untouched. */
-    var temporaryAdvanced by mutableStateOf(false)
+    /** Other variants picked in this listing: a curated list keeps showing them. */
+    var kept by mutableStateOf(KeptVariants())
         private set
-    /** Quality groups whose other formats are shown. */
+    /** "Show all available downloads". Lasts as long as the listing; the profile is untouched. */
+    var showAll by mutableStateOf(false)
+        private set
+    /** Qualities whose "Other formats" are open. */
     var expandedGroups by mutableStateOf(emptySet<String>())
         private set
     /** Something that happened to the link or the last request, until the next action. */
@@ -192,7 +196,7 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
                 val wanted = redownloadFormat
                 redownloadFormat = null
                 val original = wanted?.let { redownloadChoice(formats, it) }
-                selected = (original ?: defaultChoice(formats))?.also(::remember)
+                selected = (original ?: defaultChoice(formats))?.also { remember(formats, it) }
                 // Never swap the format silently: say that the saved one is not offered and that another is preselected.
                 if (wanted != null && original == null) message = app.getString(R.string.home_redownload_changed)
                 Lookup.Ready(result.listing)
@@ -203,15 +207,16 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
     private var lastVideo: YouTubeFormat? = null
     private var lastAudio: YouTubeFormat? = null
 
-    private fun remember(format: YouTubeFormat) {
+    private fun remember(formats: List<YouTubeFormat>, format: YouTubeFormat) {
         if (format.videoCodec == null) lastAudio = format else lastVideo = format
+        kept = kept.afterSelecting(formats, format)
     }
 
     fun select(format: YouTubeFormat) {
         val listing = (lookup as? Lookup.Ready)?.listing ?: return
         if (format in listing.metadata.formats) {
             selected = format
-            remember(format)
+            remember(listing.metadata.formats, format)
         }
     }
 
@@ -220,10 +225,11 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         val listing = (lookup as? Lookup.Ready)?.listing ?: return
         val choice = choiceForKind(listing.metadata.formats, audio, if (audio) lastAudio else lastVideo) ?: return
         selected = choice
+        kept = kept.afterSelecting(listing.metadata.formats, choice)
     }
 
-    fun toggleTemporaryAdvanced() {
-        temporaryAdvanced = !temporaryAdvanced
+    fun toggleShowAll() {
+        showAll = !showAll
     }
 
     fun toggleGroup(key: String) {
@@ -292,7 +298,8 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         gate.supersede()
         lookup = Lookup.Idle
         selected = null
-        temporaryAdvanced = false
+        kept = KeptVariants()
+        showAll = false
         expandedGroups = emptySet()
         confirming = false
     }

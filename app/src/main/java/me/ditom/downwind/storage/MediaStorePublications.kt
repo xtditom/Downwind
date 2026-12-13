@@ -20,7 +20,7 @@ import me.ditom.downwind.download.PublicationCheck
 
 /**
  * Recovery access to Downwind's own publications. It reads or removes only the entry a job recorded, or
- * a pending entry that this app created in Downloads/Downwind under that job's exact name after the
+ * a pending entry that this app created in [MediaPublisher.DESTINATION] under that job's exact name after the
  * job's recorded start. Committed entries are never removed: every delete requires IS_PENDING = 1.
  */
 internal class MediaStorePublications(
