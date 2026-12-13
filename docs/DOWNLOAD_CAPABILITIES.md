@@ -66,7 +66,7 @@ All runs used the `internal` build through the app, except the instrumented test
 | 1080p60 H.264, 720p60 AV1, Opus | 292,871,119, 80,134,300 and 10,061,450 B saved; the AV1 and Opus files passed a full host decode |
 | 2160p60 cancelled after about 24 s | Nothing saved or kept; the space came back |
 
-The screen-off copy of the 2160p60 file had the same size as the first but another SHA-256. WebM output is not byte-reproducible: FFmpeg's muxer writes random track IDs, and two host remuxes of the same fixtures differed in 32 bytes. That copy was removed without being decoded.
+The screen-off copy of the 2160p60 file had the same size as the first but another SHA-256. WebM output is not byte-reproducible: FFmpeg's muxer writes random track IDs, and two host remuxes of the same fixtures differed in 32 bytes. That copy was removed without being decoded. *(Changed December 13, 2026: muxing is now [bit-exact](ARCHITECTURE.md#saved-files-and-history-integrity).)*
 
 **Offline checks:** 34 JVM tests; `lintDebug` and `lintRelease` each report the same 21 findings; release build, APK content check and 16 KB static check passed. Device tests passed for postprocessing (including new VP9/Opus WebM, AV1/AAC MP4 and Ogg Opus fixtures), publication, coordinator, multistream, progressive transfer and the offline transport and metadata policies. Multistream and the two policy tests ran before the final change to the publication buffer.
 

@@ -100,12 +100,16 @@ internal class DownloadManager(
 
     /**
      * Queues [record]. It starts at once when nothing runs and no earlier job is waiting; a waiting queue
-     * that was stopped stays stopped.
+     * that was stopped stays stopped. [redownloadOf] is the History entry a Redownload started from.
      */
-    fun add(record: DownloadRecord): AddResult {
+    fun add(record: DownloadRecord, redownloadOf: String? = null): AddResult {
         if (!state.ready) return AddResult.FULL
         val waiting = state.waiting > 0
         val result = guard(AddResult.FULL) { queue.add(record) }
+        // Linked before the job can run. A link that cannot be written only means that the old entry stays.
+        if (result == AddResult.ADDED && redownloadOf != null) {
+            guard(false) { history.markRedownload(redownloadOf, record) }
+        }
         if (result == AddResult.ADDED && !waiting) advance(record.id)
         refresh()
         return result
@@ -140,11 +144,12 @@ internal class DownloadManager(
 
     fun move(id: String, up: Boolean) = change { queue.move(id, up, state.active?.id) }
 
-    /** Removes the entry only. The saved file stays. */
-    fun removeHistory(id: String) = change { history.remove(id) }
+    /** Removes the entry only. The saved file stays. False when the entry could not be removed. */
+    fun removeHistory(id: String, why: HistoryEvent = HistoryEvent.REMOVED) =
+        change(false) { history.remove(id, why) }
 
-    /** Keeps the entry but records that the user deleted its file in the app (for Redownload). */
-    fun markHistoryDeleted(id: String) = change { history.markDeleted(id) }
+    /** Keeps the entry but records that the user deleted its file in the app (for Redownload). False when not written. */
+    fun markHistoryDeleted(id: String) = change(false) { history.markDeleted(id) }
 
     /** Stops the running job without the user's request, for example at Android's time limit. */
     fun interrupt() {
@@ -238,10 +243,13 @@ internal class DownloadManager(
         refresh()
     }
 
-    private fun change(action: () -> Unit) {
-        if (!state.ready) return
-        guard(Unit) { action() }
+    private fun change(action: () -> Unit) = change(Unit, action)
+
+    private fun <T> change(refused: T, action: () -> T): T {
+        if (!state.ready) return refused
+        val result = guard(refused, action)
         refresh()
+        return result
     }
 
     /** A failed write leaves the earlier record in place; the queue shows what is on disk. */

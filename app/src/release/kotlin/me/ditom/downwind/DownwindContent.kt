@@ -2,7 +2,10 @@ package me.ditom.downwind
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,6 +79,7 @@ import me.ditom.downwind.presentation.SettingsCategory
 import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.activeJobCount
 import me.ditom.downwind.presentation.defaultTab
+import me.ditom.downwind.presentation.animates
 import me.ditom.downwind.presentation.motionMillis
 import me.ditom.downwind.presentation.StatusDestination
 import me.ditom.downwind.presentation.statusReport
@@ -88,6 +93,7 @@ import me.ditom.downwind.ui.PrivacyScreen
 import me.ditom.downwind.ui.ExtrasPanel
 import me.ditom.downwind.ui.FloatingDock
 import me.ditom.downwind.ui.HomeScreen
+import me.ditom.downwind.ui.HomeWordmark
 import me.ditom.downwind.ui.LocalExperience
 import me.ditom.downwind.ui.NoticeBar
 import me.ditom.downwind.ui.SettingsBarActions
@@ -325,9 +331,18 @@ private fun Shell(
                     },
                     colors = barColors(),
                 )
-                // The wordmark lives with the link field on Home; the bar keeps the Status Center at the top right.
-                shell.primary == Primary.HOME -> TopAppBar(
-                    title = {},
+                // The bar keeps the Status Center at the top right. The wordmark lives with the link field on Home until
+                // there is a result; then it moves up here, level with that icon.
+                shell.primary == Primary.HOME -> CenterAlignedTopAppBar(
+                    title = {
+                        val millis = if (experience.motion.animates) {
+                            motionMillis(MotionTokens.SCREEN_TRANSITION, experience.motion)
+                        } else 0
+                        AnimatedVisibility(
+                            visible = home.lookup is Lookup.Ready,
+                            enter = fadeIn(tween(millis)), exit = fadeOut(tween(millis)),
+                        ) { HomeWordmark() }
+                    },
                     actions = { StatusButton(report.level, Modifier.focusRequester(statusFocus)) { panel = StatusPanel.POPUP } },
                     colors = barColors(),
                 )
@@ -406,7 +421,7 @@ private fun Shell(
                                         activity, library, shell.tab, shell::selectTab, onHome = shell::openHome,
                                         onRedownload = { entry ->
                                             // The link is checked and reviewed on Home like any other; nothing downloads before the user confirms.
-                                            if (home.redownload(entry.source, entry.format)) shell.openHome()
+                                            if (home.redownload(entry)) shell.openHome()
                                         },
                                     )
                                 }

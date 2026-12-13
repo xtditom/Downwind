@@ -1,5 +1,10 @@
 package me.ditom.downwind
 
+import me.ditom.downwind.download.DownloadRecord
+import me.ditom.downwind.download.StreamRecord
+import me.ditom.downwind.engine.ListingFailure
+import me.ditom.downwind.presentation.Tip
+import me.ditom.downwind.presentation.canRetryLookup
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import me.ditom.downwind.download.ActiveDownload
@@ -46,6 +51,11 @@ import me.ditom.downwind.presentation.storedFormat
 import me.ditom.downwind.presentation.streamNote
 import me.ditom.downwind.download.DownloadHistory
 import me.ditom.downwind.download.HistoryEntry
+import me.ditom.downwind.download.HistoryAudit
+import me.ditom.downwind.download.HistoryEvent
+import me.ditom.downwind.storage.FileState
+import me.ditom.downwind.storage.SavedFile
+import me.ditom.downwind.storage.savedFileState
 import me.ditom.downwind.storage.Finding
 import me.ditom.downwind.storage.HistoryChange
 import me.ditom.downwind.storage.historyAfter
@@ -277,6 +287,9 @@ class HomeDownloadsRefinementTest {
 
     @Test
     fun aMissingFileDisablesOpenShareAndDeleteButNotRemoveOrTheLink() {
+        val changed = historyActions(fileMissing = false, deleted = false, source = "dQw4w9WgXcQ", fileChanged = true)
+        assertTrue(changed.primaryEnabled && changed.share && changed.copyLink)
+        assertFalse("a changed file is not deleted from here", changed.delete)
         val present = historyActions(fileMissing = false, deleted = false, source = "dQw4w9WgXcQ")
         assertEquals(HistoryPrimary.OPEN, present.primary)
         assertTrue(present.primaryEnabled && present.share && present.copyLink && present.delete)
@@ -319,14 +332,24 @@ class HomeDownloadsRefinementTest {
         val deleted: Int = 1,
         val deleteThrows: Throwable? = null,
         val consent: String? = "consent",
+        /** The size read by opening the file, or null when it cannot be opened. */
+        val size: Long? = 1000,
+        /** The SHA-256 read from the file, or null when it cannot be read or changes while it is read. */
+        val content: String? = "a".repeat(64),
     ) : SavedFiles<String> {
         var deletes = 0
         var lookups = 0
+        var reads = 0
+        override fun sha256(uri: String): String? {
+            reads++
+            return content
+        }
         override fun find(uri: String): Finding {
             val next = finds[minOf(lookups++, finds.size - 1)]
             if (next is Throwable) throw next
             return next as Finding
         }
+        override fun openedSize(uri: String) = size
         override fun delete(uri: String): Int {
             deletes++
             deleteThrows?.let { throw it }
@@ -337,7 +360,11 @@ class HomeDownloadsRefinementTest {
 
     private val uri = "content://media/external_primary/downloads/7"
 
-    private fun remove(files: SavedFiles<String>) = removeSavedFile(files, uri, "Downwind-x.mp4", "Download/Downwind/")
+    private val sha = "a".repeat(64)
+
+    private val record = SavedFile(uri, "Downwind-x.mp4", "Download/Downwind/", bytes = 1000, sha256 = sha)
+
+    private fun remove(files: SavedFiles<String>) = removeSavedFile(files, record)
 
     @Test
     fun theSavedFileIsDeletedByItsRecordedIdentity() {
@@ -357,7 +384,8 @@ class HomeDownloadsRefinementTest {
 
     @Test
     fun aFileSeenAndThenFoundGoneIsAlreadyGone() {
-        val files = Fake(saved, Finding.NotVisible, deleted = 0)
+        // Seen before and after the content is read, then gone when the delete runs.
+        val files = Fake(saved, saved, Finding.NotVisible, deleted = 0)
         assertEquals(Removal.AlreadyGone, remove(files))
         assertEquals(1, files.deletes)
     }
@@ -365,8 +393,8 @@ class HomeDownloadsRefinementTest {
     @Test
     fun anEmptyDeleteThatLeavesTheFileIsAFailureAndAnUnansweredRecheckIsUnavailable() {
         assertEquals(Removal.Failed, remove(Fake(saved, saved, deleted = 0)))
-        assertEquals(Removal.AccessUnavailable, remove(Fake(saved, Finding.Unreachable, deleted = 0)))
-        assertEquals(Removal.Denied, remove(Fake(saved, SecurityException("no"), deleted = 0)))
+        assertEquals(Removal.AccessUnavailable, remove(Fake(saved, saved, Finding.Unreachable, deleted = 0)))
+        assertEquals(Removal.Denied, remove(Fake(saved, saved, SecurityException("no"), deleted = 0)))
     }
 
     @Test
@@ -415,6 +443,184 @@ class HomeDownloadsRefinementTest {
         assertEquals(Removal.Failed, afterConsent(Fake(IllegalStateException("query")), uri))
     }
 
+    @Test
+    fun aFileRenamedOverOrRewrittenUnderTheSavedIdentityIsNeverDeleted() {
+        // Android keeps the identity, name and folder when another file is moved onto the saved one; only the size tells.
+        val files = Fake(saved, size = 2500)
+        assertEquals(Removal.NotSavedFile, remove(files))
+        assertEquals(0, files.deletes)
+    }
+
+    @Test
+    fun aFileThatCannotBeOpenedIsNotDeletedBlind() {
+        val files = Fake(saved, size = null)
+        assertEquals(Removal.NotVisible, remove(files))
+        assertEquals(0, files.deletes)
+    }
+
+    @Test
+    fun anEntryThatCouldNotBeVerifiedIsNotHeldToItsRecordedSize() {
+        val files = Fake(saved, size = 2500)
+        assertEquals(Removal.Removed, removeSavedFile(files, record.copy(bytes = null)))
+    }
+
+    // ---- the content check ----
+
+    @Test
+    fun aReplacementWithTheSameNameAndSizeButOtherContentIsNeverDeleted() {
+        val files = Fake(saved, content = "b".repeat(64))
+        assertEquals(Removal.NotSavedFile, remove(files))
+        assertEquals(0, files.deletes)
+    }
+
+    @Test
+    fun withoutASavedFingerprintNothingIsDeletedAndNoneIsMadeFromTheCurrentFile() {
+        val files = Fake(saved)
+        assertEquals(Removal.NoFingerprint, removeSavedFile(files, record.copy(sha256 = null)))
+        assertEquals(0 to 0, files.deletes to files.reads)
+    }
+
+    @Test
+    fun contentThatCannotBeReadOrChangesWhileReadIsNotDeleted() {
+        val files = Fake(saved, content = null)
+        assertEquals(Removal.Unverified, remove(files))
+        assertEquals(0, files.deletes)
+    }
+
+    @Test
+    fun aFileRenamedWhileItsContentWasReadIsNotDeleted() {
+        val files = Fake(saved, Finding.Present(saved.file.copy(displayName = "holiday.mp4")))
+        assertEquals(Removal.NotSavedFile, remove(files))
+        assertEquals(1 to 0, files.reads to files.deletes)
+    }
+
+    @Test
+    fun drawingTheListNeverReadsContent() {
+        val files = Fake(saved)
+        assertEquals(FileState.AVAILABLE, savedFileState(files, record))
+        assertEquals(0, files.reads)
+    }
+
+    // ---- redownload replaces the retained entry ----
+
+    private fun published(n: Int, content: String? = sha) = entry(id(n)).copy(completedAtMillis = 1_000L * n, sha256 = content)
+
+    private fun job(entry: HistoryEntry, source: String = entry.source, format: String = entry.format) = DownloadRecord(
+        id = entry.id, createdAtMillis = 1, source = source, format = format, title = entry.title,
+        displayName = entry.displayName, mimeType = entry.mimeType,
+        streams = listOf(StreamRecord(TransferRole.AUDIO_ONLY, "140", 1_000, "1")),
+    )
+
+    /** History with entry 1 retained after deletion and, when [link], the Redownload job 2 linked to it. */
+    private fun retained(content: String? = sha, link: Boolean = true): DownloadHistory {
+        val history = DownloadHistory(historyFolder())
+        history.add(published(1, content))
+        history.markDeleted(id(1))
+        if (link) assertTrue(history.markRedownload(id(1), job(published(2))))
+        return history
+    }
+
+    private fun DownloadHistory.ids() = list().map { it.id }.toSet()
+
+    @Test
+    fun anIdenticalRedownloadTakesTheRetainedEntrysPlace() {
+        val history = retained()
+        history.add(published(2))
+        assertEquals(setOf(id(2)), history.ids())
+        assertTrue(history.recentEvents(10).last().endsWith("REPLACED ${id(1)}"))
+        assertEquals(HistoryAudit(entries = 1, unreadable = 0, unexplained = 0), history.audit())
+    }
+
+    @Test
+    fun theLinkAndTheFingerprintSurviveARestartAndAWriteCutShort() {
+        val root = historyFolder()
+        DownloadHistory(root).apply {
+            add(published(1))
+            markDeleted(id(1))
+            markRedownload(id(1), job(published(2)))
+        }
+        val history = DownloadHistory(root)
+        assertEquals(id(2) to sha, checkNotNull(history.load(id(1))).let { it.redownloadJob to it.sha256 })
+        // The process died between writing the new entry and removing the old one: both stay until it is written again.
+        File(root, "${id(1)}.properties").copyTo(File(root, "old"))
+        history.add(published(2))
+        File(root, "old").renameTo(File(root, "${id(1)}.properties"))
+        assertEquals(setOf(id(1), id(2)), history.ids())
+        DownloadHistory(root).add(published(2))
+        assertEquals(setOf(id(2)), history.ids())
+    }
+
+    @Test
+    fun theRetainedEntryStaysWhenTheRedownloadIsNotProvablyTheSame() {
+        fun after(history: DownloadHistory, new: HistoryEntry) {
+            history.add(new)
+            assertEquals("$new", setOf(id(1), id(2)), history.ids())
+        }
+        after(retained(), published(2, "b".repeat(64)))
+        after(retained(), published(2, null))
+        // An entry from before fingerprints were kept matches nothing.
+        after(retained(content = null), published(2))
+        after(retained(), published(2).copy(format = "720p-vp9-aac.webm"))
+        after(retained(), published(2).copy(source = "aqz-KE-bpKQ"))
+        // The same video added from Home is not a Redownload of the entry.
+        after(retained(link = false), published(2))
+    }
+
+    @Test
+    fun onlyARetainedEntryOfTheSameSourceAndFormatIsLinked() {
+        val history = DownloadHistory(historyFolder())
+        history.add(published(1))
+        // Not deleted by the user: nothing to replace.
+        assertFalse(history.markRedownload(id(1), job(published(2))))
+        history.markDeleted(id(1))
+        assertFalse(history.markRedownload(id(1), job(published(2), format = "720p-vp9-aac.webm")))
+        assertFalse(history.markRedownload(id(1), job(published(2), source = "aqz-KE-bpKQ")))
+        assertFalse(history.markRedownload(id(9), job(published(2))))
+        assertNull(checkNotNull(history.load(id(1))).redownloadJob)
+        // A redownload that fails or is cancelled writes no entry, so the retained one is untouched.
+        assertTrue(history.markRedownload(id(1), job(published(2))))
+        assertEquals(setOf(id(1)), history.ids())
+        assertTrue(checkNotNull(history.load(id(1))).deleted)
+    }
+
+    @Test
+    fun aDamagedFingerprintCostsTheFingerprintNotTheEntry() {
+        val root = historyFolder()
+        DownloadHistory(root).add(published(1))
+        val file = File(root, "${id(1)}.properties")
+        file.writeText(file.readText().replace("sha256=$sha", "sha256=nonsense"))
+        assertNull(checkNotNull(DownloadHistory(root).load(id(1))).sha256)
+    }
+
+    @Test
+    fun aRetryIsOfferedOnlyWhenTheSameLinkCouldSucceed() {
+        assertEquals(
+            setOf(ListingFailure.UNSUPPORTED_URL),
+            ListingFailure.entries.filterNot(::canRetryLookup).toSet(),
+        )
+    }
+
+    @Test
+    fun theFileStateSeparatesPresentChangedUnavailableAndUnknown() {
+        fun state(files: SavedFiles<String>) = savedFileState(files, record)
+        assertEquals(FileState.AVAILABLE, state(Fake(saved)))
+        listOf(
+            Fake(saved, size = 2500),
+            Fake(Finding.Present(FoundFile("renamed.mp4", "Download/Downwind/"))),
+            Fake(Finding.Present(FoundFile("Downwind-x.mp4", "Movies/"))),
+        ).forEach { assertEquals(FileState.CHANGED, state(it)) }
+        listOf(
+            Fake(Finding.NotVisible),
+            Fake(SecurityException("no")),
+            Fake(saved, size = null),
+            // In Android's bin it still opens, but the user has thrown it away.
+            Fake(Finding.Present(saved.file.copy(trashed = true))),
+        ).forEach { assertEquals(FileState.UNAVAILABLE, state(it)) }
+        // No answer, or a failed query, says nothing about the file.
+        assertEquals(FileState.UNKNOWN, state(Fake(Finding.Unreachable)))
+        assertEquals(FileState.UNKNOWN, state(Fake(IllegalStateException("query"))))
+    }
+
     // ---- what deletion does to the History entry ----
 
     @Test
@@ -424,7 +630,7 @@ class HomeDownloadsRefinementTest {
         // Every other outcome leaves the entry alone, whichever box was ticked.
         val others = listOf<Removal<String>>(
             Removal.AlreadyGone, Removal.NotVisible, Removal.NotSavedFile, Removal.Denied, Removal.AccessUnavailable,
-            Removal.Failed, Removal.NeedsConsent("consent"),
+            Removal.Failed, Removal.NoFingerprint, Removal.Unverified, Removal.NeedsConsent("consent"),
         )
         for (keep in listOf(false, true)) for (outcome in others) {
             assertEquals("$outcome keep=$keep", HistoryChange.KEEP_AS_IS, historyAfter(outcome, keep))
@@ -505,6 +711,54 @@ class HomeDownloadsRefinementTest {
         assertNull(history.load(entry().id))
     }
 
+    // ---- History persistence ----
+
+    private fun id(n: Int) = "00000000-0000-0000-0000-%012d".format(n)
+
+    @Test
+    fun theLimitNeverDropsTheEntryBeingWrittenEvenAfterTheClockWentBack() {
+        val history = DownloadHistory(historyFolder(), limit = 2)
+        history.add(entry(id(1)).copy(completedAtMillis = 5_000))
+        history.add(entry(id(2)).copy(completedAtMillis = 6_000))
+        history.add(entry(id(3)).copy(completedAtMillis = 1_000))
+        assertEquals(listOf(id(2), id(3)), history.list().map { it.id })
+        assertTrue(history.recentEvents(10).any { it.endsWith("LIMIT ${id(1)}") })
+    }
+
+    @Test
+    fun historyEventsSayWhyEntriesLeftAndShowAnUnexplainedLoss() {
+        val root = historyFolder()
+        val history = DownloadHistory(root, nowMillis = { 42 })
+        (1..3).forEach { history.add(entry(id(it))) }
+        // Marking and writing again is not a new entry.
+        history.markDeleted(id(1))
+        history.remove(id(1))
+        history.remove(id(2), HistoryEvent.FILE_DELETED)
+        assertEquals(
+            listOf("42 ADDED ${id(1)}", "42 ADDED ${id(2)}", "42 ADDED ${id(3)}", "42 REMOVED ${id(1)}",
+                "42 FILE_DELETED ${id(2)}"),
+            history.recentEvents(10),
+        )
+        assertEquals(HistoryAudit(entries = 1, unreadable = 0, unexplained = 0), history.audit())
+        // A file that disappears without the app removing it is what the log is for.
+        assertTrue(File(root, "${id(3)}.properties").delete())
+        assertEquals(HistoryAudit(entries = 0, unreadable = 0, unexplained = 1), history.audit())
+        // No title, link, name or location is ever written to the log.
+        assertTrue(File(root, "events.log").readLines().all { Regex("[0-9]+ [A-Z_]+ [0-9a-f-]{36}").matches(it) })
+    }
+
+    @Test
+    fun anUnreadableEntryIsHiddenButKeptAndCounted() {
+        val root = historyFolder()
+        val history = DownloadHistory(root)
+        history.add(entry(id(1)))
+        File(root, "${id(2)}.properties").writeText("version=1\nid=${id(2)}\n")
+        history.add(entry(id(3)))
+        assertEquals(setOf(id(1), id(3)), history.list().map { it.id }.toSet())
+        assertEquals(HistoryAudit(entries = 2, unreadable = 1, unexplained = 0), history.audit())
+        assertTrue(File(root, "${id(2)}.properties").exists())
+    }
+
     // ---- redownload ----
 
     @Test
@@ -543,31 +797,41 @@ class HomeDownloadsRefinementTest {
     }
 
     @Test
-    fun homeRestsAtTheUpperQuarterOnlyWhileIdle() {
-        val available = 1000f
+    fun homeRestsAtTheUpperQuarterUntilThereIsAResult() {
         val group = 240f
-        val idle = homeTopSpace(HomeStage.IDLE, available, group, keyboard = false)
+        val idle = homeTopSpace(HomeStage.IDLE, 1000f, 1000f, group)
         assertEquals(1000f * 0.25f - 120f, idle, 0.001f)
-        assertEquals(0f, homeTopSpace(HomeStage.CHECKING, available, group, false), 0f)
-        assertEquals(0f, homeTopSpace(HomeStage.RESULT, available, group, false), 0f)
-        assertEquals(0f, homeTopSpace(HomeStage.IDLE, available, group, keyboard = true), 0f)
+        // A check does not move the group; only a found video takes it to the top.
+        assertEquals(idle, homeTopSpace(HomeStage.CHECKING, 1000f, 1000f, group), 0f)
+        assertEquals(0f, homeTopSpace(HomeStage.RESULT, 1000f, 1000f, group), 0f)
+    }
+
+    @Test
+    fun theKeyboardMovesTheGroupOnlyAsFarAsNeeded() {
+        val group = 240f
+        val idle = homeTopSpace(HomeStage.IDLE, 1000f, 1000f, group)
+        // Room enough above the keyboard: nothing moves.
+        assertEquals(idle, homeTopSpace(HomeStage.IDLE, 1000f, 600f, group), 0f)
+        // Less room: up just so far that the group ends where the keyboard begins.
+        assertEquals(60f, homeTopSpace(HomeStage.IDLE, 1000f, 300f, group), 0f)
+        assertEquals(0f, homeTopSpace(HomeStage.IDLE, 1000f, 200f, group), 0f)
     }
 
     @Test
     fun homeNeverPushesTheGroupOffASmallOrLargeWindow() {
         // Landscape, or a big font: the group is as tall as the quarter point allows nothing.
-        assertEquals(0f, homeTopSpace(HomeStage.IDLE, 300f, 280f, false), 0f)
-        assertEquals(0f, homeTopSpace(HomeStage.IDLE, 0f, 100f, false), 0f)
-        assertEquals(0f, homeTopSpace(HomeStage.IDLE, 800f, 2000f, false), 0f)
-        val space = homeTopSpace(HomeStage.IDLE, 640f, 100f, false)
+        assertEquals(0f, homeTopSpace(HomeStage.IDLE, 300f, 300f, 280f), 0f)
+        assertEquals(0f, homeTopSpace(HomeStage.IDLE, 0f, 0f, 100f), 0f)
+        assertEquals(0f, homeTopSpace(HomeStage.IDLE, 800f, 800f, 2000f), 0f)
+        val space = homeTopSpace(HomeStage.IDLE, 640f, 640f, 100f)
         assertTrue(space >= 0f && space + 100f <= 640f)
     }
 
     @Test
     fun homeStageFollowsTheLookup() {
-        assertEquals(HomeStage.IDLE, homeStage(checking = false, showingOutcome = false))
-        assertEquals(HomeStage.CHECKING, homeStage(checking = true, showingOutcome = false))
-        assertEquals(HomeStage.RESULT, homeStage(checking = false, showingOutcome = true))
+        assertEquals(HomeStage.IDLE, homeStage(checking = false, found = false))
+        assertEquals(HomeStage.CHECKING, homeStage(checking = true, found = false))
+        assertEquals(HomeStage.RESULT, homeStage(checking = false, found = true))
     }
 
     // ---- notices ----
@@ -594,6 +858,15 @@ class HomeDownloadsRefinementTest {
     }
 
     // ---- wording ----
+
+    @Test
+    fun everyHomeTipIsShortEnoughForOneLineOnAPhone() {
+        // The tip area keeps the height of the longest tip of the profile, so one long tip leaves a gap under all others.
+        val tips = Regex("""<string name="tip_[a-z_]+">([^<]+)</string>""")
+            .findAll(java.io.File("src/release/res/values/strings.xml").readText()).map { it.groupValues[1] }.toList()
+        assertEquals(Tip.entries.size, tips.size)
+        tips.forEach { assertTrue("${it.length}: $it", it.length <= 90) }
+    }
 
     @Test
     fun theHomeAndHistoryWordingIsAsApproved() {

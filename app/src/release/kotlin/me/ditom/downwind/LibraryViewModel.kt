@@ -10,26 +10,29 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import java.util.concurrent.Executors
 import me.ditom.downwind.background.Downloads
 import me.ditom.downwind.download.HistoryEntry
+import me.ditom.downwind.download.HistoryEvent
 import me.ditom.downwind.download.QueueState
 import me.ditom.downwind.presentation.sourceLink
+import me.ditom.downwind.storage.FileState
 import me.ditom.downwind.storage.HistoryChange
 import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.storage.MediaStoreSavedFiles
 import me.ditom.downwind.storage.Removal
+import me.ditom.downwind.storage.SavedFile
 import me.ditom.downwind.storage.afterConsent
 import me.ditom.downwind.storage.historyAfter
 import me.ditom.downwind.storage.removeSavedFile
+import me.ditom.downwind.storage.savedFileState
 
 /** The queue and the download history. Both belong to the process; this only reflects and drives them. */
 internal class LibraryViewModel(application: Application) : AndroidViewModel(application) {
     private val downloads = Downloads.manager(application)
     private val main = Handler(Looper.getMainLooper())
-    private val files = Executors.newSingleThreadExecutor()
+    private val io = Executors.newSingleThreadExecutor()
     private var closed = false
     private var checkedHistory: List<HistoryEntry> = emptyList()
     private val stopObserving: () -> Unit
@@ -45,8 +48,13 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
     /** Something to tell the user once, whichever screen is open: a job ended, or a file would not open. */
     var report by mutableStateOf<String?>(null)
         private set
-    /** History entries whose file is no longer readable. */
-    var missing by mutableStateOf(emptySet<String>())
+    /** How each History entry's file looked when last checked. An entry not yet checked is absent. */
+    var files by mutableStateOf(emptyMap<String, FileState>())
+        private set
+    /** True while Open or Share is checking a file, so that a second tap does not launch twice. */
+    private var checking = false
+    /** Entries whose file is being read and checked before it is deleted. */
+    var verifying by mutableStateOf(emptySet<String>())
         private set
 
     /** Android needs the user's consent to delete this entry's file: shown once, then taken by [takeConsent]. */
@@ -63,17 +71,44 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
         if (state.history != checkedHistory) refreshFiles()
     }
 
-    /** Files can be moved or deleted by other apps at any time. */
+    /** Files can be moved, changed or deleted by other apps at any time. */
     fun refreshFiles() {
+        if (closed) return
         val history = queue.history
         checkedHistory = history
-        val resolver = getApplication<Application>().contentResolver
-        files.execute {
+        io.execute {
             // A file the user deleted in the app is known to be gone; only the others are checked.
-            val gone = history.filterNot { it.deleted }.filterNot { entry ->
-                runCatching { resolver.openFileDescriptor(entry.uri.toUri(), "r")?.use { true } }.getOrNull() == true
-            }.map { it.id }.toSet()
-            main.post { if (!closed) missing = gone }
+            val checked = history.filterNot { it.deleted }.associate { it.id to savedFileState(savedFiles, it.saved()) }
+            // Without an answer from MediaStore, what was known before stands.
+            main.post { if (!closed) files = checked.mapValues { (id, state) -> known(id, state) } }
+        }
+    }
+
+    private fun known(id: String, state: FileState) =
+        if (state == FileState.UNKNOWN) files[id] ?: FileState.UNKNOWN else state
+
+    private fun HistoryEntry.saved() =
+        SavedFile(uri, displayName, MediaPublisher.DESTINATION, bytes.takeIf { verified }, sha256)
+
+    /**
+     * Looks at the file again before Open or Share, as it may have changed since the list was drawn. [launch] runs only
+     * while something can still be opened under the entry's identity; otherwise the user is told.
+     */
+    fun withFile(entry: HistoryEntry, launch: () -> Unit) {
+        if (checking) return
+        checking = true
+        io.execute {
+            val state = savedFileState(savedFiles, entry.saved())
+            main.post {
+                checking = false
+                if (closed) return@post
+                files = files + (entry.id to known(entry.id, state))
+                when (state) {
+                    FileState.AVAILABLE, FileState.CHANGED -> launch()
+                    FileState.UNAVAILABLE -> tell(R.string.history_open_unavailable)
+                    FileState.UNKNOWN -> tell(R.string.history_delete_access)
+                }
+            }
         }
     }
 
@@ -85,6 +120,8 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
         report = getApplication<Application>().getString(R.string.library_open_failed)
         refreshFiles()
     }
+
+    fun noAppToOpen() = tell(R.string.library_no_app)
 
     fun startQueue() = downloads.startQueue()
 
@@ -99,7 +136,9 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
     fun move(id: String, up: Boolean) = downloads.move(id, up)
 
     /** Removes the record only. The saved file stays. */
-    fun removeHistory(id: String) = downloads.removeHistory(id)
+    fun removeHistory(id: String) {
+        if (!downloads.removeHistory(id)) tell(R.string.history_remove_failed)
+    }
 
     /** Copies the video's own address, rebuilt from its ID. A media address is never involved. */
     fun copyLink(source: String) {
@@ -118,19 +157,28 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
      * If Android wants the user's consent, [consent] carries the request.
      */
     fun deleteFile(entry: HistoryEntry, keepForRedownload: Boolean) {
-        files.execute {
-            val result = removeSavedFile(savedFiles, entry.uri, entry.displayName, MediaPublisher.DESTINATION)
-            main.post { if (!closed) deleted(entry, result, keepForRedownload) }
+        // The content is read first, which takes a while for a large file: one request per entry at a time.
+        if (entry.id in verifying) return
+        verifying = verifying + entry.id
+        io.execute {
+            val result = removeSavedFile(savedFiles, entry.saved())
+            // Also when the screen has gone meanwhile: a file that was deleted must still be recorded.
+            main.post {
+                verifying = verifying - entry.id
+                deleted(entry, result, keepForRedownload)
+            }
         }
     }
 
     private fun deleted(entry: HistoryEntry, result: Removal<IntentSender>, keep: Boolean) = when (result) {
         Removal.Removed -> removed(entry, keep)
         // Someone else removed it a moment before: not the app's deletion, so the entry stays and says File unavailable.
-        Removal.AlreadyGone -> goneAfterDelete(entry, R.string.history_delete_gone)
+        Removal.AlreadyGone -> unavailable(R.string.history_delete_gone)
         // Not seen is not gone: say only that the file is unavailable, and let the row's own check mark it.
         Removal.NotVisible -> unavailable(R.string.history_delete_unavailable)
-        Removal.NotSavedFile -> tell(R.string.history_delete_foreign)
+        Removal.NotSavedFile -> unavailable(R.string.history_delete_foreign)
+        Removal.NoFingerprint -> tell(R.string.history_delete_unchecked)
+        Removal.Unverified -> unavailable(R.string.history_delete_unverified)
         Removal.Denied -> tell(R.string.history_delete_denied)
         Removal.AccessUnavailable -> tell(R.string.history_delete_access)
         Removal.Failed -> tell(R.string.history_delete_failed)
@@ -143,26 +191,20 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
 
     private fun removed(entry: HistoryEntry, keep: Boolean) {
         when (historyAfter(Removal.Removed, keep)) {
-            HistoryChange.MARK_DELETED -> {
-                downloads.markHistoryDeleted(entry.id)
-                tell(R.string.history_deleted_kept)
-            }
-            HistoryChange.REMOVE_ENTRY -> {
-                downloads.removeHistory(entry.id)
-                tell(R.string.history_deleted_removed)
-            }
+            HistoryChange.MARK_DELETED -> tell(
+                if (downloads.markHistoryDeleted(entry.id)) R.string.history_deleted_kept
+                else R.string.history_deleted_unrecorded,
+            )
+            HistoryChange.REMOVE_ENTRY -> tell(
+                if (downloads.removeHistory(entry.id, HistoryEvent.FILE_DELETED)) R.string.history_deleted_removed
+                else R.string.history_deleted_unrecorded,
+            )
             HistoryChange.KEEP_AS_IS -> Unit
         }
         refreshFiles()
     }
 
     private fun unavailable(message: Int) {
-        tell(message)
-        refreshFiles()
-    }
-
-    private fun goneAfterDelete(entry: HistoryEntry, message: Int) {
-        missing = missing + entry.id
         tell(message)
         refreshFiles()
     }
@@ -176,9 +218,9 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
         val keep = awaitingKeep
         awaiting = null
         if (!granted) return tell(R.string.history_delete_cancelled)
-        files.execute {
+        io.execute {
             val result = afterConsent(savedFiles, entry.uri)
-            main.post { if (!closed) deleted(entry, result, keep) }
+            main.post { deleted(entry, result, keep) }
         }
     }
 
@@ -190,6 +232,6 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
         closed = true
         stopObserving()
         stopReports()
-        files.shutdown()
+        io.shutdown()
     }
 }

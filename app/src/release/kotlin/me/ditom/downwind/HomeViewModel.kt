@@ -13,6 +13,7 @@ import androidx.lifecycle.SavedStateHandle
 import me.ditom.downwind.R
 import me.ditom.downwind.background.Downloads
 import me.ditom.downwind.download.AddResult
+import me.ditom.downwind.download.HistoryEntry
 import me.ditom.downwind.download.QueueState
 import me.ditom.downwind.engine.ListingFailure
 import me.ditom.downwind.engine.ListingResult
@@ -25,6 +26,7 @@ import me.ditom.downwind.engine.YouTubeListing
 import me.ditom.downwind.engine.shareArrival
 import me.ditom.downwind.presentation.NoticeKind
 import me.ditom.downwind.presentation.TimedNotice
+import me.ditom.downwind.presentation.canRetryLookup
 import me.ditom.downwind.presentation.defaultChoice
 import me.ditom.downwind.presentation.choiceForKind
 import me.ditom.downwind.presentation.redownloadChoice
@@ -34,7 +36,8 @@ internal sealed interface Lookup {
     data object Idle : Lookup
     data object Loading : Lookup
     data class Ready(val listing: YouTubeListing) : Lookup
-    data class Failed(val message: String) : Lookup
+    /** [retryable] when checking the same link again can end differently. */
+    data class Failed(val message: String, val retryable: Boolean) : Lookup
 }
 
 /**
@@ -122,17 +125,29 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         offered = null
     }
 
-    /** The saved format a Redownload started from, until its listing arrives. */
-    private var redownloadFormat: String? = null
+    /** The saved format a Redownload started from, until its listing arrives. Kept with the link if Android ends the app. */
+    private var redownloadFormat: String?
+        get() = saved[REDOWNLOAD]
+        set(value) {
+            saved[REDOWNLOAD] = value
+        }
+
+    /** The History entry a Redownload started from, until the link is replaced. Kept like [redownloadFormat]. */
+    private var redownloadEntry: String?
+        get() = saved[REDOWNLOAD_ENTRY]
+        set(value) {
+            saved[REDOWNLOAD_ENTRY] = value
+        }
 
     /**
      * Redownload from History: the link is rebuilt from the saved video ID (never a media address), checked through the
      * ordinary listing, and reviewed and confirmed as any other download. Returns false for an ID that cannot be trusted.
      */
-    fun redownload(source: String, savedFormat: String): Boolean {
-        val link = sourceLink(source) ?: return false
+    fun redownload(entry: HistoryEntry): Boolean {
+        val link = sourceLink(entry.source) ?: return false
         replaceLink(link)
-        redownloadFormat = savedFormat
+        redownloadFormat = entry.format
+        redownloadEntry = entry.id
         fetch()
         return true
     }
@@ -168,7 +183,7 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
     private fun show(result: ListingResult) {
         lookup = when (result) {
             ListingResult.Cancelled -> Lookup.Idle
-            is ListingResult.Failed -> Lookup.Failed(result.reason.message(app))
+            is ListingResult.Failed -> Lookup.Failed(result.reason.message(app), canRetryLookup(result.reason))
             is ListingResult.Found -> {
                 // Chosen once, when the listing arrives. A profile change never reselects.
                 lastVideo = null
@@ -246,7 +261,7 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         }
         val record = engine.record(listing, format) ?: return false
         runner.offer(record.id, listing)
-        return when (downloads.add(record)) {
+        return when (downloads.add(record, redownloadEntry)) {
             AddResult.ADDED -> {
                 replaceLink("")
                 true
@@ -264,6 +279,7 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
 
     private fun replaceLink(value: String) {
         redownloadFormat = null
+        redownloadEntry = null
         url = value
         saved[URL] = value
         discardListing()
@@ -288,6 +304,8 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
 
     private companion object {
         const val URL = "url"
+        const val REDOWNLOAD = "redownload"
+        const val REDOWNLOAD_ENTRY = "redownloadEntry"
     }
 }
 

@@ -59,6 +59,24 @@ Add focused unit tests as behavior is introduced. Cover supported URLs, state tr
 
 **Leave the device as it was.** Before installing, save the installed app and test APKs with their SHA-256 and note any setting you will change. Afterwards reinstall them, compare the hashes, restore settings and permissions, remove the app data the run created, leave earlier files in `Downloads/Downwind` alone and list new test exports in the checkpoint.
 
+**Device tests beside the owner's installation.** A debug build with its own application ID installs next to the owner's app and has its own data, so instrumented tests can run without replacing anything. Put this in an uncommitted Gradle init script and pass `--init-script <file>` to `assembleDebug assembleDebugAndroidTest`:
+
+```groovy
+allprojects { project ->
+    project.pluginManager.withPlugin('com.android.application') {
+        project.extensions.getByName('androidComponents').finalizeDsl { android ->
+            android.buildTypes.getByName('debug').applicationIdSuffix = '.fixture'
+        }
+    }
+}
+```
+
+Install both APKs with `adb install -r`, run with the runner `me.ditom.downwind.fixture.test/androidx.test.runner.AndroidJUnitRunner`, then uninstall only the two `.fixture` packages. Fixtures still appear in the shared `Download/Downwind`, so compare its listing before and after. An instrumented run has no activity, so the Infinix freezer stalls it: start the fixture app's `MainActivity` a few seconds after `am instrument`. `SavedFileDeviceTest` makes external changes with shell commands through `UiAutomation` (no shell syntax: one program and its arguments). The recovery kill points are opt-in: `-e recoveryPhase kill-transfer`, `kill-processing` or `kill-publishing` on `#processDeath`, each followed by `-e recoveryPhase verify` on `#recoveryAfterProcessDeath`.
+
+**Automated taps and notification banners.** A heads-up notification from any app lies over the top of the screen, and a UI dump of the app under it does not show it, so `adb shell input tap` there can open that other app (on December 13, 2026 a tap on the History tab opened YouTube). On the owner's phone, tap near the top only in the fixture copy; in the owner's app use the bottom dock and mid-screen swipes. If another app comes to the front, read `adb logcat -d -b events,system,main` for its `START` line before assuming the phone is in use.
+
+**Checking the real UI without the owner's data.** The same script with `android.buildTypes.getByName('internal')` builds an `internal` copy (`assembleInternal`) that installs beside the owner's app with empty History and its own profile. To make its lookups fail without touching the phone's connection: `adb shell cmd connectivity set-chain3-enabled true`, then `cmd connectivity set-package-networking-enabled false me.ditom.downwind.fixture`; restore both afterwards and uninstall the copy.
+
 **Owner's installation.** When the installed build holds the owner's data and cannot be backed up (`internal` is not debuggable), upgrade it in place with `adb install -r` only with approval: record queue, history, settings and the `Downloads/Downwind` listing first, remove only the entries the run created, through the app, and do not run instrumented tests, which would replace it with the debug build.
 
 **In-place upgrade check (1.2E.30C).** Before `adb install -r`, pull the installed `base.apk` (`adb shell pm path me.ditom.downwind`, `adb pull`) and compare `apksigner verify --print-certs` of it and of the new APK (`<sdk>\build-tools\36.0.0\apksigner.bat`); install only when the signer digests match. Both `internal` builds are signed with the debug key. Never uninstall, clear data or force-stop while a download is active (`adb shell dumpsys activity services me.ditom.downwind` must show nothing). In Git Bash set `MSYS_NO_PATHCONV=1`, or `adb shell` paths such as `/sdcard/...` are rewritten.

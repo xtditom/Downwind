@@ -51,10 +51,13 @@ internal data class HistoryActionState(
  * Files that are gone cannot be opened, shared or deleted; a link needs a real video ID. An entry kept after the user
  * deleted its file in the app ([deleted]) offers Redownload in place of Open, and only with a trustworthy video ID. A
  * file that is merely [fileMissing] (moved, renamed, deleted elsewhere, or not visible to the app) is never treated as
- * deleted and offers no Redownload: that it is gone is not established.
+ * deleted and offers no Redownload: that it is gone is not established. A [fileChanged] one (renamed, moved or replaced
+ * elsewhere) can still be opened and shared but not deleted from here: Downwind deletes only the file as it saved it.
  */
-internal fun historyActions(fileMissing: Boolean, deleted: Boolean, source: String): HistoryActionState {
+internal fun historyActions(
+    fileMissing: Boolean, deleted: Boolean, source: String, fileChanged: Boolean = false,
+): HistoryActionState {
     val link = sourceLink(source) != null
     return if (deleted) HistoryActionState(HistoryPrimary.REDOWNLOAD, link, share = false, copyLink = link, delete = false)
-    else HistoryActionState(HistoryPrimary.OPEN, !fileMissing, !fileMissing, link, !fileMissing)
+    else HistoryActionState(HistoryPrimary.OPEN, !fileMissing, !fileMissing, link, !fileMissing && !fileChanged)
 }

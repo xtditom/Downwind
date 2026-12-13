@@ -31,9 +31,11 @@ internal class MediaStorePublications(
 
     override fun state(uri: String, bytes: Long?, sha256: String?): PublicationCheck.State {
         val item = ownItem(uri) ?: return PublicationCheck.State.Missing
-        val row = resolver.query(item, arrayOf(IS_PENDING, SIZE, DISPLAY_NAME, MIME_TYPE, RELATIVE_PATH), null, null, null)
-            ?.use { if (it.moveToFirst()) Row(it.getInt(0) == 1, it.getLong(1), it.getString(2), it.getString(3), it.getString(4)) else null }
-            ?: return PublicationCheck.State.Missing
+        val cursor = resolver.query(item, arrayOf(IS_PENDING, SIZE, DISPLAY_NAME, MIME_TYPE, RELATIVE_PATH), null, null, null)
+            ?: return PublicationCheck.State.Unknown
+        val row = cursor.use {
+            if (it.moveToFirst()) Row(it.getInt(0) == 1, it.getLong(1), it.getString(2), it.getString(3), it.getString(4)) else null
+        } ?: return PublicationCheck.State.Missing
         if (row.path != MediaPublisher.DESTINATION) return PublicationCheck.State.Missing
         if (row.pending) return PublicationCheck.State.Pending
         val verified = bytes != null && sha256 != null && row.size == bytes && runCatching {

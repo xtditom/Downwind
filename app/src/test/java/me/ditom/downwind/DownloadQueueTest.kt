@@ -259,6 +259,18 @@ class DownloadQueueTest {
     }
 
     @Test
+    fun aRedownloadIsLinkedToItsRetainedEntryOnlyWhenItIsQueued() {
+        val job = record("abcdefghijk")
+        val old = HistoryEntry.of(record("abcdefghijk"), "content://media/external_primary/downloads/1", "a.m4a", 5, clock)
+        history.add(old.copy(deleted = true))
+        assertEquals(AddResult.ADDED, manager.add(job, redownloadOf = old.id))
+        assertEquals(job.id, history.load(old.id)?.redownloadJob)
+        // A second request for the same thing is refused and must not take the link away from the queued job.
+        assertEquals(AddResult.DUPLICATE, manager.add(record("abcdefghijk"), redownloadOf = old.id))
+        assertEquals(job.id, history.load(old.id)?.redownloadJob)
+    }
+
+    @Test
     fun removingHistoryAndEntriesLeavesNothingElseBehind() {
         val (first, second) = listOf("a", "b").map(::record)
         manager.add(first)

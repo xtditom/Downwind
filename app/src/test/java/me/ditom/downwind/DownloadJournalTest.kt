@@ -12,6 +12,7 @@ import me.ditom.downwind.download.JobHandle
 import me.ditom.downwind.download.JobPhase
 import me.ditom.downwind.download.PublicationCheck
 import me.ditom.downwind.download.StreamRecord
+import me.ditom.downwind.download.HistoryEntry
 import me.ditom.downwind.download.recoverDownloads
 import me.ditom.downwind.download.removePublication
 import me.ditom.downwind.download.retainable
@@ -197,6 +198,67 @@ class DownloadJournalTest {
     }
 
     @Test
+    fun anInterruptedRedownloadIsRecordedByRecoveryAndReplacesOnlyAnIdenticalRetainedEntry() {
+        val check = FakeCheck()
+        fun committed(id: Int) = record().copy(phase = JobPhase.PUBLISHING, pendingUri = uri(id), outputSha256 = sha,
+            outputBytes = 9)
+        val same = committed(2)
+        val other = committed(3).copy(outputSha256 = "b".repeat(64))
+        val retained = listOf(same, other).map { job ->
+            val old = HistoryEntry.of(record().copy(outputSha256 = sha), uri(1), "a.mp4", 9, now)
+            history.add(old.copy(deleted = true))
+            assertTrue(history.markRedownload(old.id, job))
+            old.id
+        }
+        journal.save(same)
+        journal.save(other)
+        check.states[uri(2)] = PublicationCheck.State.Unknown
+        check.states[uri(3)] = PublicationCheck.State.Committed("a.mp4", "video/mp4", verified = true)
+
+        // Without an answer about one, it is not recorded and its retained entry stays.
+        recoverDownloads(journal, check, history, now)
+        assertEquals((retained + other.id).toSet(), history.list().map { it.id }.toSet())
+
+        check.states[uri(2)] = PublicationCheck.State.Committed("a.mp4", "video/mp4", verified = true)
+        recoverDownloads(journal, check, history, now)
+        // Identical content took its retained entry's place; different content left both.
+        assertEquals(setOf(same.id, other.id, retained[1]), history.list().map { it.id }.toSet())
+        assertEquals(sha, history.load(same.id)?.sha256)
+    }
+
+    @Test
+    fun recoveryForgetsNothingWhileMediaStoreGivesNoAnswer() {
+        val check = FakeCheck()
+        val committed = record().copy(phase = JobPhase.PUBLISHING, publishStartedAtSeconds = 1_799_999_000,
+            pendingUri = uri(2), outputSha256 = sha, outputBytes = 9)
+        journal.save(committed)
+        check.states[uri(2)] = PublicationCheck.State.Unknown
+
+        assertTrue(recoverDownloads(journal, check, history, now).isEmpty())
+
+        val kept = checkNotNull(journal.load(committed.id))
+        assertEquals(JobPhase.INTERRUPTED, kept.phase)
+        assertEquals(uri(2) to sha, kept.pendingUri to kept.outputSha256)
+        assertNull(removePublication(check, kept))
+        // Once MediaStore answers, the saved file reaches History.
+        check.states[uri(2)] = PublicationCheck.State.Committed("a.mp4", "video/mp4", verified = true)
+        assertEquals(committed.id, recoverDownloads(journal, check, history, now).single().id)
+    }
+
+    @Test
+    fun aFailingQueryForOneJobDoesNotStopTheOthers() {
+        val check = FakeCheck()
+        val broken = record().copy(phase = JobPhase.PUBLISHING, pendingUri = uri(5), outputSha256 = sha, outputBytes = 9)
+        val good = record().copy(phase = JobPhase.PUBLISHING, pendingUri = uri(2), outputSha256 = sha, outputBytes = 9)
+        listOf(broken, good).forEach(journal::save)
+        check.failing = uri(5)
+        check.states[uri(2)] = PublicationCheck.State.Committed("a.mp4", "video/mp4", verified = true)
+
+        assertEquals(good.id, recoverDownloads(journal, check, history, now).single().id)
+        assertEquals(broken, journal.load(broken.id))
+    }
+
+    @Test
     fun keptDataExpiresButTheEntryStays() {
         val old = now - DownloadJournal.RETENTION_MILLIS - 1
         val paused = record(phase = JobPhase.PAUSED, created = old)
@@ -274,8 +336,12 @@ class DownloadJournalTest {
         val removed = mutableListOf<String>()
         val orphans = mutableListOf<Pair<String, Long>>()
         var removable = true
+        var failing: String? = null
 
-        override fun state(uri: String, bytes: Long?, sha256: String?) = states[uri] ?: PublicationCheck.State.Missing
+        override fun state(uri: String, bytes: Long?, sha256: String?): PublicationCheck.State {
+            check(uri != failing) { "query failed" }
+            return states[uri] ?: PublicationCheck.State.Missing
+        }
 
         override fun removePending(uri: String): Boolean {
             check(states[uri] == PublicationCheck.State.Pending) { "Only pending entries may be removed" }

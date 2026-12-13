@@ -112,7 +112,10 @@ internal fun RowMenu(label: String, description: String, entries: List<MenuEntry
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             entries.forEach { entry ->
                 DropdownMenuItem(
-                    text = { Text(entry.text, color = if (entry.destructive) MaterialTheme.colorScheme.error else Color.Unspecified) },
+                    text = {
+                        val warn = entry.destructive && entry.enabled
+                        Text(entry.text, color = if (warn) MaterialTheme.colorScheme.error else Color.Unspecified)
+                    },
                     enabled = entry.enabled,
                     onClick = { open = false; entry.onClick() },
                     modifier = Modifier.semantics { contentDescription = entry.description },

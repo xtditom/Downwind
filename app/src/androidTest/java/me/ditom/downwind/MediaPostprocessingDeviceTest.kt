@@ -290,6 +290,34 @@ class MediaPostprocessingDeviceTest {
         }
     }
 
+    /**
+     * A Redownload replaces a retained History entry only when its file has the same SHA-256, so the same source streams
+     * must give the same bytes again. Without bit-exact muxing, WebM and Ogg outputs differed on every run.
+     */
+    @Test fun sameSourcesGiveTheSameFileAgain(): Unit = ActivityScenario.launch(MainActivity::class.java).use {
+        withFixtures { root, h264, aac ->
+            fun copy(name: String) = File(root, name).also { output ->
+                context.assets.open("python-probe/media-fixtures/$name").use { input ->
+                    output.outputStream().use { input.copyTo(it) }
+                }
+            }
+            val vp9 = copy("vp9.webm")
+            val opus = copy("opus.webm")
+            val av1 = copy("av1.mp4")
+            val processor = MediaPostprocessor(root, NativeMediaTools(libraryDir))
+            listOf(
+                MediaPostprocessRequest.Merge(vp9, opus), MediaPostprocessRequest.Merge(h264, aac),
+                MediaPostprocessRequest.Merge(av1, aac), MediaPostprocessRequest.ExtractAudio(opus),
+                MediaPostprocessRequest.ExtractAudio(aac),
+            ).forEach { request ->
+                fun run() = completed(processor.stage(request)).use { staged -> digest(staged.file.readBytes()) }
+                val first = run()
+                Thread.sleep(1_100) // A timestamp written into the file would differ.
+                assertEquals(request.toString(), first, run())
+            }
+        }
+    }
+
     private fun <T> withFixtures(block: (File, File, File) -> T): T {
         val root = Files.createTempDirectory(context.cacheDir.toPath(), "postprocess-fixtures-").toFile()
         try {

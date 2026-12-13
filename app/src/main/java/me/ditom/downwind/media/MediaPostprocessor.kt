@@ -114,7 +114,10 @@ internal class MediaPostprocessor(
                 "-max_alloc", MAX_ALLOC, "-progress", "pipe:1", "-nostats", "-stats_period", "0.1") +
                 plan.inputs.flatMap { localInput(it) + listOf("-i", it.absolutePath) } +
                 plan.maps.flatMap { listOf("-map", it) } + listOf("-map_metadata", "-1", "-map_chapters", "-1",
-                    "-c", "copy", "-fs", (outputByteLimit + 1).toString(), "-f", plan.muxer, file.absolutePath)
+                    // Bit-exact muxing leaves out random WebM and Ogg identifiers, so the same source streams give the
+                    // same file again and its SHA-256 can be compared with an earlier download's.
+                    "-c", "copy", "-fflags", "+bitexact", "-fs", (outputByteLimit + 1).toString(), "-f", plan.muxer,
+                    file.absolutePath)
             val result = try {
                 tools.run(MediaTool.FFMPEG, args, file.parentFile!!, ::checkpoint) { microseconds ->
                     onProgress(MediaProcessingProgress(microseconds / 1_000, plan.durationMs))

@@ -480,6 +480,10 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         } catch (error: Exception) {
             Log.w(TAG, "download recovery failed: ${error.javaClass.simpleName}")
         }
+        // Times and random entry ids only, to explain a History entry that goes missing.
+        val audit = history.audit()
+        Log.i(TAG, "history entries=${audit.entries} unreadable=${audit.unreadable} unexplained=${audit.unexplained}")
+        history.recentEvents(20).forEach { Log.i(TAG, "history event $it") }
     }
 
     /** Where [recover] runs. */

@@ -106,9 +106,34 @@ Output goes to Downloads/Downwind through `MediaStore.Downloads`. The publisher 
 
 *Publication recovery.* Publication records each step in the journal: it is starting, the pending entry it created, and the verified hash.
 - The history entry is keyed by the job ID and written before the journal record is deleted, so recovery can repeat that step without duplicating anything.
-- On recovery, a committed entry goes to history and is never copied again.
+- On recovery, a committed entry goes to history and is never copied again. If MediaStore gives no answer, the publication stays recorded for the next start.
 - The job's own pending entry is deleted, guarded by `IS_PENDING=1`.
 - An entry created but not yet recorded is matched only by this app's pending rows in `Download/Downwind/` with the job's exact name, or its numbered variant, added after the job started.
+
+### Saved files and History integrity
+
+*Identity.* History records the MediaStore item of a saved file, its name, its size and the SHA-256 of what was published. Android keeps the item identity through renames and moves, gives it to a file moved onto the saved one, and keeps the old size column after an overwrite (measured on the Infinix, API 33). So the identity alone says neither "this is the file" nor "the file is where it was".
+
+*Fingerprint.* The SHA-256 is the one [MediaPublisher](../app/src/main/java/me/ditom/downwind/storage/MediaPublisher.kt) computes from the staged file and checks against the pending copy before committing; it reaches History through the job record, also in recovery. It is an optional `sha256` key. **An entry without it is never deleted by the app**, and none is made later: hashing the file then would trust whatever is there.
+
+*State* (`savedFileState`, [SavedFileRemoval](../app/src/main/java/me/ditom/downwind/storage/SavedFileRemoval.kt)). The row is read, then the file is opened.
+
+| State | When | Card |
+| --- | --- | --- |
+| Available | Opens with the saved name, folder and size | Normal |
+| Changed | Opens, but one of them differs | "Changed outside Downwind"; no Delete from device |
+| Unavailable | No row, cannot be opened, or in the bin | "File unavailable"; never called deleted |
+| Unknown | MediaStore gave no answer | What was known before stays |
+
+It is checked when History changes, on returning to the app, and again at Open and Share. There is no observer for changes while History stays on screen; the tap-time and delete-time checks cover actions.
+
+*Deletion* requires the Available conditions and the recorded SHA-256. The size is read from the opened file, not from the row; it is not compared for an entry recovery could not verify. The whole file is read off the main thread, only at deletion, never to draw History. The read is refused if the file's device, inode, size or modification time differ afterwards or on a second open, and the row is checked once more before the delete. The status-change time is not compared: Android's media storage moves it by itself after publication or a rename. A change between the last check and the delete itself cannot be excluded, and where Android asks for consent (not reachable with today's permissions, as far as known) it deletes without another check.
+
+*Redownload.* Starting one from a "File deleted" entry records the new job's id on that entry (`redownload`), once the job is queued and only for the same source and format. When History writes the entry of that job, and source, format and SHA-256 are equal, it removes the old entry and logs `REPLACED`. The new entry is written first, so an interrupted publication, completed by recovery, can leave both entries but never neither. A failed or cancelled job writes nothing.
+
+*Bit-exact muxing.* FFmpeg runs with `-fflags +bitexact`. Without it the Matroska and Ogg muxers write random identifiers, so no WebM or Opus redownload could ever match ([device test](../app/src/androidTest/java/me/ditom/downwind/MediaPostprocessingDeviceTest.kt)). The same source streams now give the same file; if YouTube serves a different encoding, the SHA-256 differs and both entries stay.
+
+*Event log.* `history/events.log` in `noBackupFilesDir` records when entries were added and why they left (times and random entry ids only), trimmed to the latest 2,000 lines. An entry that was added, never removed and is gone counts as unexplained ([DEF-01](BACKLOG.md#def--unresolved-defects)). Unreadable entry files are kept, hidden and counted. Writing the log is best effort and never blocks a removal.
 
 *Cleanup.* Kept partial data expires 7 days after the job's last state change, checked at app start; the job stays in the list. Removing a history entry never touches the saved file. [DownloadJournal](../app/src/main/java/me/ditom/downwind/download/DownloadJournal.kt) · [RetainedJob](../app/src/main/java/me/ditom/downwind/download/RetainedJob.kt)
 

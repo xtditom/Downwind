@@ -7,17 +7,23 @@ import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
@@ -33,6 +39,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.style.TextAlign
+import me.ditom.downwind.presentation.HomeStage
 import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.animates
 import me.ditom.downwind.presentation.homeStage
@@ -51,10 +58,18 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import me.ditom.downwind.ui.theme.Borders
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -105,7 +120,6 @@ import me.ditom.downwind.ui.theme.Radii
 internal fun HomeScreen(
     activity: ComponentActivity, model: HomeViewModel, preferences: AppPreferences, onAdded: () -> Unit,
 ) {
-    val context = LocalContext.current
     val focus = LocalFocusManager.current
     val spacing = Downwind.spacing
     var typing by remember { mutableStateOf(false) }
@@ -129,91 +143,90 @@ internal fun HomeScreen(
         else if (!model.confirming && !started) review = null
     }
 
-    // While idle the wordmark and link group rest around the upper quarter; checking, a result and the keyboard bring it up.
+    // Until a video is found the wordmark and link group rest around the upper quarter; the keyboard lifts them only as
+    // far as it must. A result takes them to the top, where the wordmark moves into the bar beside the Status Center.
     val density = LocalDensity.current
     val keyboard = WindowInsets.isImeVisible
     val motion = LocalExperience.current.motion
-    val stage = homeStage(loading, model.lookup is Lookup.Ready || model.lookup is Lookup.Failed)
+    val stage = homeStage(loading, ready != null)
     var availablePx by remember { mutableFloatStateOf(0f) }
+    var restingPx by remember { mutableFloatStateOf(0f) }
     var groupPx by remember { mutableFloatStateOf(0f) }
+    val moveMillis = if (motion.animates) motionMillis(MotionTokens.SCREEN_TRANSITION, motion) else 0
     val top by animateDpAsState(
-        with(density) { homeTopSpace(stage, availablePx, groupPx, keyboard).toDp() },
-        if (motion.animates) tween(motionMillis(MotionTokens.SCREEN_TRANSITION, motion)) else snap(),
-        label = "homeTop",
+        with(density) { homeTopSpace(stage, restingPx, availablePx, groupPx).toDp() },
+        tween(moveMillis), label = "homeTop",
     )
+    // With a result the header closes up: less between its parts and nothing of its own above the link field.
+    val headerGap by animateDpAsState(if (ready != null) spacing.s else spacing.m, tween(moveMillis), label = "headerGap")
+    val headerTop by animateDpAsState(if (ready != null) 0.dp else spacing.s, tween(moveMillis), label = "headerTop")
+
+    val formatKind = ready?.let { rememberFormatKind(model, it.listing) }
+    // A new result, a cleared one and each kind of choice start at their top.
+    val pageScroll = key(ready?.listing?.videoId) { rememberScrollState() }
+    val listScroll = key(ready?.listing?.videoId, formatKind?.value) { rememberScrollState() }
 
     Column(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.weight(1f).fillMaxWidth().onSizeChanged { availablePx = it.height.toFloat() }
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = spacing.l, vertical = spacing.s),
-            verticalArrangement = Arrangement.spacedBy(spacing.m),
-        ) {
-            Column(
-                Modifier.padding(top = top).onSizeChanged { groupPx = it.height.toFloat() },
-                verticalArrangement = Arrangement.spacedBy(spacing.m),
-            ) {
-                Text(
-                    stringResource(R.string.brand_wordmark), style = MaterialTheme.typography.headlineMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = spacing.s).semantics { heading() },
-                )
-                LinkField(model, onTyping = { typing = it }, onGo = fetch)
-                Row(
-                    Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.s),
-                ) {
-                    // While a check runs, Cancel takes the place of Paste, so the one row holds both ways forward.
-                    if (loading) {
-                        TextButton(onClick = model::cancelFetch, modifier = Modifier.heightIn(min = MinTouchTarget)) {
-                            Icon(painterResource(R.drawable.ic_close), null, Modifier.padding(end = 8.dp).size(18.dp))
-                            Text(stringResource(R.string.home_cancel))
-                        }
-                    } else {
-                        // The clipboard is read here and nowhere else: only when this button is pressed.
-                        TextButton(
-                            onClick = {
-                                val clipboard = context.getSystemService(ClipboardManager::class.java)
-                                val item = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
-                                model.paste(item?.text ?: item?.uri?.toString())
-                            },
-                            modifier = Modifier.heightIn(min = MinTouchTarget),
-                        ) {
-                            Icon(painterResource(R.drawable.ic_content_paste), null, Modifier.padding(end = 8.dp).size(18.dp))
-                            Text(stringResource(R.string.home_paste))
-                        }
-                    }
-                    PrimaryButton(
-                        stringResource(R.string.home_check),
-                        onClick = { fetch() },
-                        enabled = !loading && model.url.isNotBlank(),
-                        busy = loading,
-                        busyText = stringResource(R.string.home_checking_button),
-                        quiet = ready != null,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val height = constraints.maxHeight
+            SideEffect {
+                availablePx = height.toFloat()
+                if (!keyboard) restingPx = height.toFloat()
             }
-            model.message?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-            when (val lookup = model.lookup) {
-                Lookup.Idle -> Unit
-                Lookup.Loading -> LoadingSkeleton()
-                is Lookup.Failed -> {
-                    Text(
-                        lookup.message,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                    OutlinedButton(onClick = { fetch() }) { Text(stringResource(R.string.home_retry)) }
-                }
-                is Lookup.Ready -> Video(model, lookup.listing)
+            Column(
+                Modifier.fillMaxSize().verticalScroll(pageScroll)
+                    .padding(start = spacing.l, end = spacing.l, top = headerTop, bottom = spacing.s),
+            ) {
+                PinnedAboveList(
+                    viewportPx = height - with(density) { headerTop.roundToPx() + spacing.s.roundToPx() },
+                    topPx = with(density) { top.roundToPx() },
+                    pinned = {
+                        Column(verticalArrangement = Arrangement.spacedBy(headerGap)) {
+                            LinkGroup(
+                                model, onTyping = { typing = it }, onFetch = fetch,
+                                gap = headerGap, moveMillis = moveMillis,
+                                // Only the resting arrangement is measured; a result's shorter group has no say in it.
+                                Modifier.padding(top = top).onSizeChanged {
+                                    if (stage != HomeStage.RESULT) groupPx = it.height.toFloat()
+                                },
+                            )
+                            model.message?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                            when (val lookup = model.lookup) {
+                                Lookup.Idle -> Unit
+                                Lookup.Loading -> LoadingSkeleton()
+                                is Lookup.Failed -> Text(
+                                    lookup.message,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                                is Lookup.Ready -> {
+                                    // Sets the link and its actions apart from what was found, quietly, in every theme.
+                                    HorizontalDivider(
+                                        thickness = Borders.hairline, color = Downwind.colors.hairline.copy(alpha = 0.7f),
+                                    )
+                                    VideoHeader(model, lookup.listing, checkNotNull(formatKind))
+                                }
+                            }
+                        }
+                    },
+                    list = {
+                        if (ready != null && formatKind != null && ready.listing.metadata.formats.isNotEmpty()) {
+                            // No scrollbar is drawn; a row cut off at the edge shows that there is more.
+                            Column(Modifier.padding(top = spacing.m).verticalScroll(listScroll)) {
+                                FormatList(model, ready.listing, formatKind.value)
+                            }
+                        }
+                    },
+                )
             }
         }
         if (ready != null && selected != null) SelectionBar(model, selected)
-        else if (preferences.tips && !loading) {
+        else if (preferences.tips) {
+            // Kept in place but unseen during a check, so that the group above does not move when it starts.
             HomeTip(
                 activity, typing = typing, lookupActive = loading, listingShown = ready != null,
-                modifier = Modifier.padding(horizontal = spacing.l).padding(bottom = spacing.m, top = spacing.xs),
+                modifier = Modifier.padding(horizontal = spacing.l).padding(bottom = spacing.m, top = spacing.xs)
+                    .then(if (loading) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier),
             )
         }
     }
@@ -255,6 +268,73 @@ internal fun HomeScreen(
     }
 }
 
+/** The name on Home: over the link while there is no result, in the top bar beside the Status Center with one. */
+@Composable
+internal fun HomeWordmark(modifier: Modifier = Modifier) {
+    Text(
+        stringResource(R.string.brand_wordmark), style = MaterialTheme.typography.headlineMedium,
+        textAlign = TextAlign.Center, modifier = modifier.semantics { heading() },
+    )
+}
+
+/** The wordmark, the link and what can be done with it: the part of Home that is always there. */
+@Composable
+private fun LinkGroup(
+    model: HomeViewModel, onTyping: (Boolean) -> Unit, onFetch: () -> Unit, gap: Dp, moveMillis: Int, modifier: Modifier,
+) {
+    val context = LocalContext.current
+    val spacing = Downwind.spacing
+    val loading = model.lookup == Lookup.Loading
+    Column(modifier) {
+        // With a result it leaves for the top bar, and the link field closes up over its place.
+        AnimatedVisibility(
+            visible = model.lookup !is Lookup.Ready,
+            enter = fadeIn(tween(moveMillis)) + expandVertically(tween(moveMillis)),
+            exit = fadeOut(tween(moveMillis)) + shrinkVertically(tween(moveMillis)),
+        ) {
+            HomeWordmark(Modifier.fillMaxWidth().padding(bottom = spacing.s + spacing.m))
+        }
+        LinkField(model, onTyping = onTyping, onGo = onFetch)
+        Row(
+            Modifier.fillMaxWidth().padding(top = gap).semantics { liveRegion = LiveRegionMode.Polite },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.s),
+        ) {
+            // While a check runs, Cancel takes the place of Paste, so the one row holds both ways forward.
+            if (loading) {
+                TextButton(onClick = model::cancelFetch, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+                    Icon(painterResource(R.drawable.ic_close), null, Modifier.padding(end = 8.dp).size(18.dp))
+                    Text(stringResource(R.string.home_cancel))
+                }
+            } else {
+                // The clipboard is read here and nowhere else: only when this button is pressed.
+                TextButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        val item = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+                        model.paste(item?.text ?: item?.uri?.toString())
+                    },
+                    modifier = Modifier.heightIn(min = MinTouchTarget),
+                ) {
+                    Icon(painterResource(R.drawable.ic_content_paste), null, Modifier.padding(end = 8.dp).size(18.dp))
+                    Text(stringResource(R.string.home_paste))
+                }
+            }
+            // After a failed check that another try could pass, this button says Retry. Any change of the link
+            // drops the failure, so Retry never checks a link other than the one that failed.
+            val retry = (model.lookup as? Lookup.Failed)?.retryable == true
+            PrimaryButton(
+                stringResource(if (retry) R.string.home_retry else R.string.home_check),
+                onClick = onFetch,
+                enabled = !loading && model.url.isNotBlank(),
+                busy = loading,
+                busyText = stringResource(R.string.home_checking_button),
+                quiet = model.lookup is Lookup.Ready,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
 @Composable
 private fun LinkField(model: HomeViewModel, onTyping: (Boolean) -> Unit, onGo: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
@@ -287,9 +367,41 @@ private fun LinkField(model: HomeViewModel, onTyping: (Boolean) -> Unit, onGo: (
     )
 }
 
-/** What was found, then the choices. The header appears with a short fade; the formats are there at once. */
+/** How much room the list of choices needs to scroll on its own, at the ordinary text size. */
+private val MIN_LIST = 180.dp
+
+/**
+ * [pinned] over [list]. While at least [MIN_LIST] is left under [pinned] in [viewportPx], the list takes exactly that and
+ * scrolls by itself, so everything above it stays put. Otherwise (keyboard, landscape, a short window, large text) the
+ * list is laid out at its full length and the page around both scrolls as one, so nothing is ever out of reach. Neither
+ * is recreated between the two, so the link field keeps its focus. [topPx], the space still animating away above the
+ * group, does not count against the list.
+ */
 @Composable
-private fun Video(model: HomeViewModel, listing: YouTubeListing) {
+private fun PinnedAboveList(viewportPx: Int, topPx: Int, pinned: @Composable () -> Unit, list: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val minList = with(density) { (MIN_LIST * maxOf(1f, density.fontScale)).roundToPx() }
+    Layout(contents = listOf(pinned, list)) { (above, below), constraints ->
+        val loose = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
+        val head = above.map { it.measure(loose) }
+        val headHeight = head.sumOf { it.height }
+        val room = viewportPx - (headHeight - topPx)
+        val rest = below.map {
+            // A finite height far beyond any list lets a scrolling column take its full length.
+            it.measure(constraints.copy(minHeight = 0, maxHeight = if (room >= minList) {
+                maxOf(minList, viewportPx - headHeight)
+            } else 100_000))
+        }
+        layout(constraints.maxWidth, headHeight + rest.sumOf { it.height }) {
+            head.forEach { it.place(0, 0) }
+            rest.forEach { it.place(0, headHeight) }
+        }
+    }
+}
+
+/** What was found and what kind of choice to show. The header appears with a short fade. */
+@Composable
+private fun VideoHeader(model: HomeViewModel, listing: YouTubeListing, kind: MutableState<Kind>) {
     val experience = LocalExperience.current
     val metadata = listing.metadata
     Appear(MotionTokens.METADATA_APPEAR, key = listing.videoId) { MediaHeader(listing, 120.dp) }
@@ -305,30 +417,52 @@ private fun Video(model: HomeViewModel, listing: YouTubeListing) {
         } else ""
         Hint(pluralStringResource(R.plurals.format_count, count, count) + source)
     }
-    FormatPicker(model, listing)
+    FormatKindSelector(model, listing, kind)
 }
 
-/** The current choice and the way on, pinned above the dock so it never needs scrolling to. */
+/**
+ * The current choice and the way on: a panel of its own above the dock, so it never needs scrolling to and nothing
+ * scrolls behind it. A raised fill and a hairline set it apart from the choices, in every theme. With large text the
+ * button goes under the choice, so that neither is squeezed.
+ */
 @Composable
 private fun SelectionBar(model: HomeViewModel, selected: YouTubeFormat) {
     val spacing = Downwind.spacing
     val terminology = LocalExperience.current.terminology
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = spacing.l, vertical = spacing.s),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.m),
-    ) {
-        Column(Modifier.weight(1f)) {
+    val shape = RoundedCornerShape(Radii.large)
+    val panel = Modifier.fillMaxWidth().padding(horizontal = spacing.l, vertical = spacing.xs)
+        .clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
+        .border(Borders.hairline, Downwind.colors.hairline, shape)
+        .padding(start = spacing.m, end = spacing.s, top = spacing.s, bottom = spacing.s)
+    val choice: @Composable (Modifier) -> Unit = {
+        Column(it) {
             Text(formatTitle(selected, terminology), style = MaterialTheme.typography.titleSmall)
             Hint(sizeText(selected))
         }
+    }
+    val review: @Composable (Modifier) -> Unit = {
         PrimaryButton(
             stringResource(R.string.home_review),
             onClick = model::requestConfirmation,
             enabled = model.queue.ready,
+            modifier = it,
         )
     }
+    if (LocalDensity.current.fontScale >= STACKED_PANEL_FONT_SCALE) {
+        Column(panel, verticalArrangement = Arrangement.spacedBy(spacing.s)) {
+            choice(Modifier)
+            review(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(panel, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.m)) {
+            choice(Modifier.weight(1f))
+            review(Modifier)
+        }
+    }
 }
+
+/** From this text size on, the selection panel is too narrow for the choice and the button side by side. */
+private const val STACKED_PANEL_FONT_SCALE = 1.3f
 
 /**
  * A provisional outline of the video information and the quality choices while the check runs: plain shapes, no text,

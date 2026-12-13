@@ -109,7 +109,7 @@
     <string name="tip_check">Check URL only looks up the video. Nothing downloads until you confirm.</string>
     <string name="tip_saved">Finished files are in Downloads/Downwind on this device.</string>
     <string name="tip_profiles">Change how much detail you see under Extras. Your queue and history stay as they are.</string>
-    <string name="tip_more_options">After checking a link, More options for this download shows other formats without changing your profile.</string>
+    <string name="tip_more_options">After checking a link, More options for this download shows other formats.</string>
     <string name="tip_alternatives">Other formats under a quality lists the codecs and audio you can pick instead.</string>
     <string name="tip_terminology">Settings lets you choose friendly or technical quality names.</string>
     <string name="tip_streams">The review before a download shows its stream IDs and average bitrate.</string>
@@ -345,6 +345,7 @@
 
     <!-- Downloads: Queue -->
     <string name="dialog_keep">Keep</string>
+    <string name="dialog_ok">OK</string>
     <string name="queue_empty_title">The queue is empty</string>
     <string name="queue_empty_hint">Videos you add appear here.</string>
     <string name="queue_empty_action">Add a video</string>
@@ -423,7 +424,7 @@
     <string name="history_empty_title">No downloads yet</string>
     <string name="history_empty_hint">Completed downloads appear here.</string>
     <string name="history_remove_title">Remove from history?</string>
-    <string name="history_remove_text">%1$s\n\nOnly this record is removed. The file stays in Downloads/Downwind.</string>
+    <string name="history_remove_text">%1$s\n\nOnly this record is removed. The file stays where it is.</string>
     <string name="history_remove">Remove from history</string>
     <string name="history_open">Open</string>
     <string name="history_share">Share</string>
@@ -451,7 +452,17 @@
     <string name="history_delete_gone">The file was already gone.</string>
     <string name="history_delete_foreign">The file was renamed, moved or replaced, so it was not deleted.</string>
     <string name="history_delete_failed">Could not delete the file. Nothing was changed.</string>
+    <string name="history_delete_unchecked">Downwind cannot confirm that this is the file it saved, so it was not deleted.</string>
+    <string name="history_delete_unverified">Downwind could not check the file\'s contents, so nothing was deleted.</string>
+    <string name="history_delete_checking">Checking the file before deleting…</string>
+    <string name="history_delete_unchecked_title">Delete this file yourself</string>
+    <string name="history_delete_unchecked_text">Downwind has no content check for %1$s, so it cannot confirm that the file on this device is still the one it saved, and will not delete it. Downloads made with an earlier version have no check.\n\nDelete it with your file manager, in Downloads/Downwind. Remove takes only the entry out of History.</string>
     <string name="history_delete_cancelled">Nothing was deleted.</string>
+    <string name="history_deleted_unrecorded">File deleted from this device, but History could not be updated.</string>
+    <string name="history_remove_failed">Could not remove the entry from history.</string>
+    <string name="history_open_unavailable">File unavailable. Downwind cannot find or open it.</string>
+    <string name="history_changed">Changed outside Downwind</string>
+    <string name="history_changed_detail">The file was renamed, moved or replaced. Open and Share use it as it is now. Delete from device is unavailable.</string>
     <string name="history_missing">File unavailable</string>
     <string name="history_missing_detail">Downwind cannot find or open it. It may have been deleted, moved or renamed, or Android may no longer let Downwind see it. Open, Share and Delete from device are unavailable.</string>
     <string name="history_unverified">Could not verify</string>
@@ -460,6 +471,7 @@
     <string name="group_yesterday">Yesterday</string>
     <string name="group_this_week">Earlier this week</string>
     <string name="group_earlier">Earlier</string>
+    <string name="library_no_app">No app on this device can open this file.</string>
     <string name="library_open_failed">Android could not open this file. It may have been moved or deleted.</string>
 
     <!-- About, Privacy Policy and Licenses -->

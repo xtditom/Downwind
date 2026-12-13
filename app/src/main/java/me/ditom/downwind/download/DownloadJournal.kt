@@ -335,6 +335,8 @@ internal interface PublicationCheck {
         data class Committed(val displayName: String?, val mimeType: String?, val verified: Boolean) : State
         data object Pending : State
         data object Missing : State
+        /** MediaStore gave no answer: nothing is known, so nothing may be forgotten. */
+        data object Unknown : State
     }
 
     fun state(uri: String, bytes: Long?, sha256: String?): State
@@ -356,8 +358,11 @@ internal interface PublicationCheck {
 internal fun removePublication(check: PublicationCheck, record: DownloadRecord): DownloadRecord? {
     val uri = record.pendingUri
     val removed = when {
-        uri != null -> check.state(uri, record.outputBytes, record.outputSha256) !is PublicationCheck.State.Pending ||
-            check.removePending(uri)
+        uri != null -> when (check.state(uri, record.outputBytes, record.outputSha256)) {
+            PublicationCheck.State.Pending -> check.removePending(uri)
+            PublicationCheck.State.Unknown -> false
+            else -> true
+        }
         record.publishStartedAtSeconds != null -> check.removeOrphans(record.displayName, record.publishStartedAtSeconds)
         else -> true
     }
@@ -392,7 +397,10 @@ internal fun recoverDownloads(
                 saved += entry
                 continue
             }
-            if (record.pendingUri != null || record.publishStartedAtSeconds != null) {
+            // Without an answer the publication stays recorded and the next start asks again.
+            if (state != PublicationCheck.State.Unknown &&
+                (record.pendingUri != null || record.publishStartedAtSeconds != null)
+            ) {
                 next = removePublication(check, record) ?: next
             }
             next = when (next.phase) {
@@ -413,6 +421,8 @@ internal fun recoverDownloads(
             if (next != record) journal.save(next)
         } catch (_: IOException) {
             // Keep the existing record for the next attempt rather than losing the user's data.
+        } catch (_: RuntimeException) {
+            // MediaStore failing for one job must not stop the others from being recovered.
         }
     }
     return saved

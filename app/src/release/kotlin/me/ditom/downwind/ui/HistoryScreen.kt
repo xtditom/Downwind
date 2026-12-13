@@ -25,8 +25,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +67,7 @@ import me.ditom.downwind.presentation.groupHistory
 import me.ditom.downwind.presentation.historyActions
 import me.ditom.downwind.presentation.historyStamp
 import me.ditom.downwind.presentation.storedFormat
+import me.ditom.downwind.storage.FileState
 import me.ditom.downwind.ui.components.DetailsDisclosure
 import me.ditom.downwind.ui.components.FormatMeta
 import me.ditom.downwind.ui.components.LocalThumbnailsEnabled
@@ -139,7 +144,16 @@ internal fun HistoryScreen(activity: ComponentActivity, model: LibraryViewModel,
             onDismiss = { removing = null },
         )
     }
-    history.firstOrNull { it.id == deleting }?.let { entry ->
+    // Without a saved fingerprint the app will not delete: say so, and how to do it, instead of asking to confirm.
+    history.firstOrNull { it.id == deleting && it.sha256 == null }?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.history_delete_unchecked_title)) },
+            text = { Text(stringResource(R.string.history_delete_unchecked_text, entry.displayName)) },
+            confirmButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.dialog_ok)) } },
+        )
+    }
+    history.firstOrNull { it.id == deleting && it.sha256 != null }?.let { entry ->
         // Off unless the user turns it on, and only offered where a redownload could work (a trustworthy video ID).
         var keep by rememberSaveable(entry.id) { mutableStateOf(false) }
         val canKeep = sourceLink(entry.source) != null
@@ -174,11 +188,13 @@ private fun HistoryRow(
     onRemove: () -> Unit, onDelete: () -> Unit, onRedownload: () -> Unit,
 ) {
     val deleted = entry.deleted
-    val missing = entry.id in model.missing && !deleted
+    val file = if (deleted) null else model.files[entry.id]
+    val missing = file == FileState.UNAVAILABLE
+    val changed = file == FileState.CHANGED
     val experience = LocalExperience.current
     val facts = remember(experience.profile) { cardFacts(experience.profile) }
     val stored = remember(entry.format) { storedFormat(entry.format) }
-    val available = historyActions(missing, deleted, entry.source)
+    val available = historyActions(missing, deleted, entry.source, changed)
     val spacing = Downwind.spacing
     val title = entry.title
     // What a screen reader says about this row's actions: the title alone repeats when one video is saved twice.
@@ -203,6 +219,8 @@ private fun HistoryRow(
                     StateChip(R.drawable.ic_status_unknown, stringResource(R.string.history_deleted_chip), Downwind.colors.unknown)
                 } else if (missing) {
                     StateChip(R.drawable.ic_status_problem, stringResource(R.string.history_missing), Downwind.colors.error)
+                } else if (changed) {
+                    StateChip(R.drawable.ic_status_attention, stringResource(R.string.history_changed), Downwind.colors.warning)
                 } else if (!entry.verified) {
                     StateChip(R.drawable.ic_status_attention, stringResource(R.string.history_unverified), Downwind.colors.warning)
                 }
@@ -210,7 +228,12 @@ private fun HistoryRow(
         }
         if (deleted) Hint(stringResource(R.string.history_deleted_detail))
         else if (missing) Hint(stringResource(R.string.history_missing_detail))
+        else if (changed) Hint(stringResource(R.string.history_changed_detail))
         else if (!entry.verified) Hint(stringResource(R.string.history_unverified_detail))
+        if (entry.id in model.verifying) Text(
+            stringResource(R.string.history_delete_checking), style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
         DetailsDisclosure(
             entry.id, subject, historyLines(facts.disclosed, stored).map { historyLineText(it, entry, stored, detail = true) },
         )
@@ -228,7 +251,9 @@ private fun HistoryRow(
                 open, stringResource(R.string.action_for, open, subject), enabled = available.primaryEnabled, filled = true,
                 onClick = {
                     if (available.primary == HistoryPrimary.REDOWNLOAD) onRedownload()
-                    else start(activity, model, Intent(Intent.ACTION_VIEW).setDataAndType(entry.uri.toUri(), entry.mimeType))
+                    else model.withFile(entry) {
+                        start(activity, model, Intent(Intent.ACTION_VIEW).setDataAndType(entry.uri.toUri(), entry.mimeType))
+                    }
                 },
             )
             // Remove forgets the entry only; the file stays. Deleting the file is a different, confirmed action under More.
@@ -245,7 +270,7 @@ private fun HistoryRow(
                         // The chooser grants the receiving app read access through the clip data.
                         send.clipData = ClipData.newRawUri(null, uri)
                         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        start(activity, model, Intent.createChooser(send, null))
+                        model.withFile(entry) { start(activity, model, Intent.createChooser(send, null)) }
                     },
                     MenuEntry(copy, stringResource(R.string.action_for, copy, subject), available.copyLink) {
                         model.copyLink(entry.source)
@@ -285,7 +310,7 @@ private fun start(activity: ComponentActivity, model: LibraryViewModel, intent: 
     try {
         activity.startActivity(intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     } catch (_: ActivityNotFoundException) {
-        model.openFailed()
+        model.noAppToOpen()
     } catch (_: SecurityException) {
         model.openFailed()
     }

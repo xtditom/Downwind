@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,36 +50,47 @@ import me.ditom.downwind.ui.components.choiceRow
 import me.ditom.downwind.ui.theme.Downwind
 import me.ditom.downwind.ui.theme.MotionTokens
 
-private enum class Kind { VIDEO, AUDIO }
+internal enum class Kind { VIDEO, AUDIO }
+
+/** Which of the two lists is shown. It opens on the preselected choice's kind and remembers where the user went. */
+@Composable
+internal fun rememberFormatKind(model: HomeViewModel, listing: YouTubeListing): MutableState<Kind> {
+    val state = rememberSaveable(listing.videoId) {
+        mutableStateOf(if (model.selected != null && model.selected?.videoCodec == null) Kind.AUDIO else Kind.VIDEO)
+    }
+    val formats = listing.metadata.formats
+    if (formats.none { it.videoCodec != null }) state.value = Kind.AUDIO
+    else if (formats.none { it.videoCodec == null }) state.value = Kind.VIDEO
+    return state
+}
+
+/** Video or Audio only, where the listing has both. It stays put while the choices below it scroll. */
+@Composable
+internal fun FormatKindSelector(model: HomeViewModel, listing: YouTubeListing, kind: MutableState<Kind>) {
+    val formats = listing.metadata.formats
+    if (formats.any { it.videoCodec != null } && formats.any { it.videoCodec == null }) {
+        SegmentedControl(
+            options = Kind.entries,
+            selected = kind.value,
+            label = { stringResource(if (it == Kind.VIDEO) R.string.format_video else R.string.format_audio) },
+            onSelect = { kind.value = it; model.selectKind(it == Kind.AUDIO) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
 
 /**
- * The choices of one listing, grouped by quality, with Video and Audio only kept apart. How much each row says
- * follows the profile; the choices and their order are the same in all three.
+ * The choices of one listing and kind, grouped by quality. How much each row says follows the profile; the choices and
+ * their order are the same in all three.
  */
 @Composable
-internal fun FormatPicker(model: HomeViewModel, listing: YouTubeListing) {
+internal fun FormatList(model: HomeViewModel, listing: YouTubeListing, kind: Kind) {
     val experience = LocalExperience.current
     val spacing = Downwind.spacing
     val shown = details(experience.profile, model.temporaryAdvanced)
     val formats = listing.metadata.formats
-    val groups = formatGroups(formats)
-    val (video, audio) = groups.partition { it.height != null }
-    // Opens on the kind of the preselected choice, and remembers where the user went.
-    var kind by rememberSaveable(listing.videoId) {
-        mutableStateOf(if (model.selected != null && model.selected?.videoCodec == null) Kind.AUDIO else Kind.VIDEO)
-    }
-    if (video.isEmpty()) kind = Kind.AUDIO
-    if (audio.isEmpty()) kind = Kind.VIDEO
+    val (video, audio) = formatGroups(formats).partition { it.height != null }
     Column(verticalArrangement = Arrangement.spacedBy(spacing.s)) {
-        if (video.isNotEmpty() && audio.isNotEmpty()) {
-            SegmentedControl(
-                options = Kind.entries,
-                selected = kind,
-                label = { stringResource(if (it == Kind.VIDEO) R.string.format_video else R.string.format_audio) },
-                onSelect = { kind = it; model.selectKind(it == Kind.AUDIO) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(spacing.s)) {
             (if (kind == Kind.VIDEO) video else audio).forEach { Group(model, it, shown) }
         }
