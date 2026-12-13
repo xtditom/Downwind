@@ -11,6 +11,7 @@ import me.ditom.downwind.ExperienceProfile
 import me.ditom.downwind.MotionChoice
 import me.ditom.downwind.R
 import me.ditom.downwind.Terminology
+import me.ditom.downwind.presentation.offersTerminologyChoice
 import me.ditom.downwind.ui.components.LocalHaptics
 import me.ditom.downwind.ui.components.SegmentedControl
 import me.ditom.downwind.ui.theme.Downwind
@@ -55,13 +56,17 @@ internal fun ExperienceSettings(preferences: AppPreferences, resetOpen: Boolean,
                 summary = profileText(R.string.settings_tips_hint, R.string.settings_tips_hint_detailed),
             )
             FlowSwitchRow(
-                stringResource(R.string.settings_thumbnails), preferences.thumbnails, { preferences.thumbnails = it },
-                summary = profileText(R.string.settings_thumbnails_hint_simple, R.string.settings_thumbnails_hint),
+                profileText(R.string.settings_thumbnails_simple, R.string.settings_thumbnails),
+                preferences.thumbnails, { preferences.thumbnails = it },
+                summary = profileText(
+                    R.string.settings_thumbnails_hint_simple, R.string.settings_thumbnails_hint,
+                    R.string.settings_thumbnails_hint_full,
+                ),
             )
         }
 
         SettingsGroup(stringResource(R.string.settings_group_format)) {
-            if (profile == ExperienceProfile.SIMPLE) {
+            if (!offersTerminologyChoice(profile)) {
                 // Simple always uses friendly names; the stored choice is kept for when Advanced or Full is chosen.
                 Hint(stringResource(R.string.settings_terminology_simple))
             } else {

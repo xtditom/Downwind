@@ -141,13 +141,6 @@ internal val ExperienceProfile.title
         ExperienceProfile.FULL -> R.string.profile_full
     }
 
-internal val ExperienceProfile.detail
-    get() = when (this) {
-        ExperienceProfile.SIMPLE -> R.string.profile_simple_detail
-        ExperienceProfile.ADVANCED -> R.string.profile_advanced_detail
-        ExperienceProfile.FULL -> R.string.profile_full_detail
-    }
-
 /** The three-line comparison shown on the Welcome screen. */
 private val ExperienceProfile.lines
     get() = when (this) {

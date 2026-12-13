@@ -12,7 +12,8 @@ import me.ditom.downwind.presentation.StatusLevel
 import me.ditom.downwind.presentation.UpdateCheckRecord
 import me.ditom.downwind.presentation.classifyNetwork
 import me.ditom.downwind.presentation.destination
-import me.ditom.downwind.presentation.showsStatusDetail
+import me.ditom.downwind.presentation.StatusRow
+import me.ditom.downwind.presentation.showsStatusWord
 import me.ditom.downwind.presentation.statusReport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -158,9 +159,22 @@ class StatusReportTest {
     }
 
     @Test
-    fun onlyAdvancedAndFullShowTheShortStatusWords() {
-        assertFalse(showsStatusDetail(ExperienceProfile.SIMPLE))
-        assertTrue(showsStatusDetail(ExperienceProfile.ADVANCED))
-        assertTrue(showsStatusDetail(ExperienceProfile.FULL))
+    fun advancedAndFullShowEveryStatusWord() {
+        for (profile in listOf(ExperienceProfile.ADVANCED, ExperienceProfile.FULL)) {
+            for (component in StatusComponent.entries) for (level in StatusLevel.entries) {
+                assertTrue(showsStatusWord(profile, StatusRow(component, level, StatusDetail.WORKING)))
+            }
+        }
+    }
+
+    @Test
+    fun simpleShowsAWordOnlyWhereANetworkOrEngineRowNeedsALook() {
+        val needsALook = setOf(StatusLevel.ATTENTION, StatusLevel.PROBLEM, StatusLevel.UNKNOWN)
+        for (component in StatusComponent.entries) for (level in StatusLevel.entries) {
+            assertEquals(
+                "$component $level", component != StatusComponent.APP && level in needsALook,
+                showsStatusWord(ExperienceProfile.SIMPLE, StatusRow(component, level, StatusDetail.WORKING)),
+            )
+        }
     }
 }

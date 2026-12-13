@@ -88,6 +88,8 @@ import me.ditom.downwind.R
 import me.ditom.downwind.engine.YouTubeFormat
 import me.ditom.downwind.engine.YouTubeListing
 import me.ditom.downwind.presentation.details
+import me.ditom.downwind.presentation.showsOptionCount
+import me.ditom.downwind.presentation.showsSourceFormatCount
 import me.ditom.downwind.ui.components.Appear
 import me.ditom.downwind.ui.components.PrimaryButton
 import me.ditom.downwind.ui.theme.Downwind
@@ -295,12 +297,14 @@ private fun Video(model: HomeViewModel, listing: YouTubeListing) {
         Text(stringResource(R.string.home_no_formats))
         return
     }
-    val count = metadata.formats.size
-    val options = pluralStringResource(R.plurals.format_count, count, count) +
-        if (details(experience.profile, model.temporaryAdvanced).codecs) {
+    val shown = details(experience.profile, model.temporaryAdvanced)
+    if (showsOptionCount(shown)) {
+        val count = metadata.formats.size
+        val source = if (showsSourceFormatCount(shown)) {
             " " + pluralStringResource(R.plurals.format_extracted, metadata.formatCount, metadata.formatCount)
         } else ""
-    Hint(options)
+        Hint(pluralStringResource(R.plurals.format_count, count, count) + source)
+    }
     FormatPicker(model, listing)
 }
 

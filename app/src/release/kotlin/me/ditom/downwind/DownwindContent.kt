@@ -283,6 +283,7 @@ private fun Shell(
     // The strip points at the queue, so it is hidden while the queue itself is what is on screen.
     val queueShown = shell.primary == Primary.DOWNLOADS && (shell.tab ?: defaultTab(library.queue)) == DownloadsTab.QUEUE
     val strip = active?.takeIf { stripVisible(true, primaryShown, queueShown) }
+    val stripMerges = library.queue.items.any { it.record.id == strip?.id && it.record.streams.size > 1 }
     // The dock gives way to the keyboard so the link field and its button stay in view.
     val keyboard = WindowInsets.isImeVisible
     // Closing Extras by itself puts focus back on the dock's Extras item.
@@ -364,7 +365,7 @@ private fun Shell(
                         // A passing notice sits above the strip and the dock; with the keyboard up it rides above the keyboard.
                         NoticeBar(home.notice, home::noticeEnded, if (keyboard) Modifier.imePadding() else Modifier)
                         if (showDock) {
-                            strip?.let { ActiveDownloadStrip(it, openQueue) }
+                            strip?.let { ActiveDownloadStrip(it, stripMerges, openQueue) }
                             FloatingDock(shell.primary, jobs, dock)
                         }
                     }
@@ -414,7 +415,7 @@ private fun Shell(
                         // With a side rail the notice and the strip sit under the content, where a bottom dock would have had them.
                         if (rail) {
                             NoticeBar(home.notice, home::noticeEnded)
-                            strip?.let { ActiveDownloadStrip(it, openQueue) }
+                            strip?.let { ActiveDownloadStrip(it, stripMerges, openQueue) }
                         }
                     }
                 }

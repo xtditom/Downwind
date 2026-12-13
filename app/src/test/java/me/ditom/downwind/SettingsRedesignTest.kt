@@ -3,7 +3,18 @@ package me.ditom.downwind
 import android.content.SharedPreferences
 import androidx.compose.ui.unit.dp
 import me.ditom.downwind.presentation.SettingsCategory
+import me.ditom.downwind.presentation.DirectoryLine
+import me.ditom.downwind.presentation.collapsesColourOptions
+import me.ditom.downwind.presentation.details
+import me.ditom.downwind.presentation.directoryLines
 import me.ditom.downwind.presentation.forProfile
+import me.ditom.downwind.presentation.marksRecommended
+import me.ditom.downwind.presentation.offersMoreOptions
+import me.ditom.downwind.presentation.offersTerminologyChoice
+import me.ditom.downwind.presentation.showsColourValue
+import me.ditom.downwind.presentation.showsOptionCount
+import me.ditom.downwind.presentation.showsSourceFormatCount
+import me.ditom.downwind.presentation.terminology
 import me.ditom.downwind.presentation.SettingsNav
 import me.ditom.downwind.ui.theme.ColorMath
 import me.ditom.downwind.ui.theme.Spacing
@@ -153,6 +164,60 @@ class SettingsRedesignTest {
     @Test
     fun everySettingsCategoryIsListedOnce() {
         assertEquals(listOf("APPEARANCE", "EXPERIENCE", "ENGINE"), SettingsCategory.entries.map { it.name })
+    }
+
+    @Test
+    fun simpleReadsOneDirectoryLineAndTheOthersTwo() {
+        val simple = ExperienceProfile.SIMPLE
+        assertEquals(listOf(DirectoryLine.SUMMARY), directoryLines(simple, SettingsCategory.APPEARANCE, false))
+        assertEquals(listOf(DirectoryLine.DESCRIPTION), directoryLines(simple, SettingsCategory.EXPERIENCE, false))
+        assertEquals(listOf(DirectoryLine.DESCRIPTION), directoryLines(simple, SettingsCategory.ENGINE, false))
+        assertEquals(listOf(DirectoryLine.UPDATE_NOTICE), directoryLines(simple, SettingsCategory.ENGINE, true))
+        // A found engine update changes the engine row only.
+        assertEquals(listOf(DirectoryLine.SUMMARY), directoryLines(simple, SettingsCategory.APPEARANCE, true))
+        for (profile in listOf(ExperienceProfile.ADVANCED, ExperienceProfile.FULL)) {
+            for (category in SettingsCategory.entries) for (update in listOf(false, true)) {
+                assertEquals(listOf(DirectoryLine.DESCRIPTION, DirectoryLine.SUMMARY), directoryLines(profile, category, update))
+            }
+        }
+    }
+
+    @Test
+    fun recommendedIsMarkedOnlyWhereThereIsSomethingToCompare() {
+        val simple = details(ExperienceProfile.SIMPLE)
+        val opened = details(ExperienceProfile.SIMPLE, temporaryAdvanced = true)
+        // Simple's listed recommendations (one video row, or M4A and OGG audio) say nothing beside hidden
+        // alternatives; a kept alternative among them makes the label useful.
+        assertFalse(marksRecommended(simple, choices = 3, otherListed = false))
+        assertTrue(marksRecommended(simple, choices = 3, otherListed = true))
+        assertTrue(marksRecommended(opened, choices = 3, otherListed = false))
+        for (profile in listOf(ExperienceProfile.ADVANCED, ExperienceProfile.FULL)) {
+            assertTrue(marksRecommended(details(profile), choices = 2, otherListed = false))
+            assertFalse(marksRecommended(details(profile), choices = 1, otherListed = false))
+        }
+    }
+
+    @Test
+    fun theOptionCountFollowsWhatCanBeListed() {
+        assertFalse(showsOptionCount(details(ExperienceProfile.SIMPLE)))
+        assertTrue(showsOptionCount(details(ExperienceProfile.SIMPLE, temporaryAdvanced = true)))
+        assertTrue(showsOptionCount(details(ExperienceProfile.ADVANCED)))
+        assertFalse(showsSourceFormatCount(details(ExperienceProfile.SIMPLE, temporaryAdvanced = true)))
+        assertFalse(showsSourceFormatCount(details(ExperienceProfile.ADVANCED)))
+        assertTrue(showsSourceFormatCount(details(ExperienceProfile.FULL)))
+    }
+
+    @Test
+    fun theNamedControlRulesBelongToTheRightProfiles() {
+        for (profile in ExperienceProfile.entries) {
+            val simple = profile == ExperienceProfile.SIMPLE
+            assertEquals(simple, offersMoreOptions(profile))
+            assertEquals(simple, collapsesColourOptions(profile))
+            assertEquals(!simple, showsColourValue(profile))
+            assertEquals(!simple, offersTerminologyChoice(profile))
+            // The choice is offered exactly where it is honoured.
+            assertEquals(!simple, terminology(profile, Terminology.TECHNICAL) == Terminology.TECHNICAL)
+        }
     }
 
     @Test

@@ -1,5 +1,6 @@
 package me.ditom.downwind.ui
 
+import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -33,7 +34,9 @@ import me.ditom.downwind.MotionChoice
 import me.ditom.downwind.R
 import me.ditom.downwind.presentation.SettingsCategory
 import me.ditom.downwind.ThemeChoice
+import me.ditom.downwind.presentation.DirectoryLine
 import me.ditom.downwind.presentation.animates
+import me.ditom.downwind.presentation.directoryLines
 import me.ditom.downwind.presentation.motionMillis
 import me.ditom.downwind.ui.components.nameRes
 import me.ditom.downwind.ui.theme.Downwind
@@ -59,11 +62,11 @@ private val SettingsCategory.icon
         SettingsCategory.ENGINE -> R.drawable.ic_status_engine
     }
 
-/** The description under a directory row: plain for Simple, a little more exact for Advanced and Full. */
+/** The description under a directory row. Simple has its own wording where [directoryLines] shows one. */
 @Composable
 private fun SettingsCategory.about() = when (this) {
-    SettingsCategory.APPEARANCE ->
-        profileText(R.string.settings_appearance_about_simple, R.string.settings_appearance_about)
+    // Simple reads the current choices here instead.
+    SettingsCategory.APPEARANCE -> stringResource(R.string.settings_appearance_about)
     SettingsCategory.EXPERIENCE ->
         profileText(R.string.settings_experience_about_simple, R.string.settings_experience_about)
     SettingsCategory.ENGINE -> profileText(R.string.settings_engine_about_simple, R.string.settings_engine_about)
@@ -120,12 +123,24 @@ private fun SettingsDirectory(model: EngineViewModel, preferences: AppPreference
             Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(spacing.page),
             verticalArrangement = Arrangement.spacedBy(spacing.s + spacing.rowExtra),
         ) {
+            val profile = LocalExperience.current.profile
             SettingsCategory.entries.forEach { category ->
+                val lines = directoryLines(profile, category, model.availableUpdate != null)
+                // Simple's one line is drawn as a description; only an update notice takes the stronger summary style.
+                val alone = lines.size == 1
                 SettingsDirectoryRow(
                     icon = category.icon,
                     title = stringResource(category.title),
-                    description = category.about(),
-                    summary = summary(category, model, preferences),
+                    description = when {
+                        DirectoryLine.DESCRIPTION in lines -> category.about()
+                        alone && DirectoryLine.SUMMARY in lines -> summary(category, model, preferences)
+                        else -> null
+                    },
+                    summary = when {
+                        DirectoryLine.UPDATE_NOTICE in lines -> stringResource(R.string.status_detail_update)
+                        !alone && DirectoryLine.SUMMARY in lines -> summary(category, model, preferences)
+                        else -> null
+                    },
                     onClick = { onOpen(category) },
                 )
             }
@@ -133,17 +148,21 @@ private fun SettingsDirectory(model: EngineViewModel, preferences: AppPreference
     }
 }
 
-/** The current choices of a category, in one line. */
+/** The current choices of a category, in one line. With dynamic colours on, the wallpaper is the accent, so it says so. */
 @Composable
 private fun summary(category: SettingsCategory, model: EngineViewModel, preferences: AppPreferences): String =
     when (category) {
         SettingsCategory.APPEARANCE -> {
             val appearance = preferences.appearance
-            stringResource(
-                R.string.settings_appearance_summary,
-                stringResource(appearance.theme.nameRes()),
-                stringResource(appearance.accent.nameRes()),
-                stringResource(appearance.density.nameRes()),
+            val dynamic = appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            profileText(
+                R.string.settings_appearance_summary_simple, R.string.settings_appearance_summary,
+                args = arrayOf(
+                    stringResource(appearance.theme.nameRes()),
+                    if (dynamic) profileText(R.string.settings_summary_wallpaper, R.string.settings_dynamic)
+                    else stringResource(appearance.accent.nameRes()),
+                    stringResource(appearance.density.nameRes()),
+                ),
             )
         }
         SettingsCategory.EXPERIENCE -> stringResource(

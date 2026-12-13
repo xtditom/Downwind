@@ -48,6 +48,7 @@ import me.ditom.downwind.presentation.UpdateState
 import me.ditom.downwind.presentation.engineActions
 import me.ditom.downwind.presentation.engineSnapshot
 import me.ditom.downwind.presentation.recoveryState
+import me.ditom.downwind.presentation.showsRecoveryPanel
 import me.ditom.downwind.presentation.showsCheckDetails
 import me.ditom.downwind.presentation.showsSafeguards
 import me.ditom.downwind.presentation.showsVersionRail
@@ -81,8 +82,9 @@ internal fun EngineSettings(model: EngineViewModel) {
         SettingsGroup(stringResource(R.string.settings_group_updates)) {
             UpdatesPanel(model, state, actions, record, installable)
         }
-        SettingsGroup(stringResource(R.string.engine_group_recovery)) {
-            RecoveryPanel(model, recoveryState(installed?.bundled, downloading, model.busy), actions.canRecover)
+        val recovery = recoveryState(installed?.bundled, downloading, model.busy)
+        if (showsRecoveryPanel(profile, recovery)) SettingsGroup(stringResource(R.string.engine_group_recovery)) {
+            RecoveryPanel(model, recovery, actions.canRecover)
         }
     }
 }

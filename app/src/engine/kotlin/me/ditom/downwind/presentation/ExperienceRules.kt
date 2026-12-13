@@ -87,6 +87,65 @@ internal fun <T> forProfile(profile: ExperienceProfile, simple: T, advanced: T =
 internal fun terminology(profile: ExperienceProfile, chosen: Terminology) =
     if (profile == ExperienceProfile.SIMPLE) Terminology.FRIENDLY else chosen
 
+/** The choice between friendly and technical names is offered only where [terminology] honours it. */
+internal fun offersTerminologyChoice(profile: ExperienceProfile) = profile != ExperienceProfile.SIMPLE
+
+/** Simple's "More options for this download"; the others already list every choice. */
+internal fun offersMoreOptions(profile: ExperienceProfile) = profile == ExperienceProfile.SIMPLE
+
+/** Simple keeps dynamic colours and gradients under a collapsed "More options". */
+internal fun collapsesColourOptions(profile: ExperienceProfile) = profile == ExperienceProfile.SIMPLE
+
+/** The "Accent: name, #value" line. Simple's checked, labelled tile already says which accent is chosen. */
+internal fun showsColourValue(profile: ExperienceProfile) = profile != ExperienceProfile.SIMPLE
+
+/** How many choices a listing has, shown where they can all be listed or opened. */
+internal fun showsOptionCount(shown: Details) = shown.alternatives
+
+/** The engine's own count of source formats is a technical fact. */
+internal fun showsSourceFormatCount(shown: Details) = shown.technical
+
+/**
+ * "Recommended" means something only where it tells choices apart: the profile can open the others
+ * ([Details.alternatives]), or one that is not recommended is already on screen (a kept selection). [choices] is all
+ * of a group, [otherListed] whether what is listed while it is closed holds such a one.
+ */
+internal fun marksRecommended(shown: Details, choices: Int, otherListed: Boolean) =
+    choices > 1 && (shown.alternatives || otherListed)
+
+/** A line under a Settings directory title. */
+internal enum class DirectoryLine { DESCRIPTION, SUMMARY, UPDATE_NOTICE }
+
+/**
+ * Simple reads one line per category: the current choices where they are recognisable (theme and colour), otherwise what
+ * the category is for. An engine update the user's own check found takes that line. Advanced and Full read both.
+ */
+internal fun directoryLines(profile: ExperienceProfile, category: SettingsCategory, updateAvailable: Boolean): List<DirectoryLine> =
+    if (profile != ExperienceProfile.SIMPLE) listOf(DirectoryLine.DESCRIPTION, DirectoryLine.SUMMARY)
+    else listOf(
+        when {
+            category == SettingsCategory.APPEARANCE -> DirectoryLine.SUMMARY
+            category == SettingsCategory.ENGINE && updateAvailable -> DirectoryLine.UPDATE_NOTICE
+            else -> DirectoryLine.DESCRIPTION
+        },
+    )
+
+/**
+ * Simple leaves Recovery out only when there is nothing to go back from. An unread engine is still shown: whether
+ * recovery is possible is then not known, and saying so is not clutter.
+ */
+internal fun showsRecoveryPanel(profile: ExperienceProfile, state: RecoveryState) =
+    profile != ExperienceProfile.SIMPLE || state != RecoveryState.NOT_NEEDED
+
+/**
+ * The short word under a Status Center row. Advanced and Full always have it. Simple has it only for a network or engine
+ * row that needs a look (attention, problem or not known); healthy and passing states, and the app row, which is never
+ * checked and never an issue, keep the icon alone. A screen reader hears the state either way.
+ */
+internal fun showsStatusWord(profile: ExperienceProfile, row: StatusRow) =
+    profile != ExperienceProfile.SIMPLE || row.component != StatusComponent.APP &&
+        (row.level == StatusLevel.ATTENTION || row.level == StatusLevel.PROBLEM || row.level == StatusLevel.UNKNOWN)
+
 internal enum class MotionLevel { FULL, REDUCED, NONE }
 
 /** The app can only reduce motion: with system animations off there is none, whatever was chosen here. */

@@ -37,11 +37,11 @@ Priority columns count the rows still in the register (not the closed ones). A "
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | RB release blockers | 10 | 0 | 10 | 0 | 0 | 6 | 3 | 1 | 0 |
 | DEF unresolved defects | 3 | 0 | 3 | 0 | 0 | 0 | 1 | 2 | 0 |
-| VG verification gaps | 29 | 2 | 27 | 0 | 0 | 0 | 3 | 12 | 12 |
-| IMP improvements and deferred features | 18 | 1 | 0 | 0 | 17 | 0 | 0 | 3 | 14 |
+| VG verification gaps | 30 | 2 | 28 | 0 | 0 | 0 | 3 | 12 | 13 |
+| IMP improvements and deferred features | 19 | 1 | 0 | 0 | 18 | 0 | 0 | 3 | 15 |
 | TD technical debt | 10 | 0 | 10 | 0 | 0 | 0 | 0 | 4 | 6 |
 | DEC pending owner decisions | 15 | 5 | 0 | 10 | 0 | 0 | 4 | 4 | 2 |
-| **All** | **85** | **8** | **50** | **10** | **17** | **6** | **11** | **26** | **34** |
+| **All** | **87** | **8** | **51** | **10** | **18** | **6** | **11** | **26** | **36** |
 
 ## Important items that deserve earlier attention
 
@@ -112,6 +112,7 @@ Reconciled against later results ([notes](#reconciliation-notes)). A gap listed 
 | VG-27 | Settings redesign still not checked: the Flow Switch slide timing and TalkBack on tiles, ribbons, switches, the typography rows and the hue strip (see VG-01). Seen on the Infinix on December 12, 2026 and so no longer open: dynamic colours on, the hue strip with the keyboard, Reduced and Off motion, compact tiles and ribbons at font scales 0.85, 1.0 and 1.5, category bar titles with Reset, the typography rows and profile wording | P2 | Open | E31.4 | A device; owner time | [STATUS](STATUS.md) | |
 | VG-28 | Download Engine and About refinement: on December 12, 2026 the owner authorised one live check. The installed final build showed a real recorded result, "No newer version found, Checked Dec 12, 9:58 PM" (no install, no rollback), so result reporting through the status line works; the Checking and Check failed states and a real Update available were not seen on a real run (simulated only, with a temporary harness that is not in the repository or the APK), a second live check was blocked by the session's permission guard and not repeated, and Install and Use earlier engine were deliberately not run. TalkBack on the new rows, rail and disclosure remains open (see VG-01) | P3 | Open | E31.4 | Owner approval to run Install or rollback; a device | [STATUS](STATUS.md) | |
 | VG-29 | Home and Downloads refinement, still not verified on a device: Android's consent request for Delete from device (the test files were the app's own, so Android asked nothing), TalkBack on the new rows, the Details disclosure, the delete checkbox and the notice, a real running download in the new Queue layout (its states were rendered from simulated records with an uncommitted harness), and the notice with a system accessibility timeout. Only unit-tested: the unseen-file, permission-denied and failed-delete outcomes, and Redownload when the saved format is offered (the approved sample offered it, but it is also the default there, so the device run cannot tell restoring from defaulting). Seen on the Infinix on December 13, 2026: the keyboard-open Home layout; all three profiles on History and (simulated) Queue, collapsed and expanded Full cards, font scale 1.5 at density 540; both deletion choices on disposable files, persistence of a kept entry across a restart, and Redownload's look-up with the saved format missing from the listing | P2 | Open | E31.3 | A device with a file the app does not own; TalkBack; an approved live download | [STATUS](STATUS.md), [design system](DESIGN_SYSTEM.md#home-and-downloads-refinement) | |
+| VG-30 | Profile refinement, still not seen on a device: the corrected "Recommended" mark on Simple's audio choices and the active-download strip (need a live look-up and a download); no Recovery panel in Simple while the bundled engine is in use; the update-available directory line and the engine issue text in Simple; the Welcome screen; Status Center words for Limited internet, Not known and engine states. Rules are unit-tested. Settings pages, dynamic-colour summary, online and offline Status Center and large-font thumbnail wording, and in one approved look-up the Home option count and "Recommended" mark in all three profiles, were seen on December 13, 2026. The owner approved the refinement; these gaps stay open | P3 | Open | E31.5 | An approved live look-up or download; TalkBack ([VG-01](#vg--verification-gaps)) | [STATUS](STATUS.md), [design system](DESIGN_SYSTEM.md#profile-refinement) | |
 
 ## IMP · Improvements and deferred features
 
@@ -136,6 +137,7 @@ Not started. Each needs owner approval before work begins.
 | IMP-16 | Batch jobs and configurable parallelism | P3 | Deferred | Future | | [requirements](REQUIREMENTS.md#scope-limits-and-open-decisions) | |
 | IMP-17 | More visual styles and fonts, coordinated colour profiles | P3 | Deferred | Future | | [design system](DESIGN_SYSTEM.md) | |
 | IMP-18 | A Settings preference for the default deletion behaviour: whether Delete from device keeps the History entry for redownload by default (today the box is unchecked each time). Owner-approved as an improvement; not implemented | P3 | Deferred | E31.4 | Owner approval to build | [design system](DESIGN_SYSTEM.md#home-and-downloads-refinement) | |
+| IMP-19 | Profile and wording items left out of the profile refinement by owner decision: notification progress text that follows the profile; a plain-language pass over engine and transfer errors, with one wording on Home and Queue and the Kotlin-held messages moved to resources; naming yt-dlp on the Simple engine page; shorter Simple text for File unavailable in History; and, with the separate Home and format redesign, per-quality cards in Simple and how Advanced shows codecs | P3 | Deferred | E31.4 | Owner approval to build | [design system](DESIGN_SYSTEM.md#profile-refinement) | |
 
 ## TD · Technical debt
 

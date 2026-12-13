@@ -93,11 +93,11 @@ internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() ->
 
 /**
  * A row of the Settings directory: a monochrome icon, the title, a one-line description, the current choices as a
- * summary and a chevron. The whole row opens its page.
+ * summary and a chevron. The profile decides which of the two lines are there. The whole row opens its page.
  */
 @Composable
 internal fun SettingsDirectoryRow(
-    icon: Int, title: String, description: String, summary: String, onClick: () -> Unit,
+    icon: Int, title: String, description: String?, summary: String?, onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val spacing = Downwind.spacing
@@ -116,8 +116,8 @@ internal fun SettingsDirectoryRow(
         ) { Icon(painterResource(icon), null, Modifier.size(22.dp), tint = scheme.onSurface) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(description, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            Text(summary, style = MaterialTheme.typography.labelMedium, color = scheme.onSurface)
+            description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
+            summary?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = scheme.onSurface) }
         }
         Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
     }

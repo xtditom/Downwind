@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
-import me.ditom.downwind.ExperienceProfile
 import me.ditom.downwind.HomeViewModel
 import me.ditom.downwind.R
 import me.ditom.downwind.engine.YouTubeFormat
@@ -39,6 +38,8 @@ import me.ditom.downwind.presentation.SizeKind
 import me.ditom.downwind.presentation.averageKbps
 import me.ditom.downwind.presentation.details
 import me.ditom.downwind.presentation.formatGroups
+import me.ditom.downwind.presentation.marksRecommended
+import me.ditom.downwind.presentation.offersMoreOptions
 import me.ditom.downwind.presentation.motionMillis
 import me.ditom.downwind.presentation.sizeKind
 import me.ditom.downwind.ui.components.LocalHaptics
@@ -81,7 +82,7 @@ internal fun FormatPicker(model: HomeViewModel, listing: YouTubeListing) {
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(spacing.s)) {
             (if (kind == Kind.VIDEO) video else audio).forEach { Group(model, it, shown) }
         }
-        if (experience.profile == ExperienceProfile.SIMPLE && formats.any { !it.recommended }) {
+        if (offersMoreOptions(experience.profile) && formats.any { !it.recommended }) {
             TextButton(onClick = model::toggleTemporaryAdvanced) {
                 Text(stringResource(if (model.temporaryAdvanced) R.string.format_fewer else R.string.format_more))
             }
@@ -96,8 +97,8 @@ private fun Group(model: HomeViewModel, group: FormatGroup, shown: Details) {
     val expanded = shown.alternatives && key in model.expandedGroups
     val closed = group.collapsed(model.selected)
     val spacing = Downwind.spacing
-    val several = group.choices.size > 1
-    closed.forEach { FormatRow(model, it, shown, several) }
+    val marked = marksRecommended(shown, group.choices.size, closed.any { !it.recommended })
+    closed.forEach { FormatRow(model, it, shown, marked) }
     val others = group.choices - closed.toSet()
     if (shown.alternatives && others.isNotEmpty()) {
         val motion = experience.motion
@@ -108,7 +109,7 @@ private fun Group(model: HomeViewModel, group: FormatGroup, shown: Details) {
             enter = if (animates) expandVertically(tween(millis)) + fadeIn(tween(millis)) else expandVertically(tween(0)),
             exit = if (animates) shrinkVertically(tween(millis)) + fadeOut(tween(millis)) else shrinkVertically(tween(0)),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.s)) { others.forEach { FormatRow(model, it, shown, several) } }
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.s)) { others.forEach { FormatRow(model, it, shown, marked) } }
         }
         val name = if (group.height == null) stringResource(R.string.format_audio_group)
         else qualityName(group.height, group.highFrameRate, group.choices.first().fps, experience.terminology)
@@ -144,7 +145,7 @@ private fun FormatRow(model: HomeViewModel, format: YouTubeFormat, shown: Detail
             if (shown.codecs || !format.recommended) Hint(codecLine(format))
             if (!format.playable) Unplayable(stringResource(R.string.format_unplayable))
         }
-        // Only where there is something to choose between; a lone choice is not "recommended" over anything.
+        // Only where there is something to compare with; see marksRecommended.
         if (format.recommended && markRecommended) {
             Text(
                 stringResource(R.string.format_recommended),

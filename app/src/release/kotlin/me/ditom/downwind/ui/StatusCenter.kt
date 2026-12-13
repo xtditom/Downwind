@@ -70,7 +70,7 @@ import me.ditom.downwind.presentation.StatusReport
 import me.ditom.downwind.presentation.StatusRow
 import me.ditom.downwind.presentation.destination
 import me.ditom.downwind.presentation.motionMillis
-import me.ditom.downwind.presentation.showsStatusDetail
+import me.ditom.downwind.presentation.showsStatusWord
 import me.ditom.downwind.presentation.travels
 import me.ditom.downwind.ui.components.frosted
 import me.ditom.downwind.ui.theme.Downwind
@@ -163,7 +163,7 @@ internal fun StatusDialog(
                 // Rows change by themselves when the network does; a screen reader is told.
                 Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
                     report.rows.forEach { row ->
-                        StatusRowItem(row, showsStatusDetail(profile)) { onOpen(row.component.destination) }
+                        StatusRowItem(row, showsStatusWord(profile, row)) { onOpen(row.component.destination) }
                     }
                 }
                 Row(
@@ -237,7 +237,9 @@ internal fun IssuesDialog(issues: List<StatusIssue>, onOpen: (StatusDestination)
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                     Text(stringResource(issue.kind.title), style = MaterialTheme.typography.titleSmall)
                     Text(
-                        if (issue.kind == IssueKind.ENGINE_UPDATE) stringResource(issue.kind.text, issue.version.orEmpty())
+                        if (issue.kind == IssueKind.ENGINE_UPDATE) profileText(
+                            R.string.issue_engine_update_text_simple, issue.kind.text, args = arrayOf(issue.version.orEmpty()),
+                        )
                         else stringResource(issue.kind.text),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

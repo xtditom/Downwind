@@ -12,7 +12,8 @@ import me.ditom.downwind.AppPreferences
 import me.ditom.downwind.DensityChoice
 import me.ditom.downwind.ExperienceProfile
 import me.ditom.downwind.R
-import me.ditom.downwind.presentation.details
+import me.ditom.downwind.presentation.collapsesColourOptions
+import me.ditom.downwind.presentation.showsColourValue
 import me.ditom.downwind.ui.components.AccentPicker
 import me.ditom.downwind.ui.components.AppearancePreview
 import me.ditom.downwind.ui.components.CustomAccentDialog
@@ -35,7 +36,6 @@ import me.ditom.downwind.ui.theme.swatchSeed
 internal fun AppearanceSettings(preferences: AppPreferences, resetOpen: Boolean, onResetClosed: () -> Unit) {
     val appearance = preferences.appearance
     val profile = preferences.profile ?: ExperienceProfile.SIMPLE
-    val technical = details(profile).codecs
     var customOpen by rememberSaveable { mutableStateOf(false) }
     var previewOpen by rememberSaveable { mutableStateOf(true) }
     var moreOpen by rememberSaveable { mutableStateOf(false) }
@@ -62,12 +62,14 @@ internal fun AppearanceSettings(preferences: AppPreferences, resetOpen: Boolean,
                     else preferences.changeAppearance { it.copy(accent = choice) }
                 },
             )
-            // Advanced and Full also show the colour value; Monochrome has none, and an unset Custom is not a colour yet.
-            val seed = appearance.accent.swatchSeed(custom)
-            val shown = if (technical && seed != null && !(appearance.accent == AccentChoice.CUSTOM && custom == null)) {
-                stringResource(R.string.settings_accent_value, accentName, ColorMath.toHex(seed))
-            } else accentName
-            Hint(stringResource(R.string.settings_accent_current, shown))
+            // Advanced and Full name the accent with its value; Monochrome has none, and an unset Custom is not a colour yet.
+            if (showsColourValue(profile)) {
+                val seed = appearance.accent.swatchSeed(custom)
+                val shown = if (seed != null && !(appearance.accent == AccentChoice.CUSTOM && custom == null)) {
+                    stringResource(R.string.settings_accent_value, accentName, ColorMath.toHex(seed))
+                } else accentName
+                Hint(stringResource(R.string.settings_accent_current, shown))
+            }
             if (dynamic) Hint(profileText(R.string.settings_accent_dynamic_note_simple, R.string.settings_accent_dynamic_note, R.string.settings_accent_dynamic_note, accentName))
             if (adjusted) Hint(profileText(R.string.settings_accent_adjusted, R.string.settings_accent_adjusted_detail))
             val extras: @Composable () -> Unit = {
@@ -84,7 +86,7 @@ internal fun AppearanceSettings(preferences: AppPreferences, resetOpen: Boolean,
                     summary = profileText(R.string.settings_gradients_hint_simple, R.string.settings_gradients_hint),
                 )
             }
-            if (profile == ExperienceProfile.SIMPLE) {
+            if (collapsesColourOptions(profile)) {
                 Disclosure(stringResource(R.string.settings_more_options), moreOpen) { moreOpen = !moreOpen }
                 if (moreOpen) extras()
             } else extras()
@@ -100,7 +102,7 @@ internal fun AppearanceSettings(preferences: AppPreferences, resetOpen: Boolean,
                 label = { stringResource(it.nameRes()) },
                 onSelect = { choice -> preferences.changeAppearance { it.copy(density = choice) } },
             )
-            Hint(profileText(R.string.settings_density_hint_simple, R.string.settings_density_hint))
+            Hint(profileText(R.string.settings_density_hint_simple, R.string.settings_density_hint, R.string.settings_density_hint_full))
         }
     }
     if (customOpen) CustomAccentDialog(

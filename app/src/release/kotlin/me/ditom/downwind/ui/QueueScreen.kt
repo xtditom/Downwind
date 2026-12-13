@@ -243,22 +243,32 @@ private fun queueLineText(line: CardLine, item: QueueItem, stored: StoredFormat?
 @Composable
 private fun BadgeChip(badge: QueueBadge) {
     val colors = Downwind.colors
-    val (icon, tint, label) = when (badge) {
-        QueueBadge.DOWNLOADING -> Triple(R.drawable.ic_download, colors.info, R.string.badge_downloading)
-        QueueBadge.PREPARING -> Triple(R.drawable.ic_download, colors.info, R.string.badge_preparing)
-        QueueBadge.CHECKING -> Triple(R.drawable.ic_download, colors.info, R.string.badge_checking)
-        QueueBadge.MERGING -> Triple(R.drawable.ic_download, colors.info, R.string.badge_merging)
-        QueueBadge.PROCESSING -> Triple(R.drawable.ic_download, colors.info, R.string.badge_processing)
-        QueueBadge.SAVING -> Triple(R.drawable.ic_download, colors.info, R.string.badge_saving)
-        QueueBadge.WAITING -> Triple(R.drawable.ic_status_unknown, colors.unknown, R.string.badge_waiting)
-        QueueBadge.PAUSED -> Triple(R.drawable.ic_status_attention, colors.warning, R.string.badge_paused)
-        QueueBadge.INTERRUPTED -> Triple(R.drawable.ic_status_attention, colors.warning, R.string.badge_interrupted)
-        QueueBadge.FAILED -> Triple(R.drawable.ic_status_problem, colors.error, R.string.badge_failed)
-        QueueBadge.CANCELLED -> Triple(R.drawable.ic_status_unknown, colors.unknown, R.string.badge_cancelled)
-        QueueBadge.STOPPING -> Triple(R.drawable.ic_status_attention, colors.warning, R.string.badge_stopping)
+    val (icon, tint) = when (badge) {
+        QueueBadge.DOWNLOADING, QueueBadge.PREPARING, QueueBadge.CHECKING, QueueBadge.MERGING, QueueBadge.PROCESSING,
+        QueueBadge.SAVING -> R.drawable.ic_download to colors.info
+        QueueBadge.WAITING, QueueBadge.CANCELLED -> R.drawable.ic_status_unknown to colors.unknown
+        QueueBadge.PAUSED, QueueBadge.INTERRUPTED, QueueBadge.STOPPING -> R.drawable.ic_status_attention to colors.warning
+        QueueBadge.FAILED -> R.drawable.ic_status_problem to colors.error
     }
-    StateChip(icon, stringResource(label), tint)
+    StateChip(icon, stringResource(badge.label), tint)
 }
+
+/** The word for what a job is doing, on its card and on the strip above the dock. */
+internal val QueueBadge.label
+    get() = when (this) {
+        QueueBadge.DOWNLOADING -> R.string.badge_downloading
+        QueueBadge.PREPARING -> R.string.badge_preparing
+        QueueBadge.CHECKING -> R.string.badge_checking
+        QueueBadge.MERGING -> R.string.badge_merging
+        QueueBadge.PROCESSING -> R.string.badge_processing
+        QueueBadge.SAVING -> R.string.badge_saving
+        QueueBadge.WAITING -> R.string.badge_waiting
+        QueueBadge.PAUSED -> R.string.badge_paused
+        QueueBadge.INTERRUPTED -> R.string.badge_interrupted
+        QueueBadge.FAILED -> R.string.badge_failed
+        QueueBadge.CANCELLED -> R.string.badge_cancelled
+        QueueBadge.STOPPING -> R.string.badge_stopping
+    }
 
 /** Pause, Resume or Retry is the prominent button; More sits at the trailing edge with cancel, remove and the reorder pair. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -350,7 +360,7 @@ private fun ActiveProgress(active: ActiveDownload, progress: ProgressFacts, fact
 
 /** The parts of a progress line as text, in order. A part that has no value was never asked for. */
 @Composable
-private fun progressText(parts: List<ProgressPart>, progress: ProgressFacts): String = parts.map { part ->
+internal fun progressText(parts: List<ProgressPart>, progress: ProgressFacts): String = parts.map { part ->
     when (part) {
         ProgressPart.PERCENT -> stringResource(R.string.card_percent, ((progress.fraction ?: 0f) * 100).toInt())
         ProgressPart.REMAINING -> stringResource(R.string.card_remaining, duration(checkNotNull(progress.remainingSeconds)))

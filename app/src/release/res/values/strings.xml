@@ -25,20 +25,17 @@
     <string name="profile_simple_1">Plain quality names and file sizes</string>
     <string name="profile_simple_2">A sensible format picked for you</string>
     <string name="profile_simple_3">Other formats stay one tap away</string>
-    <string name="profile_advanced_1">Resolution, frame rate, codec and container</string>
+    <string name="profile_advanced_1">Codec and frame rate for every format</string>
     <string name="profile_advanced_2">Every format can be chosen</string>
-    <string name="profile_advanced_3">Friendly or technical quality names</string>
+    <string name="profile_advanced_3">Download speed and data received</string>
     <string name="profile_full_1">Everything in Advanced</string>
-    <string name="profile_full_2">Stream identifiers and average bitrate</string>
-    <string name="profile_full_3">Media type and source details in the queue and history</string>
+    <string name="profile_full_2">Stream IDs, average bitrate and media type</string>
+    <string name="profile_full_3">Exact sizes, file names and IDs under Details</string>
     <string name="welcome_change">You can change this at any time in Extras.</string>
     <string name="profile_title">Experience profile</string>
     <string name="profile_simple">Simple</string>
-    <string name="profile_simple_detail">Plain quality names, file sizes and a sensible choice picked for you. Other formats stay one tap away.</string>
     <string name="profile_advanced">Advanced</string>
-    <string name="profile_advanced_detail">Resolution, frame rate, codec, container and size, with every format selectable.</string>
     <string name="profile_full">Full</string>
-    <string name="profile_full_detail">Everything in Advanced, plus stream identifiers, average bitrate and media type.</string>
 
     <!-- Home -->
     <string name="home_link_label">Type or paste a YouTube link</string>
@@ -154,6 +151,7 @@
     <string name="issue_limited_text">Connected, but Android has not confirmed internet access. Lookups and downloads may fail.</string>
     <string name="issue_engine_update">Engine update available</string>
     <string name="issue_engine_update_text">Your last check found yt-dlp %1$s, newer than the engine in use. You choose when to install it.</string>
+    <string name="issue_engine_update_text_simple">A newer download engine (%1$s) was found. You choose when to install it.</string>
     <string name="issue_engine_changing">The engine is being changed</string>
     <string name="issue_engine_changing_text">An engine update or restore is in progress. Wait for it to finish.</string>
     <string name="issue_engine_check_failed">Engine update check did not finish</string>
@@ -172,12 +170,13 @@
 
     <!-- Settings -->
     <string name="settings_appearance_about">Theme, accent colour, typeface and spacing.</string>
-    <string name="settings_appearance_about_simple">Theme, colours and spacing.</string>
     <string name="settings_experience_about">Profile, motion, haptics and what Home shows.</string>
     <string name="settings_experience_about_simple">Profile, motion and Home options.</string>
     <string name="settings_engine_about">The yt-dlp version in use, updates and recovery.</string>
     <string name="settings_engine_about_simple">The part that fetches videos, and its updates.</string>
     <string name="settings_appearance_summary">%1$s · %2$s · %3$s</string>
+    <string name="settings_appearance_summary_simple">%1$s · %2$s</string>
+    <string name="settings_summary_wallpaper">Wallpaper colours</string>
     <string name="settings_experience_summary">%1$s · Motion: %2$s</string>
     <string name="settings_engine_summary">yt-dlp %1$s · %2$s</string>
     <string name="settings_engine_summary_update">%1$s · update available</string>
@@ -185,11 +184,11 @@
     <string name="engine_kind_updated">updated</string>
     <string name="settings_group_motion">Motion &amp; feedback</string>
     <string name="settings_group_home">Home &amp; media</string>
-    <string name="settings_group_format">Format presentation</string>
+    <string name="settings_group_format">Quality names</string>
     <string name="settings_group_updates">Updates</string>
     <string name="settings_tips_hint">Short hints on Home.</string>
     <string name="settings_tips_hint_detailed">Short hints on Home about what Downwind can do. They pause while you type and while a screen reader is on.</string>
-    <string name="settings_terminology_simple">Simple always shows friendly names, such as FHD 1080p.</string>
+    <string name="settings_terminology_simple">Simple always uses friendly names, such as FHD 1080p. Advanced and Full can show technical names instead.</string>
     <string name="settings_more_options">More options</string>
     <string name="settings_accent_value">%1$s, %2$s</string>
     <string name="state_expanded">Expanded</string>
@@ -219,8 +218,10 @@
     <string name="settings_terminology_hint">Used by Advanced and Full. Simple always uses friendly names.</string>
     <string name="settings_tips">Show tips on Home</string>
     <string name="settings_thumbnails">Show thumbnails</string>
-    <string name="settings_thumbnails_hint">Shows each video\'s picture. It is loaded from YouTube\'s image server, i.ytimg.com, and cached on this device. Off, no picture is requested.</string>
-    <string name="settings_thumbnails_hint_simple">Shows each video\'s picture, loaded from YouTube\'s image server and kept on this phone. Off, none is requested.</string>
+    <string name="settings_thumbnails_simple">Show video pictures</string>
+    <string name="settings_thumbnails_hint">Shows each video\'s thumbnail on Home, in the review and in Downloads. Thumbnails come from YouTube\'s image server and are cached on this device. When off, none is requested.</string>
+    <string name="settings_thumbnails_hint_simple">Pictures come from YouTube and are kept on this phone. When off, none are loaded.</string>
+    <string name="settings_thumbnails_hint_full">Thumbnails are loaded from i.ytimg.com and kept in a cache of at most 10 MiB that Android can clear. When off, no image is requested.</string>
     <string name="settings_haptics">Haptic feedback</string>
     <string name="settings_haptics_hint">A small tap when you choose an option or switch. Android\'s touch feedback setting still applies, and it does not depend on motion.</string>
     <string name="settings_haptics_hint_simple">A small tap on choices and switches, if your phone\'s touch feedback is on.</string>
@@ -250,7 +251,8 @@
     <string name="density_compact">Compact</string>
     <string name="density_balanced">Balanced</string>
     <string name="density_spacious">Spacious</string>
-    <string name="settings_density_hint">Changes spacing only. Touch targets stay at least 48 dp.</string>
+    <string name="settings_density_hint">Changes spacing only. Buttons and switches stay as easy to tap.</string>
+    <string name="settings_density_hint_full">Changes spacing only. Touch targets stay at least 48 dp.</string>
     <string name="settings_density_hint_simple">Changes spacing only.</string>
     <string name="settings_preview">Live preview</string>
     <string name="preview_description">Preview of the current appearance</string>
@@ -259,7 +261,7 @@
     <string name="settings_reset_short">Reset</string>
     <string name="settings_reset_experience">Reset experience</string>
     <string name="reset_experience_title">Reset experience?</string>
-    <string name="reset_experience_text">The profile returns to Simple, quality names to friendly and motion to follow the system. Haptic feedback, tips and thumbnails turn on. Your appearance, downloads, history and engine are not changed.</string>
+    <string name="reset_experience_text">The profile returns to Simple, quality names to friendly and motion to follow the system. Haptic feedback, tips and video pictures turn on. Your appearance, downloads, history and engine are not changed.</string>
     <string name="reset_title">Reset appearance?</string>
     <string name="reset_text">Theme, accent, gradients, typography and density return to their defaults. Your profile, motion, tips, queue and history are not changed.</string>
     <string name="reset_confirm">Reset</string>
@@ -480,7 +482,7 @@
     <string name="privacy_store_files">Downloaded files</string>
     <string name="privacy_controls_title">Your controls</string>
     <string name="privacy_control_images">Pictures</string>
-    <string name="privacy_control_images_text">Turn off Show thumbnails in Settings, under Experience, and no picture is requested.</string>
+    <string name="privacy_control_images_text">Turn off video pictures (Show thumbnails) in Settings, under Experience, and no picture is requested.</string>
     <string name="privacy_control_engine">Engine updates</string>
     <string name="privacy_control_engine_text">The app contacts GitHub for an engine update only when you tap Check or Install. Nothing checks by itself.</string>
     <string name="privacy_net_youtube">To read a video\'s information and download its media. YouTube sees these requests.</string>

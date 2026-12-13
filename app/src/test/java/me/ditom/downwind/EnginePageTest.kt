@@ -10,6 +10,7 @@ import me.ditom.downwind.presentation.engineActions
 import me.ditom.downwind.presentation.engineSnapshot
 import me.ditom.downwind.presentation.recoveryState
 import me.ditom.downwind.presentation.showsCheckDetails
+import me.ditom.downwind.presentation.showsRecoveryPanel
 import me.ditom.downwind.presentation.showsSafeguards
 import me.ditom.downwind.presentation.showsVersionRail
 import me.ditom.downwind.presentation.updateState
@@ -93,6 +94,15 @@ class EnginePageTest {
         assertFalse(showsSafeguards(ExperienceProfile.ADVANCED))
         assertTrue(showsVersionRail(ExperienceProfile.FULL) && showsCheckDetails(ExperienceProfile.FULL))
         assertTrue(showsSafeguards(ExperienceProfile.FULL))
+    }
+
+    @Test
+    fun simpleHidesRecoveryOnlyWhenThereIsNothingToGoBackFrom() {
+        for (state in RecoveryState.entries) {
+            assertEquals(state.name, state != RecoveryState.NOT_NEEDED, showsRecoveryPanel(ExperienceProfile.SIMPLE, state))
+            assertTrue(showsRecoveryPanel(ExperienceProfile.ADVANCED, state))
+            assertTrue(showsRecoveryPanel(ExperienceProfile.FULL, state))
+        }
     }
 
     @Test

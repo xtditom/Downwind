@@ -41,7 +41,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -56,11 +55,15 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import me.ditom.downwind.Primary
 import me.ditom.downwind.R
-import me.ditom.downwind.background.describe
 import me.ditom.downwind.download.ActiveDownload
+import me.ditom.downwind.download.JobPhase
 import me.ditom.downwind.download.StopKind
 import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.animates
+import me.ditom.downwind.presentation.cardFacts
+import me.ditom.downwind.presentation.progressFacts
+import me.ditom.downwind.presentation.progressParts
+import me.ditom.downwind.presentation.queueBadge
 import me.ditom.downwind.presentation.motionMillis
 import me.ditom.downwind.presentation.travels
 import me.ditom.downwind.ui.components.frosted
@@ -254,12 +257,20 @@ private fun Badge(count: Int, modifier: Modifier) {
     }
 }
 
-/** The running job in two lines. Shown only while there is one and the queue itself is not on screen. */
+/**
+ * The running job: its title, what it is doing and its real progress. Shown only while there is one and the queue itself
+ * is not on screen. The figures follow the profile exactly as the queue card's progress line does. [merging] is whether
+ * the job joins two streams.
+ */
 @Composable
-internal fun ActiveDownloadStrip(active: ActiveDownload, onOpen: () -> Unit) {
-    val progress = active.describe(LocalContext.current)
+internal fun ActiveDownloadStrip(active: ActiveDownload, merging: Boolean, onOpen: () -> Unit) {
+    val progress = progressFacts(active)
     val text = when (active.stopping) {
-        null -> progress.text
+        null -> {
+            val badge = queueBadge(JobPhase.QUEUED, running = true, stopping = false, active.update?.stage, merging)
+            val figures = progressText(progressParts(progress, cardFacts(LocalExperience.current.profile)), progress)
+            listOf(stringResource(badge.label), figures).filter { it.isNotEmpty() }.joinToString(" · ")
+        }
         StopKind.PAUSE -> stringResource(R.string.strip_pausing)
         else -> stringResource(R.string.strip_cancelling)
     }
@@ -271,7 +282,7 @@ internal fun ActiveDownloadStrip(active: ActiveDownload, onOpen: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(active.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         val fraction = progress.fraction?.takeIf { active.stopping == null }
         if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())

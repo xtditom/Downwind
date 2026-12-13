@@ -1,7 +1,5 @@
 package me.ditom.downwind.presentation
 
-import me.ditom.downwind.ExperienceProfile
-
 /** The kind of the default network. [NONE] is no network at all; [UNKNOWN] is a network Android did not describe. */
 internal enum class NetworkKind { WIFI, MOBILE, ETHERNET, VPN, OTHER, NONE, UNKNOWN }
 
@@ -43,7 +41,7 @@ internal val StatusComponent.destination
         StatusComponent.APP -> StatusDestination.ABOUT
     }
 
-/** The short word shown next to a component's status in the Advanced and Full profiles. */
+/** The short word shown under a component's name; [showsStatusWord] decides where. */
 internal enum class StatusDetail {
     WORKING, LIMITED_INTERNET, NO_CONNECTION, NOT_KNOWN, CHECKING, UPDATE_AVAILABLE, UPDATE_CHECK_FAILED,
     ENGINE_CHANGING, NOT_CHECKED,
@@ -64,9 +62,6 @@ internal data class StatusIssue(val kind: IssueKind, val destination: StatusDest
 
 /** Everything the Status Center and the Home indicator show, derived from local facts only. */
 internal data class StatusReport(val level: StatusLevel, val rows: List<StatusRow>, val issues: List<StatusIssue>)
-
-/** Simple shows names and icons; Advanced and Full add the short status word. */
-internal fun showsStatusDetail(profile: ExperienceProfile) = profile != ExperienceProfile.SIMPLE
 
 /**
  * The app row is always unknown and never an issue: Downwind has no way to learn whether a newer app exists yet, and
