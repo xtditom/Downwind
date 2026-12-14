@@ -1,31 +1,49 @@
 # Downwind Media Downloader
 
-**Downwind Media Downloader**, Downwind for short, is a privacy-focused native Android media downloader in early development by **xtditom**. The goal is a lightweight, non-commercial, open-source app that downloads permitted media from YouTube and processes it entirely on the device. The app will have no ads, accounts, backend, analytics or hidden telemetry.
+**Downwind** is a native Android app by **xtditom** for saving individual public YouTube videos as video or audio. It processes media on your device and saves the finished files to `Download/Downwind`. The project is non-commercial, with no ads, accounts, Downwind backend, analytics or hidden telemetry.
 
-The public name is longer than the app label because an unrelated application already uses the name Downwind. The Android label and in-app wordmark, the repository, the application ID `me.ditom.downwind` and the storage paths stay `Downwind` ([identity decision](docs/REQUIREMENTS.md#product-identity)).
+> **In development.** There is no public APK yet. The downloader is available in the internal test build. See the [current checkpoint](docs/STATUS.md) for what has been tested and the [release blockers](docs/BACKLOG.md#rb--release-blockers) for what remains.
 
-> **Not ready to use.** Downwind is an internal prototype. The ordinary debug build shows only a placeholder screen. The release build contains the downloader, but it is unsigned and there is no release to download.
+## Using Downwind
 
-## Development status
+1. **Add a link.** Paste a YouTube link on Home or share it to Downwind from another Android app. Only download content you have permission to save.
+2. **Choose video or audio.** Compare quality, frame rate, format and estimated size. Simple and Advanced show a shorter list with an option to see every available download. Full shows the complete list from the start.
+3. **Review and queue.** Check the selection and save location before confirming. Downwind processes one download at a time. You can pause, resume or cancel downloads from the Queue.
+4. **Manage saved files.** Open or share a file from History. Removing a history entry keeps the file. Deleting the file lets you keep the entry for a later download.
 
-The release build downloads public single YouTube videos as video or audio, with a queue, history, signed engine updates and sharing from other apps. It has been exercised on Android 13 `arm64-v8a` devices only; Android 10 and 16 KB memory pages are unverified. See the [current checkpoint](docs/STATUS.md) for evidence, limitations and what blocks a release.
+The three [experience profiles](docs/DESIGN_SYSTEM.md#experience-profile-philosophy) control how much detail you see. Essential actions, warnings and privacy information stay available in every profile. Appearance settings include light, dark and OLED black themes.
 
-## Plans
+## Android support
 
-Phase 1.2E.30C gave the app its own visual identity, AeroFlow Fusion: neutral black, white and graphite surfaces with a restrained accent, light, dark and true-black OLED themes ([design system](docs/DESIGN_SYSTEM.md)). It is the completed UI/UX foundation, not a final visual design: later interface work is incremental and led by the owner, alongside feature expansion. Next come reproducible builds from a fresh clone, then a first YouTube release through GitHub Releases with in-app update checks and user-approved installation. Other media platforms follow that release ([vision](docs/REQUIREMENTS.md#product-vision), [roadmap](docs/ROADMAP.md)). The minimum is Android 10 (API 29) and the first release targets `arm64-v8a`.
+Downwind targets **Android 10 and later (API 29+)** on **64-bit ARM (`arm64-v8a`)**. Device testing so far covers Android 13 on 4 KB memory pages. Running the download engine on Android 10 and testing on a device with 16 KB pages remain open.
 
-## Building
+## Building locally
 
-Debug builds need pinned engine files that are kept outside this repository, so a fresh clone cannot build them as is. See the [build and testing guide](docs/TESTING.md).
+The app uses Kotlin, Jetpack Compose and Material 3 in a single Gradle module. **A fresh clone is missing required engine files.** Start with the [build input inventory](docs/BUILD_INPUTS.md) and [toolchain and testing guide](docs/TESTING.md) to prepare and verify the local inputs.
 
-## AI-assisted development
+| Variant | What it runs |
+| --- | --- |
+| `internal` | The downloader UI and engine, signed with the local debug key for device testing |
+| `debug` | A placeholder screen with development and engine test support |
+| `release` | The downloader UI and engine, packaged as an unsigned APK |
 
-Downwind is built with AI assistance for planning, coding and documentation. The project owner directs development and approves milestones. AI-generated changes go through review and testing, and verification records identify what was actually checked.
+Once the inputs are in place, run these commands from the repository root in PowerShell to build the internal APK, run JVM tests and check the internal variant with Android Lint.
+
+```powershell
+.\gradlew.bat :app:assembleInternal
+.\gradlew.bat :app:testDebugUnitTest :app:lintInternal
+```
 
 ## Project documentation
 
-- [Current status](docs/STATUS.md)
-- [Documentation map](docs/README.md): requirements, architecture, roadmap, testing and evidence
-- [Development instructions for AI agents](AGENTS.md)
+- [Requirements](docs/REQUIREMENTS.md) and [roadmap](docs/ROADMAP.md) cover the first YouTube release and longer-term plans.
+- [Architecture](docs/ARCHITECTURE.md) and [engine updates](docs/ENGINE_UPDATES.md) explain how downloads work and how Downwind verifies engine updates.
+- The [documentation map](docs/README.md) links to design decisions, test evidence and milestone history.
 
-**License status.** No license has been chosen yet. GPL-3.0 is proposed, and the decision follows a review of dependency licenses and distribution obligations.
+The Android app label is **Downwind**. The [longer public name](docs/REQUIREMENTS.md#product-identity) distinguishes it from an unrelated app.
+
+## Development and licensing
+
+The project owner directs development and approves milestones. AI assists with planning, coding and documentation under the [project instructions](AGENTS.md).
+
+No project license has been selected. GPL-3.0 is proposed pending review of dependency licenses and distribution obligations.
