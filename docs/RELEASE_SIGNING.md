@@ -10,7 +10,7 @@ Android accepts an update only when it is signed by the same key as the installe
 
 - One **PKCS12** keystore (`.p12`), one key, alias `downwind`.
 - **RSA 4096** (widest compatibility with `apksigner` and Android 10 and later), validity 10 000 days (about 27 years), so the certificate does not expire during the life of the project; an expired certificate would force a signer change.
-- Signed with APK Signature Scheme **v2 and v3** (v1 off: minSdk is 29). v3 records a lineage, so a later key rotation stays possible if the key must ever change.
+- Signed with APK Signature Scheme **v2 and v3** (v1 off: minSdk is 29; v4 off explicitly, so no `.idsig` file is produced and none is published). v3 records a lineage, so a later key rotation stays possible if the key must ever change.
 - The certificate's SHA-256 fingerprint is published in the release notes, in the README and in `release-manifest.json` so anyone can check an APK, and so a future app-update check can verify the signer.
 
 ## Creating the key (owner, once, on the owner's machine)
@@ -46,7 +46,7 @@ Choose a long random passphrase (a password manager's generator, 20+ characters)
 1. Set the real release date and revision in [gradle.properties](../gradle.properties) ([versioning](RELEASE_ENGINE.md#versioning)), rename the CHANGELOG "Unreleased" heading to the version and date, commit and push (with approval).
 2. Dry run: `pwsh tools/release/Release-Alpha.ps1 -Keystore D:\Keys\Downwind\downwind-release.p12`. It checks the version rule and date, the code against the last tag, a clean tree on `main` equal to `origin/main`, the required documents, the tools, the keystore location and the build inputs. Nothing is built or signed.
 3. **Rehearsal** (optional, proves the pipeline without the release key): add `-RehearsalWithDebugKey -Execute -SkipBuild -AllowDateMismatch`; the output folder is marked `REHEARSAL`.
-4. Real run: add `-Execute`. It prompts for the passphrase (hidden), builds with the tests and lint, aligns for 16 KB pages, signs (v2, v3), verifies the signature, refuses a debug-signed result, runs `check_release_apk.py` and the 16 KB check, and writes `Downwind-<name>-arm64-v8a.apk`, `SHA256SUMS.txt` and `release-manifest.json` to `build/release/<name>/`.
+4. Real run: add `-Execute`. It prompts for the passphrase (hidden), builds with the tests and lint, aligns for 16 KB pages, signs (v2 and v3; v1 and v4 disabled), verifies the signature, refuses a debug-signed result, runs `check_release_apk.py` and the 16 KB check, and writes `Downwind-<name>-arm64-v8a.apk`, `SHA256SUMS.txt` and `release-manifest.json` to `build/release/<name>/`.
 5. **Verify the exact file** that will be published: install it on the Infinix as a fixture copy (or after the owner's separate approval on the main installation), run the first-launch acknowledgement, a lookup and a download, and compare the APK's SHA-256 with `SHA256SUMS.txt`. Record the result in STATUS.
 6. With the owner's approval: tag `v<name>`, push the tag, and publish the GitHub pre-release with the APK, `SHA256SUMS.txt`, the engine ZIPs and their digests ([source distribution](../THIRD_PARTY_NOTICES.md#source-distribution-requirements)), and the notes (Alpha status, tested configuration, certificate fingerprint, uninstall note).
 
