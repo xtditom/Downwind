@@ -106,7 +106,7 @@ if ($problems.Count) { Write-Host "`n$($problems.Count) problem(s); nothing was 
 if (-not $Execute) {
     Step 'Dry run: what -Execute would do'
     @("1. $(if ($SkipBuild) { 'reuse the existing unsigned release APK' } else { 'gradlew :app:testDebugUnitTest :app:assembleRelease :app:lintRelease (--no-daemon --no-configuration-cache)' })",
-      '2. zipalign -P 16 -p -f, then apksigner sign (v2 and v3; v1 off)',
+      '2. zipalign -P 16 -f, then apksigner sign (v2 and v3; v1 off)',
       '   (also copies the FFmpeg and OpenSSL engine ZIPs from the build inputs, after checking their digests against tools/build-inputs/manifest.json)',
       '3. apksigner verify --print-certs and a check that the signer is not the debug key',
       '4. tools/diagnostics/check_release_apk.py and tools/native-build/Test-ApkAlignment.ps1 on the signed APK',
@@ -132,7 +132,7 @@ try {
     $final = Join-Path $outDir "Downwind-$name-arm64-v8a.apk"
     $aligned = Join-Path $outDir 'aligned.tmp.apk'
     Step 'Align and sign'
-    Run $zipalign @('-P', '16', '-p', '-f', '4', $unsigned, $aligned)
+    Run $zipalign @('-P', '16', '-f', '4', $unsigned, $aligned)
     Run $apksigner @('sign', '--ks', $Keystore, '--ks-key-alias', $KeyAlias, '--ks-pass', 'env:DOWNWIND_KEYSTORE_PASSWORD', '--key-pass', 'env:DOWNWIND_KEY_PASSWORD',
         '--v1-signing-enabled', 'false', '--v2-signing-enabled', 'true', '--v3-signing-enabled', 'true', '--out', $final, $aligned)
     Remove-Item $aligned -Force
