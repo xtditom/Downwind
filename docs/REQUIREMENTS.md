@@ -25,8 +25,9 @@ Downwind is a native Android app (`me.ditom.downwind`) with a Kotlin and Compose
 | Experience | Offer Simple, Advanced and Full profiles that differ in how much they show, never in what the app can do. Ask once, recommend Simple, and let the user change it at any time without affecting downloads or the selected format ([design system](DESIGN_SYSTEM.md#approved-decisions)). |
 | Local processing | Use yt-dlp with Python and a compatible JavaScript runtime and EJS components. Use FFmpeg and FFprobe for media processing and inspection. Preserve the original streams where the chosen output format allows it. |
 | Storage | Save completed files where the user can access them. Contain temporary data and clean up incomplete work after cancellation, failure or interruption according to the chosen retry policy. |
+| Preferences | Let the user choose what is selected first (media type, quality, frame rate, file format) and where the app opens. A preference never removes a choice, changes a confirmed download or starts one. |
 | Appearance | Provide true-black OLED, standard dark and light themes. See [design intentions](#design-intentions). |
-| Updates | Add in-app checks for app updates from GitHub Releases. Let the user approve installation through Android. Signed yt-dlp updates with rollback exist; app updates do not. |
+| Updates | Add in-app checks for app updates from GitHub Releases. Let the user approve installation through Android. Signed yt-dlp updates with rollback exist; looking for one on opening the app is opt-in and never installs. App updates do not. |
 
 ## Quality requirements
 

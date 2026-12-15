@@ -1,5 +1,12 @@
 package me.ditom.downwind.ui
 
+import android.webkit.WebView
+import me.ditom.downwind.ExperienceProfile
+import androidx.compose.runtime.remember
+import me.ditom.downwind.presentation.EngineComponent
+import me.ditom.downwind.presentation.collapsesComponents
+import me.ditom.downwind.presentation.engineComponents
+import me.ditom.downwind.presentation.showsComponentDetail
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,8 +44,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import me.ditom.downwind.AppPreferences
 import me.ditom.downwind.EngineViewModel
 import me.ditom.downwind.R
+import me.ditom.downwind.UpdateCheckChoice
 import me.ditom.downwind.presentation.EngineActions
 import me.ditom.downwind.presentation.EngineKind
 import me.ditom.downwind.presentation.EngineSnapshot
@@ -60,13 +69,13 @@ import me.ditom.downwind.ui.theme.Downwind
 import me.ditom.downwind.ui.theme.Radii
 
 /**
- * Download Engine: which yt-dlp is in use, what the last update check found and the controls that change the engine. The
- * rules are the ones the page always had: nothing checks for an update unless the user taps Check, nothing installs
+ * Engine: which yt-dlp is in use, what the last update check found and the controls that change the engine. The
+ * rules: nothing checks for an update unless the user taps Check or turned on the check on opening, nothing installs
  * without Install, and an install or a rollback waits while a download runs. What each part says comes from
  * [me.ditom.downwind.presentation] and from facts the app already holds; no check, test or result is made up.
  */
 @Composable
-internal fun EngineSettings(model: EngineViewModel) {
+internal fun EngineSettings(model: EngineViewModel, preferences: AppPreferences) {
     val profile = LocalExperience.current.profile
     val installed = model.installedEngine
     val downloading = model.queue.active != null
@@ -81,11 +90,53 @@ internal fun EngineSettings(model: EngineViewModel) {
         }
         SettingsGroup(stringResource(R.string.settings_group_updates)) {
             UpdatesPanel(model, state, actions, record, installable)
+            Text(stringResource(R.string.engine_check_when), style = MaterialTheme.typography.labelLarge)
+            OptionRows(
+                UpdateCheckChoice.entries, preferences.updateCheck,
+                label = {
+                    stringResource(
+                        if (it == UpdateCheckChoice.MANUAL) R.string.engine_check_manual else R.string.engine_check_on_open,
+                    )
+                },
+                onSelect = { preferences.updateCheck = it },
+                detail = {
+                    stringResource(
+                        if (it == UpdateCheckChoice.MANUAL) R.string.engine_check_manual_hint
+                        else R.string.engine_check_on_open_hint,
+                    )
+                },
+            )
         }
         val recovery = recoveryState(installed?.bundled, downloading, model.busy)
         if (showsRecoveryPanel(profile, recovery)) SettingsGroup(stringResource(R.string.engine_group_recovery)) {
             RecoveryPanel(model, recovery, actions.canRecover)
         }
+        SettingsGroup(stringResource(R.string.engine_group_components)) {
+            ComponentsPanel(profile, engineComponents(installed?.version, installed?.bundled == false))
+        }
+    }
+}
+
+/** The names and versions the app already records, so nothing is started to draw them. */
+@Composable
+private fun ComponentsPanel(profile: ExperienceProfile, components: List<EngineComponent>) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val collapsed = collapsesComponents(profile)
+    if (collapsed) Disclosure(stringResource(R.string.engine_components_show), open) { open = !open }
+    if (collapsed && !open) return
+    val detailed = showsComponentDetail(profile)
+    // A query of the installed package only; it does not load a WebView.
+    val webView = remember(detailed) { if (detailed) WebView.getCurrentWebViewPackage()?.versionName else null }
+    InfoPanel {
+        components.forEach { component ->
+            val version = component.version ?: stringResource(R.string.engine_component_updated)
+            DetailRow(
+                component.name,
+                if (detailed) "$version\n" + stringResource(R.string.engine_component_licence, component.identifier)
+                else version,
+            )
+        }
+        webView?.let { DetailRow(stringResource(R.string.engine_webview), it) }
     }
 }
 

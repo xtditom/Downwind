@@ -28,8 +28,9 @@ import me.ditom.downwind.presentation.KeptVariants
 import me.ditom.downwind.presentation.NoticeKind
 import me.ditom.downwind.presentation.TimedNotice
 import me.ditom.downwind.presentation.canRetryLookup
-import me.ditom.downwind.presentation.defaultChoice
 import me.ditom.downwind.presentation.choiceForKind
+import me.ditom.downwind.presentation.preferredChoice
+import me.ditom.downwind.presentation.preferredVideoChoice
 import me.ditom.downwind.presentation.redownloadChoice
 import me.ditom.downwind.presentation.sourceLink
 
@@ -60,6 +61,12 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
     var lookup by mutableStateOf<Lookup>(Lookup.Idle)
         private set
     var selected by mutableStateOf<YouTubeFormat?>(null)
+        private set
+    /** The preferences as they were when this listing arrived; a later change never reselects. */
+    var preferences = DownloadPreferences()
+        private set
+    /** The video choice the preferences made for this listing. Null for a Redownload. */
+    var preselected by mutableStateOf<YouTubeFormat?>(null)
         private set
     /** Other variants picked in this listing: a curated list keeps showing them. */
     var kept by mutableStateOf(KeptVariants())
@@ -196,7 +203,9 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
                 val wanted = redownloadFormat
                 redownloadFormat = null
                 val original = wanted?.let { redownloadChoice(formats, it) }
-                selected = (original ?: defaultChoice(formats))?.also { remember(formats, it) }
+                preferences = AppPreferences.get(app).downloads
+                selected = (original ?: preferredChoice(formats, preferences))?.also { remember(formats, it) }
+                preselected = if (wanted == null) preferredVideoChoice(formats, preferences) else null
                 // Never swap the format silently: say that the saved one is not offered and that another is preselected.
                 if (wanted != null && original == null) message = app.getString(R.string.home_redownload_changed)
                 Lookup.Ready(result.listing)
@@ -223,9 +232,13 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
     /** The picker was switched to Audio only or to Video: the selection moves with it, so nothing stale stays shown. */
     fun selectKind(audio: Boolean) {
         val listing = (lookup as? Lookup.Ready)?.listing ?: return
-        val choice = choiceForKind(listing.metadata.formats, audio, if (audio) lastAudio else lastVideo) ?: return
+        val remembered = if (audio) lastAudio else lastVideo
+        val formats = listing.metadata.formats
+        if (formats.none { (it.videoCodec == null) == audio }) return
+        // Nothing eligible (every video marked unplayable, avoidance on) leaves the choice to the user.
+        val choice = choiceForKind(formats, audio, remembered, preferences)
         selected = choice
-        kept = kept.afterSelecting(listing.metadata.formats, choice)
+        if (choice != null) kept = kept.afterSelecting(formats, choice)
     }
 
     fun toggleShowAll() {
@@ -298,6 +311,7 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         gate.supersede()
         lookup = Lookup.Idle
         selected = null
+        preselected = null
         kept = KeptVariants()
         showAll = false
         expandedGroups = emptySet()

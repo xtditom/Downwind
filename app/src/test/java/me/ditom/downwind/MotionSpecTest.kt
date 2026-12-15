@@ -3,6 +3,7 @@ package me.ditom.downwind
 import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.animates
 import me.ditom.downwind.presentation.motionLevel
+import me.ditom.downwind.presentation.motionScale
 import me.ditom.downwind.presentation.motionMillis
 import me.ditom.downwind.presentation.stripVisible
 import me.ditom.downwind.presentation.travels
@@ -40,7 +41,17 @@ class MotionSpecTest {
 
     @Test
     fun androidAnimationsOffOverridesAnyAppChoice() {
-        MotionChoice.entries.forEach { assertEquals(MotionLevel.NONE, motionLevel(it, systemAnimations = false)) }
+        for (choice in MotionChoice.entries - MotionChoice.NORMAL) {
+            assertEquals(MotionLevel.NONE, motionLevel(choice, systemAnimations = false))
+        }
+        // Only Normal overrides Android, both in what the screens do and in the clock the animations run on.
+        for (system in listOf(0f, 0.5f, 1f, 2f)) {
+            assertEquals(1f, motionScale(MotionChoice.NORMAL, system))
+            for (choice in MotionChoice.entries - MotionChoice.NORMAL) assertEquals(system, motionScale(choice, system))
+        }
+        // Saved choices keep their meaning, and the default still follows Android.
+        for (choice in MotionChoice.entries) assertEquals(choice, MotionChoice.parse(choice.name))
+        assertEquals(MotionChoice.SYSTEM, MotionChoice.parse(null))
     }
 
     @Test

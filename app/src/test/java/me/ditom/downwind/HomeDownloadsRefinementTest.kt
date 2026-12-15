@@ -19,7 +19,6 @@ import me.ditom.downwind.engine.YouTubeFormat
 import me.ditom.downwind.presentation.CardFact
 import me.ditom.downwind.presentation.CardLine
 import me.ditom.downwind.presentation.HistoryPrimary
-import me.ditom.downwind.presentation.detailProgressParts
 import me.ditom.downwind.presentation.historyLines
 import me.ditom.downwind.presentation.knownFrameRate
 import me.ditom.downwind.presentation.queueLines
@@ -31,6 +30,7 @@ import me.ditom.downwind.presentation.MediaKind
 import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.NoticeKind
 import me.ditom.downwind.presentation.ORDINARY_NOTICE_MILLIS
+import me.ditom.downwind.media.MediaProcessingProgress
 import me.ditom.downwind.presentation.ProgressPart
 import me.ditom.downwind.presentation.QualityTier
 import me.ditom.downwind.presentation.QueueBadge
@@ -158,11 +158,14 @@ class HomeDownloadsRefinementTest {
 
     @Test
     fun theProfilesDifferInDepthNotInEssentials() {
-        // The progress line keeps the share done and the time left in every profile.
+        // The progress line keeps the same essentials, in the same order, in every profile.
         val facts = progressFacts(transferring(250, 1000, Rate(50, 15)))
         for (profile in ExperienceProfile.entries) {
-            val parts = progressParts(facts, cardFacts(profile))
-            assertEquals(listOf(ProgressPart.PERCENT, ProgressPart.REMAINING), parts.take(2))
+            val parts = progressParts(facts, profile)
+            assertEquals(
+                listOf(ProgressPart.PERCENT, ProgressPart.REMAINING, ProgressPart.TRANSFERRED, ProgressPart.SPEED),
+                parts.take(4),
+            )
         }
     }
 
@@ -232,47 +235,78 @@ class HomeDownloadsRefinementTest {
     )
 
     @Test
-    fun progressStatesOnlyWhatIsKnown() {
+    fun progressStatesOnlyWhatIsKnownAndAdvancedAndFullAreEquallyDeep() {
         val full = progressFacts(transferring(250, 1000, Rate(50, 15)))
         assertEquals(0.25f, checkNotNull(full.fraction), 0.0001f)
         assertEquals(15L, full.remainingSeconds)
-        val simple = progressParts(full, cardFacts(ExperienceProfile.SIMPLE))
-        assertEquals(listOf(ProgressPart.PERCENT, ProgressPart.REMAINING), simple)
-        val advanced = progressParts(full, cardFacts(ExperienceProfile.ADVANCED))
-        assertEquals(
-            listOf(ProgressPart.PERCENT, ProgressPart.REMAINING, ProgressPart.TRANSFERRED, ProgressPart.SPEED, ProgressPart.STREAM),
-            advanced,
-        )
-        // Full keeps the transfer figures behind Details instead of repeating them on the card.
-        assertEquals(simple, progressParts(full, cardFacts(ExperienceProfile.FULL)))
-        assertEquals(
-            listOf(ProgressPart.TRANSFERRED, ProgressPart.SPEED, ProgressPart.STREAM),
-            detailProgressParts(full, cardFacts(ExperienceProfile.FULL)),
-        )
-        assertTrue(detailProgressParts(full, cardFacts(ExperienceProfile.ADVANCED)).isEmpty())
-        assertTrue(detailProgressParts(full, cardFacts(ExperienceProfile.SIMPLE)).isEmpty())
-        // No part is on both the card and in the details.
-        assertTrue((progressParts(full, cardFacts(ExperienceProfile.FULL)) intersect detailProgressParts(full, cardFacts(ExperienceProfile.FULL)).toSet()).isEmpty())
+        val essentials = listOf(ProgressPart.PERCENT, ProgressPart.REMAINING, ProgressPart.TRANSFERRED, ProgressPart.SPEED)
+        // Simple has the four essentials directly on the card, and nothing more.
+        assertEquals(essentials, progressParts(full, ExperienceProfile.SIMPLE))
+        // Advanced and Full have exactly the same live depth: the essentials and the stream being fetched.
+        val advanced = progressParts(full, ExperienceProfile.ADVANCED)
+        assertEquals(essentials + ProgressPart.STREAM, advanced)
+        assertEquals(advanced, progressParts(full, ExperienceProfile.FULL))
+        // Full's Details hold no live figure: none of the card facts is a progress figure any more.
+        assertTrue(cardFacts(ExperienceProfile.FULL).disclosed.none { it.name in setOf("TRANSFERRED", "SPEED") })
     }
 
     @Test
-    fun progressNeverInventsAPercentageOrATime() {
+    fun everyStageOfAJobIsDescribedAndOnlyWhatTheEngineReported() {
+        for (profile in ExperienceProfile.entries) {
+            // Merging: the share done if the length is known, never a speed or a time left (they belong to the transfer).
+            val merging = ActiveDownload("job", "title", DownloadUpdate(DownloadStage.PROCESSING), Rate(99, 9))
+            val facts = progressFacts(merging)
+            assertNull(facts.bytesPerSecond)
+            assertNull(facts.remainingSeconds)
+            val parts = progressParts(facts, profile)
+            assertEquals(if (profile == ExperienceProfile.SIMPLE) emptyList() else listOf(ProgressPart.STAGE), parts)
+            // Before anything is reported there is nothing to say.
+            assertTrue(progressParts(progressFacts(ActiveDownload("job", "title")), profile).isEmpty())
+        }
+        val processing = ActiveDownload(
+            "job", "title",
+            DownloadUpdate(DownloadStage.PROCESSING, processing = MediaProcessingProgress(processedMs = 5_000, expectedMs = 20_000)),
+        )
+        assertEquals(0.25f, checkNotNull(progressFacts(processing).fraction), 0.0001f)
+        assertEquals(
+            listOf(ProgressPart.PERCENT, ProgressPart.STAGE), progressParts(progressFacts(processing), ExperienceProfile.FULL),
+        )
+        assertEquals(listOf(ProgressPart.PERCENT), progressParts(progressFacts(processing), ExperienceProfile.SIMPLE))
+    }
+
+    @Test
+    fun progressNeverInventsAPercentageATimeOrASpeedAndSaysWhatIsNotKnownYet() {
+        // The total is known and the transfer has just begun: the time left and speed are not measured yet.
+        val starting = progressFacts(transferring(250, 1000, Rate(null, null)))
+        assertEquals(0.25f, checkNotNull(starting.fraction), 0.0001f)
+        assertEquals(
+            listOf(ProgressPart.PERCENT, ProgressPart.ESTIMATING, ProgressPart.TRANSFERRED),
+            progressParts(starting, ExperienceProfile.SIMPLE),
+        )
+        // No total: no percentage, no time left, and the speed that is known is still stated.
         val unknownTotal = progressFacts(transferring(250, null, Rate(null, null)))
         assertNull(unknownTotal.fraction)
         assertNull(unknownTotal.remainingSeconds)
         assertNull(unknownTotal.bytesPerSecond)
-        assertEquals(listOf(ProgressPart.TRANSFERRED, ProgressPart.STREAM), progressParts(unknownTotal, cardFacts(ExperienceProfile.ADVANCED)))
-        assertTrue(progressParts(unknownTotal, cardFacts(ExperienceProfile.SIMPLE)).isEmpty())
-        assertNull(progressFacts(ActiveDownload("job", "title")).stage)
-        assertTrue(progressParts(progressFacts(ActiveDownload("job", "title")), cardFacts(ExperienceProfile.FULL)).isEmpty())
-        assertEquals(listOf(ProgressPart.TRANSFERRED, ProgressPart.STREAM), detailProgressParts(unknownTotal, cardFacts(ExperienceProfile.FULL)))
-        // Speed and time left belong to the transfer: while merging there is only the share done, if the length is known.
-        val merging = ActiveDownload("job", "title", DownloadUpdate(DownloadStage.PROCESSING), Rate(99, 9))
-        val facts = progressFacts(merging)
-        assertNull(facts.bytesPerSecond)
-        assertNull(facts.remainingSeconds)
-        assertTrue(progressParts(facts, cardFacts(ExperienceProfile.FULL)).isEmpty())
-        assertTrue(detailProgressParts(facts, cardFacts(ExperienceProfile.FULL)).isEmpty())
+        assertEquals(listOf(ProgressPart.ESTIMATING, ProgressPart.TRANSFERRED), progressParts(unknownTotal, ExperienceProfile.SIMPLE))
+        assertEquals(
+            listOf(ProgressPart.ESTIMATING, ProgressPart.TRANSFERRED, ProgressPart.STREAM),
+            progressParts(unknownTotal, ExperienceProfile.FULL),
+        )
+        val unknownTotalMeasured = progressFacts(transferring(250, null, Rate(50, null)))
+        assertEquals(
+            listOf(ProgressPart.UNKNOWN_REMAINING, ProgressPart.TRANSFERRED, ProgressPart.SPEED),
+            progressParts(unknownTotalMeasured, ExperienceProfile.SIMPLE),
+        )
+        // The audio stream of a merged job is named as such.
+        val audio = progressFacts(transferring(10, 100, Rate(5, 18), TransferRole.AUDIO_ONLY))
+        assertEquals(TransferRole.AUDIO_ONLY, audio.stream)
+        assertTrue(ProgressPart.STREAM in progressParts(audio, ExperienceProfile.ADVANCED))
+        // A job that is not a merge has no stream to name.
+        val whole = progressFacts(transferring(10, 100, Rate(5, 18), TransferRole.AUDIO_ONLY).let {
+            it.copy(update = it.update?.copy(stream = TransferRole.PROGRESSIVE))
+        })
+        assertFalse(ProgressPart.STREAM in progressParts(whole, ExperienceProfile.FULL))
     }
 
     // ---- history ----

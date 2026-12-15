@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -39,6 +40,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import me.ditom.downwind.R
 import me.ditom.downwind.TypographyChoice
+import me.ditom.downwind.presentation.filledText
 import me.ditom.downwind.presentation.forProfile
 import me.ditom.downwind.ui.components.FlowSwitch
 import me.ditom.downwind.ui.components.LocalHaptics
@@ -77,7 +79,10 @@ internal fun SettingsPage(
 /** A Settings description in the wording for the current profile; see [forProfile]. */
 @Composable
 internal fun profileText(simple: Int, advanced: Int = simple, full: Int = advanced, vararg args: Any): String =
-    stringResource(forProfile(LocalExperience.current.profile, simple, advanced, full), *args)
+    filledText(
+        stringResource(forProfile(LocalExperience.current.profile, simple, advanced, full)),
+        LocalConfiguration.current.locales[0], args,
+    )
 
 private val PageWidth = 640.dp
 
@@ -189,6 +194,10 @@ internal val typefaceOptions = listOf(
     TypefaceOption(
         TypographyChoice.DOWNWIND, R.string.typography_downwind,
         R.string.typography_downwind_about_simple, R.string.typography_downwind_about,
+    ),
+    TypefaceOption(
+        TypographyChoice.MANROPE, R.string.typography_manrope,
+        R.string.typography_manrope_about_simple, R.string.typography_manrope_about,
     ),
     TypefaceOption(
         TypographyChoice.SYSTEM, R.string.typography_system,

@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import me.ditom.downwind.DownloadsTabChoice
 import me.ditom.downwind.LibraryViewModel
 import me.ditom.downwind.R
 import me.ditom.downwind.download.HistoryEntry
@@ -27,12 +28,13 @@ internal fun DownloadsScreen(
     onTab: (DownloadsTab) -> Unit,
     onHome: () -> Unit,
     onRedownload: (HistoryEntry) -> Unit,
+    opensOn: DownloadsTabChoice,
 ) {
     // Waits for the queue to load, so a cold start does not open History over a queue it has not read.
     LaunchedEffect(tab, model.queue.ready) {
-        if (tab == null && model.queue.ready) onTab(defaultTab(model.queue))
+        if (tab == null && model.queue.ready) onTab(defaultTab(model.queue, opensOn))
     }
-    val shown = tab ?: DownloadsTab.QUEUE
+    val shown = tab ?: if (opensOn == DownloadsTabChoice.HISTORY) DownloadsTab.HISTORY else DownloadsTab.QUEUE
     val tabs = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
         SegmentedControl(

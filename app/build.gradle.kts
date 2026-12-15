@@ -85,6 +85,11 @@ android {
     }
 }
 
+// A JVM test reads the release screens' text and calls, so a change there has to run the tests again.
+tasks.withType<Test>().configureEach {
+    inputs.dir("src/release").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 abstract class PreparePythonProbe @Inject constructor(
     private val execOperations: ExecOperations,
 ) : DefaultTask() {

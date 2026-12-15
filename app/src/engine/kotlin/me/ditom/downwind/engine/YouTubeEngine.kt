@@ -260,17 +260,37 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         onResult(engine)
     }
 
-    /** Detection only, so that a scheduled check can reuse it without installing anything. */
+    /** Detection only; nothing is downloaded or installed. */
     fun checkForUpdate(onResult: (UpdateCheck) -> Unit) = python.listings.execute {
-        val result = try {
-            val latest = EngineReleases.latestVersion()
-            if (EngineVersion.isNewer(latest, engines.active().version)) UpdateCheck.Available(latest)
-            else UpdateCheck.UpToDate
-        } catch (_: IOException) {
-            UpdateCheck.Failed
+        onResult(compare(latestRelease()))
+    }
+
+    /**
+     * The same check, for one the user did not just ask for: the request is made on a thread of its own, so that a
+     * slow network never holds up a video lookup, and only the comparison waits its turn.
+     */
+    fun checkForUpdateAside(onResult: (UpdateCheck) -> Unit) {
+        Thread({
+            val latest = latestRelease()
+            python.listings.execute { onResult(compare(latest)) }
+        }, "downwind-update-check").start()
+    }
+
+    private fun latestRelease() = try {
+        EngineReleases.latestVersion()
+    } catch (_: IOException) {
+        null
+    }
+
+    /** Listing thread only. */
+    private fun compare(latest: String?): UpdateCheck {
+        val result = when {
+            latest == null -> UpdateCheck.Failed
+            EngineVersion.isNewer(latest, engines.active().version) -> UpdateCheck.Available(latest)
+            else -> UpdateCheck.UpToDate
         }
         Log.i(TAG, "engine update check=$result")
-        onResult(result)
+        return result
     }
 
     /** Download, authenticate, solve known challenges offline in the isolated runtime, then switch. */

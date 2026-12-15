@@ -38,7 +38,7 @@ import me.ditom.downwind.ui.theme.Downwind
 import me.ditom.downwind.ui.theme.Palette
 import me.ditom.downwind.ui.theme.Radii
 import me.ditom.downwind.ui.theme.ThemeKind
-import me.ditom.downwind.ui.theme.palette
+import me.ditom.downwind.SystemDarkChoice
 
 private fun ThemeChoice.labelRes() = when (this) {
     ThemeChoice.SYSTEM -> R.string.theme_system_short
@@ -53,7 +53,9 @@ private fun ThemeChoice.labelRes() = when (this) {
  * diagonal. The chosen tile has a heavier outline and a check, so it does not rely on colour.
  */
 @Composable
-internal fun ThemeTiles(selected: ThemeChoice, onSelect: (ThemeChoice) -> Unit, modifier: Modifier = Modifier) {
+internal fun ThemeTiles(
+    selected: ThemeChoice, darkLook: SystemDarkChoice, onSelect: (ThemeChoice) -> Unit, modifier: Modifier = Modifier,
+) {
     val haptics = LocalHaptics.current
     val gap = Downwind.spacing.s
     BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -62,7 +64,7 @@ internal fun ThemeTiles(selected: ThemeChoice, onSelect: (ThemeChoice) -> Unit, 
             ThemeChoice.entries.chunked(columns).forEach { line ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     line.forEach { choice ->
-                        ThemeTile(choice, choice == selected, Modifier.weight(1f)) {
+                        ThemeTile(choice, darkLook, choice == selected, Modifier.weight(1f)) {
                             if (choice != selected) haptics.tick()
                             onSelect(choice)
                         }
@@ -76,19 +78,32 @@ internal fun ThemeTiles(selected: ThemeChoice, onSelect: (ThemeChoice) -> Unit, 
 private val WideTiles: Dp = 560.dp
 
 @Composable
-private fun ThemeTile(choice: ThemeChoice, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun ThemeTile(
+    choice: ThemeChoice, darkLook: SystemDarkChoice, selected: Boolean, modifier: Modifier, onClick: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(Radii.medium)
     val edge = if (selected) scheme.onSurface else Downwind.colors.hairline
     val accent = scheme.primary
+    val colors = Downwind.colors
+    val light = colors.previewPalette(ThemeKind.LIGHT)
+    val dark = colors.previewPalette(ThemeKind.DARK)
+    val oled = colors.previewPalette(ThemeKind.OLED)
+    // What the tile draws: one screen, or for System the light one and the chosen dark look.
+    val screens = when (choice) {
+        ThemeChoice.LIGHT -> light to null
+        ThemeChoice.DARK -> dark to null
+        ThemeChoice.OLED -> oled to null
+        ThemeChoice.SYSTEM -> light to if (darkLook == SystemDarkChoice.OLED) oled else dark
+    }
     Column(
         modifier.heightIn(min = 48.dp).clip(shape).background(scheme.surface)
-            .border(if (selected) Borders.focus else Borders.hairline, edge, shape)
+            .border(if (selected) Borders.focus + colors.selectionBoost else Borders.hairline, edge, shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Canvas(Modifier.fillMaxWidth().height(52.dp)) { drawSchematic(choice, accent) }
+        Canvas(Modifier.fillMaxWidth().height(52.dp)) { drawSchematic(screens.first, screens.second, accent) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Downwind.spacing.s)) {
             Text(
                 stringResource(choice.labelRes()), style = MaterialTheme.typography.labelLarge,
@@ -99,20 +114,14 @@ private fun ThemeTile(choice: ThemeChoice, selected: Boolean, modifier: Modifier
     }
 }
 
-private fun DrawScope.drawSchematic(choice: ThemeChoice, accent: Color) {
-    when (choice) {
-        ThemeChoice.LIGHT -> drawScreen(palette(ThemeKind.LIGHT), accent)
-        ThemeChoice.DARK -> drawScreen(palette(ThemeKind.DARK), accent)
-        ThemeChoice.OLED -> drawScreen(palette(ThemeKind.OLED), accent)
-        ThemeChoice.SYSTEM -> {
-            drawScreen(palette(ThemeKind.LIGHT), accent)
-            // The lower-right half of the diagonal shows the dark theme.
-            val half = Path().apply {
-                moveTo(size.width, 0f); lineTo(size.width, size.height); lineTo(0f, size.height); close()
-            }
-            clipPath(half) { drawScreen(palette(ThemeKind.DARK), accent) }
-        }
+private fun DrawScope.drawSchematic(screen: Palette, dark: Palette?, accent: Color) {
+    drawScreen(screen, accent)
+    if (dark == null) return
+    // The lower-right half of the diagonal shows the dark theme.
+    val half = Path().apply {
+        moveTo(size.width, 0f); lineTo(size.width, size.height); lineTo(0f, size.height); close()
     }
+    clipPath(half) { drawScreen(dark, accent) }
 }
 
 /** A tiny Home: a bar, two lines of text, a button in the accent and a floating dock. Plain rectangles only. */

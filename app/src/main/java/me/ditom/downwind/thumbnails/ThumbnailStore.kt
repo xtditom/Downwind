@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -63,6 +64,20 @@ internal class ThumbnailStore<T : Any>(
     fun trimMemory() = synchronized(lock) {
         memory.clear()
         memoryUsed = 0
+    }
+
+    /** What the cached pictures take on disk. Reads the disk; call off the main thread. */
+    fun cacheBytes() = disk.sizeBytes()
+
+    /**
+     * Removes every cached picture, on disk and in memory. Fetches in flight are cancelled and waited for first, so none
+     * writes afterwards. Deletes files; call off the main thread.
+     */
+    suspend fun clear() {
+        val running = synchronized(lock) { flights.values.map { it.deferred }.also { flights.clear() } }
+        running.forEach { it.cancelAndJoin() }
+        disk.clear()
+        trimMemory()
     }
 
     /** The image, or null when there is none to show: switched off, blocked, failed or not available. */

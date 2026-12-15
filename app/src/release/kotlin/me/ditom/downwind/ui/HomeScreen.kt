@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import me.ditom.downwind.presentation.HomeStage
 import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.animates
+import me.ditom.downwind.presentation.higherThanPreferred
 import me.ditom.downwind.presentation.homeStage
 import me.ditom.downwind.presentation.homeTopSpace
 import me.ditom.downwind.presentation.motionMillis
@@ -222,6 +223,7 @@ internal fun HomeScreen(
             }
         }
         if (ready != null && selected != null) SelectionBar(model, selected)
+        else if (ready != null && ready.listing.metadata.formats.isNotEmpty()) NoChoiceNote()
         else if (preferences.tips) {
             // Kept in place but unseen during a check, so that the group above does not move when it starts.
             HomeTip(
@@ -422,6 +424,25 @@ private fun VideoHeader(model: HomeViewModel, listing: YouTubeListing, kind: Mut
 }
 
 /**
+ * Where the preferences left nothing to select: every choice of the kind is marked unplayable and avoidance is on. The
+ * choices stay listed with their warnings; the user picks one, or turns the setting off.
+ */
+@Composable
+private fun NoChoiceNote() {
+    val spacing = Downwind.spacing
+    val shape = RoundedCornerShape(Radii.large)
+    Text(
+        stringResource(R.string.home_none_playable),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.l, vertical = spacing.xs)
+            .clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(Borders.hairline, Downwind.colors.hairline, shape)
+            .padding(spacing.m).semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+/**
  * The current choice and the way on: a panel of its own above the dock, so it never needs scrolling to and nothing
  * scrolls behind it. A raised fill and a hairline set it apart from the choices, in every theme. With large text the
  * button goes under the choice, so that neither is squeezed.
@@ -435,6 +456,18 @@ private fun SelectionBar(model: HomeViewModel, selected: YouTubeFormat) {
         .clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
         .border(Borders.hairline, Downwind.colors.hairline, shape)
         .padding(start = spacing.m, end = spacing.s, top = spacing.s, bottom = spacing.s)
+    // Said only when the preferred quality could be met by nothing lower, which contradicts what was asked.
+    val higher = higherThanPreferred(model.preselected, selected, model.preferences)
+    val note: @Composable () -> Unit = {
+        if (higher != null) {
+            Text(
+                stringResource(R.string.home_higher_quality, higher.preferred, higher.selected),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+    }
     val choice: @Composable (Modifier) -> Unit = {
         Column(it) {
             Text(formatTitle(selected, terminology), style = MaterialTheme.typography.titleSmall)
@@ -451,13 +484,17 @@ private fun SelectionBar(model: HomeViewModel, selected: YouTubeFormat) {
     }
     if (LocalDensity.current.fontScale >= STACKED_PANEL_FONT_SCALE) {
         Column(panel, verticalArrangement = Arrangement.spacedBy(spacing.s)) {
+            note()
             choice(Modifier)
             review(Modifier.fillMaxWidth())
         }
     } else {
-        Row(panel, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.m)) {
-            choice(Modifier.weight(1f))
-            review(Modifier)
+        Column(panel, verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+            note()
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.m)) {
+                choice(Modifier.weight(1f))
+                review(Modifier)
+            }
         }
     }
 }

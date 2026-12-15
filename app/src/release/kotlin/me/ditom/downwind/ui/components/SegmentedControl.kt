@@ -87,7 +87,8 @@ internal fun <T> SegmentedControl(
         val corner = CornerRadius((Radii.medium - inset).toPx())
         // A neutral lift with a hairline of the accent: the accent marks the choice without filling it.
         drawRoundRect(scheme.onSurface.copy(alpha = 0.10f), topLeft, box, corner, alpha = alpha)
-        drawRoundRect(scheme.primary.copy(alpha = 0.55f), topLeft, box, corner, style = Stroke(1.dp.toPx()), alpha = alpha)
+        val edge = scheme.primary.copy(alpha = if (colors.enhanced) 1f else 0.55f)
+        drawRoundRect(edge, topLeft, box, corner, style = Stroke((1.dp + colors.selectionBoost).toPx()), alpha = alpha)
     }
     fun Modifier.frame() = this.fillMaxWidth().clip(shape).background(scheme.surfaceVariant)
         .border(Borders.hairline, colors.hairline, shape)

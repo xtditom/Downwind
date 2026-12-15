@@ -24,8 +24,15 @@ internal class UpdateCheckStore(context: Context) {
         return UpdateCheckRecord(stored.getLong(AT, 0), outcome, stored.getString(VERSION, null))
     }
 
+    /** When a check was last started, whatever came of it. Null when never. */
+    var attemptedAtMillis: Long?
+        get() = if (stored.contains(ATTEMPT)) stored.getLong(ATTEMPT, 0) else null
+        set(value) = stored.edit { if (value == null) remove(ATTEMPT) else putLong(ATTEMPT, value) }
+
     fun write(record: UpdateCheckRecord?) = stored.edit {
-        clear()
+        remove(AT)
+        remove(OUTCOME)
+        remove(VERSION)
         if (record != null) {
             putLong(AT, record.atMillis)
             putString(OUTCOME, record.outcome.name)
@@ -37,6 +44,7 @@ internal class UpdateCheckStore(context: Context) {
         const val AT = "at"
         const val OUTCOME = "outcome"
         const val VERSION = "version"
+        const val ATTEMPT = "attemptedAt"
     }
 }
 

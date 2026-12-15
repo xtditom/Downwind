@@ -40,6 +40,7 @@ import kotlinx.coroutines.delay
 import me.ditom.downwind.R
 import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.Tip
+import me.ditom.downwind.presentation.tipAt
 import me.ditom.downwind.presentation.tipMayRotate
 import me.ditom.downwind.presentation.tipsFor
 import me.ditom.downwind.storage.MediaPublisher
@@ -66,7 +67,7 @@ internal fun HomeTip(
     var index by rememberSaveable { mutableIntStateOf(0) }
     var pressed by remember { mutableStateOf(false) }
     val exploring = rememberTouchExploration()
-    val shown = index.mod(tips.size)
+    val shown = tipAt(tips, index)
     val rotating = tipMayRotate(
         typing, lookupActive, listingShown, resumed = true, pressed = pressed,
         motionOff = experience.motion == MotionLevel.NONE, touchExploration = exploring,
@@ -100,8 +101,9 @@ internal fun HomeTip(
                     me.ditom.downwind.presentation.motionMillis(MotionTokens.TIP_CROSSFADE, experience.motion),
                 ),
                 label = "tip",
-            ) {
-                Text(texts[it], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ) { tip ->
+                // The outgoing side of a fade may belong to another profile's list, so it reads only its own tip.
+                Text(stringResource(tip.text, MediaPublisher.FOLDER), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

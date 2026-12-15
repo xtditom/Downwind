@@ -66,6 +66,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import me.ditom.downwind.AfterAddChoice
+import me.ditom.downwind.NavLabelChoice
+import me.ditom.downwind.UpdateCheckChoice
+import me.ditom.downwind.presentation.NetworkState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
@@ -79,6 +85,8 @@ import me.ditom.downwind.presentation.SettingsCategory
 import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.activeJobCount
 import me.ditom.downwind.presentation.defaultTab
+import me.ditom.downwind.presentation.movesToHistory
+import me.ditom.downwind.presentation.startsOnDownloads
 import me.ditom.downwind.presentation.animates
 import me.ditom.downwind.presentation.motionMillis
 import me.ditom.downwind.presentation.StatusDestination
@@ -129,11 +137,15 @@ private inline fun <reified T : ViewModel> ComponentActivity.model(): T =
 
 @Composable
 internal fun DownwindContent(activity: ComponentActivity) {
-    val shell = remember(activity) { activity.model<ShellViewModel>() }
+    val preferences = remember(activity) { AppPreferences.get(activity) }
+    val shell = remember(activity) {
+        activity.model<ShellViewModel>().also {
+            it.start(startsOnDownloads(preferences.navigation.start, preferences.lastScreen))
+        }
+    }
     val home = remember(activity) { activity.model<HomeViewModel>() }
     val library = remember(activity) { activity.model<LibraryViewModel>() }
     val requests = remember(activity) { ViewModelProvider(activity)[LaunchRequests::class.java] }
-    val preferences = remember(activity) { AppPreferences.get(activity) }
 
     // A share or a notification tap changes what is shown, and nothing else. This also runs behind the
     // welcome screen, so a link shared to a fresh installation is waiting after the choice.
@@ -178,8 +190,11 @@ private fun Shell(
     // The network is observed through Android's own callbacks while the app is started, and the engine's local files are
     // read again on resume. Nothing here polls, starts Python or makes a request.
     val connectivity = remember(activity) { ConnectivityMonitor(activity) }
+    var started by remember { mutableStateOf(false) }
     DisposableEffect(activity, connectivity) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) started = true
+            if (event == Lifecycle.Event.ON_STOP) started = false
             when (event) {
                 Lifecycle.Event.ON_START -> connectivity.start()
                 Lifecycle.Event.ON_RESUME -> {
@@ -194,6 +209,16 @@ private fun Shell(
         onDispose {
             activity.lifecycle.removeObserver(observer)
             connectivity.stop()
+        }
+    }
+    // Where the user chose it, each time the app comes forward it looks once for a newer engine, as soon as there is a
+    // validated network and the engine is free. The view model keeps it to once a day.
+    LaunchedEffect(started) {
+        if (started && preferences.updateCheck == UpdateCheckChoice.ON_OPEN) {
+            snapshotFlow {
+                connectivity.snapshot.state == NetworkState.VALIDATED && !engine.busy && !engine.queue.changingEngine
+            }.first { it }
+            engine.checkOnOpen(preferences.updateCheck, connectivity.snapshot)
         }
     }
     // One report feeds both the Home indicator and the Status Center. It is rebuilt only when a fact it uses changes,
@@ -276,19 +301,34 @@ private fun Shell(
     val scope = rememberCoroutineScope()
     val addedText = stringResource(R.string.home_added)
     val viewText = stringResource(R.string.home_view)
+    val navigation = preferences.navigation
     val added: () -> Unit = {
+        val opens = preferences.navigation.afterAdd == AfterAddChoice.OPEN_QUEUE
+        if (opens) openQueue()
         scope.launch {
             snackbars.currentSnackbarData?.dismiss()
-            if (snackbars.showSnackbar(addedText, actionLabel = viewText, duration = SnackbarDuration.Short) ==
+            val action = viewText.takeUnless { opens }
+            if (snackbars.showSnackbar(addedText, actionLabel = action, duration = SnackbarDuration.Short) ==
                 SnackbarResult.ActionPerformed
             ) openQueue()
         }
     }
+    // Remembered for "Start on: Last used".
+    LaunchedEffect(shell.primary) { preferences.lastScreen = shell.primary.name }
     val extrasFocus = remember { FocusRequester() }
     val dock = DockActions(shell::openHome, { shell.openDownloads() }, shell::openExtras, extrasFocus)
     // The strip points at the queue, so it is hidden while the queue itself is what is on screen.
-    val queueShown = shell.primary == Primary.DOWNLOADS && (shell.tab ?: defaultTab(library.queue)) == DownloadsTab.QUEUE
-    val strip = active?.takeIf { stripVisible(true, primaryShown, queueShown) }
+    val queueShown = shell.primary == Primary.DOWNLOADS &&
+        (shell.tab ?: defaultTab(library.queue, navigation.downloadsTab)) == DownloadsTab.QUEUE
+    val stripOff = shell.primary == Primary.HOME && !navigation.strip
+    // The last download finished while the Queue was in front: go to where it now is, unless the user opens on Queue.
+    LaunchedEffect(library.drained) {
+        if (!library.drained) return@LaunchedEffect
+        if (movesToHistory(primaryShown && queueShown, navigation.downloadsTab)) shell.selectTab(DownloadsTab.HISTORY)
+        library.drainedShown()
+    }
+    val strip = active?.takeIf { stripVisible(true, primaryShown, queueShown, stripOff) }
+    val labels = navigation.labels == NavLabelChoice.ICONS_AND_LABELS
     val stripMerges = library.queue.items.any { it.record.id == strip?.id && it.record.streams.size > 1 }
     // The dock gives way to the keyboard so the link field and its button stay in view.
     val keyboard = WindowInsets.isImeVisible
@@ -381,14 +421,14 @@ private fun Shell(
                         NoticeBar(home.notice, home::noticeEnded, if (keyboard) Modifier.imePadding() else Modifier)
                         if (showDock) {
                             strip?.let { ActiveDownloadStrip(it, stripMerges, openQueue) }
-                            FloatingDock(shell.primary, jobs, dock)
+                            FloatingDock(shell.primary, jobs, dock, labels)
                         }
                     }
                 },
             ) { padding ->
                 Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
                     if (rail && primaryShown) {
-                        SideDock(shell.primary, jobs, dock)
+                        SideDock(shell.primary, jobs, dock, labels)
                     }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         // One key per screen, so no two states of the fade ever share saved state.
@@ -407,6 +447,10 @@ private fun Shell(
                                             engine, preferences, shell.settings.page, shell::openSettingsPage,
                                             resetFor = SettingsCategory.entries.firstOrNull { it.name == resetFor },
                                             onResetClosed = { resetFor = null },
+                                            library = library,
+                                            onOpenQueue = openQueue,
+                                            // The activity reads the size as it is built, so it is built again.
+                                            onTextSizeChanged = activity::recreate,
                                         )
                                     Overlay.ABOUT.name -> AboutScreen(
                                         activity, shell.section, shell::sectionShown,
@@ -419,6 +463,7 @@ private fun Shell(
                                         HomeScreen(activity, home, preferences, onAdded = added)
                                     else -> DownloadsScreen(
                                         activity, library, shell.tab, shell::selectTab, onHome = shell::openHome,
+                                        opensOn = navigation.downloadsTab,
                                         onRedownload = { entry ->
                                             // The link is checked and reviewed on Home like any other; nothing downloads before the user confirms.
                                             if (home.redownload(entry)) shell.openHome()

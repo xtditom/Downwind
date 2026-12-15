@@ -16,8 +16,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import me.ditom.downwind.Appearance
+import me.ditom.downwind.ContrastChoice
 import me.ditom.downwind.DensityChoice
+import me.ditom.downwind.SurfaceChoice
 
 /** Colours that Material 3 has no role for. Read them through [Downwind]. */
 internal class DownwindColors(
@@ -34,7 +38,19 @@ internal class DownwindColors(
     val onAccent: Color,
     /** Whether the primary action and selected indicator may use the accent gradient. */
     val gradients: Boolean,
-)
+    private val surfaceStyle: SurfaceChoice,
+    private val contrast: ContrastChoice,
+    /** The accent seed in use, or null for Monochrome. */
+    val seed: Int?,
+) {
+    val enhanced get() = contrast == ContrastChoice.ENHANCED
+
+    /** Added to the border of a chosen item under enhanced contrast. */
+    val selectionBoost: Dp get() = if (enhanced) 1.dp else 0.dp
+
+    /** How another theme would look with the current surface, contrast and accent, for pictures of themes. */
+    fun previewPalette(kind: ThemeKind) = resolvePalette(kind, surfaceStyle, contrast, seed)
+}
 
 internal val LocalDownwindColors = staticCompositionLocalOf<DownwindColors> { error("DownwindTheme is not provided") }
 internal val LocalSpacing = staticCompositionLocalOf { Spacing(DensityChoice.BALANCED) }
@@ -86,15 +102,18 @@ fun DownwindTheme(content: @Composable () -> Unit) = DownwindTheme(Appearance(),
 
 @Composable
 internal fun DownwindTheme(appearance: Appearance, systemDark: Boolean, content: @Composable () -> Unit) {
-    val palette = remember(appearance.theme, systemDark) { palette(resolveThemeKind(appearance.theme, systemDark)) }
+    val kind = resolveThemeKind(appearance.theme, systemDark, appearance.systemDark)
     val context = LocalContext.current
     // Dynamic colour (Android 12+) supplies the accent only; the neutrals stay AeroFlow's.
     val dynamicSeed = if (appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        (if (palette.isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)).primary.toArgb()
+        (if (kind != ThemeKind.LIGHT) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)).primary.toArgb()
     } else {
         null
     }
     val seed = resolveAccent(appearance.accent, appearance.customAccent, appearance.dynamicColor, dynamicSeed)
+    val palette = remember(kind, appearance.surface, appearance.contrast, seed.color) {
+        resolvePalette(kind, appearance.surface, appearance.contrast, seed.color)
+    }
     val roles = remember(seed.color, palette) { deriveAccent(seed.color, palette) }
     val scheme = remember(palette, roles) { colorScheme(palette, roles) }
     val tokens = remember(palette, roles, appearance.gradients) {
@@ -105,6 +124,7 @@ internal fun DownwindTheme(appearance: Appearance, systemDark: Boolean, content:
             info = palette.info.c(), unknown = palette.unknown.c(),
             accentStrong = roles.strong.c(), accentGradientEnd = roles.gradientEnd.c(), onAccent = roles.onAccent.c(),
             gradients = appearance.gradients && seed.color != null,
+            surfaceStyle = appearance.surface, contrast = appearance.contrast, seed = seed.color,
         )
     }
     val spacing = remember(appearance.density) { Spacing(appearance.density) }

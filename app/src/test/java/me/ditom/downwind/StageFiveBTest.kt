@@ -7,7 +7,7 @@ import me.ditom.downwind.engine.VideoCodec
 import me.ditom.downwind.engine.YouTubeFormat
 import me.ditom.downwind.presentation.choiceForKind
 import me.ditom.downwind.presentation.defaultAudioChoice
-import me.ditom.downwind.presentation.defaultChoice
+import me.ditom.downwind.presentation.preferredChoice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -37,7 +37,7 @@ class StageFiveBTest {
 
     @Test
     fun switchingToAudioSelectsAnAudioChoiceNotTheVideoOne() {
-        val video = defaultChoice(formats)!!
+        val video = preferredChoice(formats, DownloadPreferences())!!
         assertTrue(video.videoCodec != null)
         val audio = choiceForKind(formats, audio = true, remembered = null)!!
         assertNull(audio.videoCodec)

@@ -38,9 +38,9 @@ internal enum class QualityPresentation {
     }
 }
 
-/** What the user asked for. The system's own animation setting still applies on top. */
+/** What the user asked for. The system's own animation setting applies on top of every choice but [NORMAL]. */
 internal enum class MotionChoice {
-    SYSTEM, REDUCED, OFF;
+    SYSTEM, NORMAL, REDUCED, OFF;
 
     companion object {
         fun parse(value: String?) = entries.firstOrNull { it.name == value } ?: SYSTEM
@@ -61,6 +61,11 @@ internal class AppPreferences(private val stored: SharedPreferences) {
     private var tipsState by mutableStateOf(stored.getBoolean(TIPS, true))
     private var hapticsState by mutableStateOf(readFlag(HAPTICS, true))
     private var thumbnailsState by mutableStateOf(readFlag(THUMBNAILS, true))
+    private var downloadsState by mutableStateOf(DownloadPreferences.read(Reader(stored)))
+    private var navigationState by mutableStateOf(NavigationPreferences.read(Reader(stored)))
+    private var notifyState by mutableStateOf(readFlag(NOTIFY_COMPLETED, true))
+    private var keepOnDeleteState by mutableStateOf(readFlag(KEEP_ON_DELETE, false))
+    private var updateCheckState by mutableStateOf(UpdateCheckChoice.parse(Reader(stored).string(UPDATE_CHECK)))
 
     /** Theme, accent, typography and density. Change it with [changeAppearance]; [resetAppearance] restores defaults. */
     val appearance: Appearance get() = appearanceState
@@ -81,6 +86,10 @@ internal class AppPreferences(private val stored: SharedPreferences) {
             if (new.gradients != old.gradients) putBoolean(Appearance.GRADIENTS, new.gradients)
             if (new.typography != old.typography) putString(Appearance.TYPOGRAPHY, new.typography.name)
             if (new.density != old.density) putString(Appearance.DENSITY, new.density.name)
+            if (new.systemDark != old.systemDark) putString(Appearance.SYSTEM_DARK, new.systemDark.name)
+            if (new.surface != old.surface) putString(Appearance.SURFACE, new.surface.name)
+            if (new.contrast != old.contrast) putString(Appearance.CONTRAST, new.contrast.name)
+            if (new.textSize != old.textSize) putString(Appearance.TEXT_SIZE, new.textSize.name)
         }
     }
 
@@ -92,8 +101,8 @@ internal class AppPreferences(private val stored: SharedPreferences) {
 
     /**
      * Restores the experience defaults: Simple (the recommended profile, so onboarding stays complete), Automatic presentation,
-     * system motion, haptics, tips and thumbnails on. Only these keys change; appearance, queue, history and the
-     * engine are untouched.
+     * system motion, haptics, tips and thumbnails on, and the navigation defaults. Only these keys change; appearance,
+     * download preferences, queue, history and the engine are untouched.
      */
     fun resetExperience() {
         profileState = ExperienceProfile.SIMPLE
@@ -102,11 +111,80 @@ internal class AppPreferences(private val stored: SharedPreferences) {
         tipsState = true
         hapticsState = true
         thumbnailsState = true
+        navigationState = NavigationPreferences()
         stored.edit {
             putString(PROFILE, ExperienceProfile.SIMPLE.name)
             EXPERIENCE_KEYS.forEach { remove(it) }
         }
     }
+
+    /** What a new listing starts with selected. */
+    val downloads: DownloadPreferences get() = downloadsState
+
+    fun changeDownloads(change: (DownloadPreferences) -> DownloadPreferences) {
+        val new = change(downloadsState)
+        if (new == downloadsState) return
+        downloadsState = new
+        stored.edit {
+            putString(DownloadPreferences.KIND, new.kind.name)
+            putString(DownloadPreferences.QUALITY, new.quality.name)
+            putString(DownloadPreferences.FRAME_RATE, new.frameRate.name)
+            putString(DownloadPreferences.VIDEO_FILE, new.videoFile.name)
+            putString(DownloadPreferences.AUDIO_FILE, new.audioFile.name)
+            putBoolean(DownloadPreferences.AVOID_UNPLAYABLE, new.avoidUnplayable)
+        }
+    }
+
+    /** Whether a saved file is announced by a notification. Progress and failures are always shown. */
+    var notifyCompleted: Boolean
+        get() = notifyState
+        set(value) {
+            notifyState = value
+            stored.edit { putBoolean(NOTIFY_COMPLETED, value) }
+        }
+
+    /** Removes only the download and notification preferences. */
+    fun resetPreferences() {
+        downloadsState = DownloadPreferences()
+        notifyState = true
+        stored.edit { PREFERENCE_KEYS.forEach { remove(it) } }
+    }
+
+    /** Where the app opens and moves to. */
+    val navigation: NavigationPreferences get() = navigationState
+
+    fun changeNavigation(change: (NavigationPreferences) -> NavigationPreferences) {
+        val new = change(navigationState)
+        if (new == navigationState) return
+        navigationState = new
+        stored.edit {
+            putString(NavigationPreferences.START, new.start.name)
+            putString(NavigationPreferences.DOWNLOADS_TAB, new.downloadsTab.name)
+            putString(NavigationPreferences.AFTER_ADD, new.afterAdd.name)
+            putBoolean(NavigationPreferences.STRIP, new.strip)
+            putString(NavigationPreferences.LABELS, new.labels.name)
+        }
+    }
+
+    /** The primary destination last shown, for "Last used". Not a setting of its own. */
+    var lastScreen: String?
+        get() = Reader(stored).string(NavigationPreferences.LAST_SCREEN)
+        set(value) = stored.edit { putString(NavigationPreferences.LAST_SCREEN, value) }
+
+    /** The initial state of "Keep in history for redownload" when deleting a saved file. */
+    var keepOnDelete: Boolean
+        get() = keepOnDeleteState
+        set(value) {
+            keepOnDeleteState = value
+            stored.edit { putBoolean(KEEP_ON_DELETE, value) }
+        }
+
+    var updateCheck: UpdateCheckChoice
+        get() = updateCheckState
+        set(value) {
+            updateCheckState = value
+            stored.edit { putString(UPDATE_CHECK, value.name) }
+        }
 
     var theme: ThemeChoice
         get() = appearanceState.theme
@@ -190,8 +268,14 @@ internal class AppPreferences(private val stored: SharedPreferences) {
         private const val TIPS = "tips"
         private const val HAPTICS = "haptics"
         private const val THUMBNAILS = "thumbnails"
+        private const val NOTIFY_COMPLETED = "notifyCompleted"
+        private const val KEEP_ON_DELETE = "keepOnDelete"
+        private const val UPDATE_CHECK = "updateCheck"
         /** What **Reset experience** removes (each returns to its default); the profile is rewritten as Simple instead. */
-        val EXPERIENCE_KEYS = listOf(PRESENTATION, LEGACY_TERMINOLOGY, MOTION, TIPS, HAPTICS, THUMBNAILS)
+        val EXPERIENCE_KEYS =
+            listOf(PRESENTATION, LEGACY_TERMINOLOGY, MOTION, TIPS, HAPTICS, THUMBNAILS) + NavigationPreferences.KEYS
+        /** What **Reset preferences** removes. */
+        val PREFERENCE_KEYS = DownloadPreferences.KEYS + NOTIFY_COMPLETED
         private var instance: AppPreferences? = null
 
         fun get(context: Context) = instance ?: AppPreferences(

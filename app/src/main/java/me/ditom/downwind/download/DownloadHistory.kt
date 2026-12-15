@@ -51,7 +51,7 @@ internal data class HistoryEntry(
 }
 
 /** Why an entry entered or left History, for the local event log. */
-internal enum class HistoryEvent { ADDED, REMOVED, FILE_DELETED, LIMIT, REPLACED }
+internal enum class HistoryEvent { ADDED, REMOVED, FILE_DELETED, LIMIT, REPLACED, CLEARED }
 
 /**
  * The state of History as found on disk. [unreadable] files are kept but cannot be shown. [unexplained] entries were
@@ -149,6 +149,13 @@ internal class DownloadHistory(
         record(why, id)
         return file.delete() || !file.exists()
     }
+
+    /**
+     * Removes every readable entry; saved files are never touched. Returns how many could not be removed. An entry that
+     * cannot be read is left where it is. Not locked as a whole, so that readers never wait for it: it removes what was
+     * listed when it began, and an entry added meanwhile stays.
+     */
+    fun clear(): Int = list().count { !remove(it.id, HistoryEvent.CLEARED) }
 
     @Synchronized
     fun audit(): HistoryAudit {

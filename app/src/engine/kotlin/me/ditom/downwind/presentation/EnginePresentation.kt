@@ -1,11 +1,24 @@
 package me.ditom.downwind.presentation
 
 import me.ditom.downwind.ExperienceProfile
+import me.ditom.downwind.UpdateCheckChoice
 
 /*
  * What the Download Engine page shows, decided from facts the app already holds. Nothing here reads a file or touches the
  * network, so every state can be tested with plain values. The page never claims more than these facts say.
  */
+
+private const val AUTO_CHECK_INTERVAL_MILLIS = 24 * 60 * 60 * 1000L
+
+/**
+ * Whether opening the app may look for a newer engine by itself: only when the user chose that, on a validated network,
+ * with no engine operation under way, and at most once a day however the last attempt ended. An attempt recorded in the
+ * future, after the clock was set back, does not hold the next one off.
+ */
+internal fun automaticCheckDue(
+    choice: UpdateCheckChoice, network: NetworkSnapshot, engineBusy: Boolean, lastAttemptMillis: Long?, nowMillis: Long,
+) = choice == UpdateCheckChoice.ON_OPEN && network.state == NetworkState.VALIDATED && !engineBusy &&
+    (lastAttemptMillis == null || nowMillis - lastAttemptMillis !in 0 until AUTO_CHECK_INTERVAL_MILLIS)
 
 /** Where the engine in use comes from. [READING] means the engine files have not been read yet, so nothing is known. */
 internal enum class EngineKind { READING, BUNDLED, UPDATED }
@@ -89,6 +102,29 @@ internal fun recoveryState(installedBundled: Boolean?, downloading: Boolean, bus
     downloading || busy -> RecoveryState.WAITING
     else -> RecoveryState.AVAILABLE
 }
+
+/** One bundled part of the engine. A null [version] is a part an installed update replaced, whose version is not read. */
+internal data class EngineComponent(val name: String, val version: String?, val identifier: String)
+
+/**
+ * The versioned components, from the same record as the Licenses page. With an installed update, yt-dlp is
+ * [activeVersion] and its challenge scripts are the ones that came with it.
+ */
+internal fun engineComponents(activeVersion: String?, updated: Boolean): List<EngineComponent> =
+    Notices.bundled.filter { it.version != null }.map {
+        val version = when {
+            updated && it.name == "yt-dlp" -> activeVersion
+            updated && it.name == "yt-dlp-ejs" -> null
+            else -> it.version
+        }
+        EngineComponent(it.name, version, it.identifier)
+    }
+
+/** Simple keeps the component list collapsed; the others show it. */
+internal fun collapsesComponents(profile: ExperienceProfile) = profile == ExperienceProfile.SIMPLE
+
+/** Licence identifiers and the Android WebView version are Full's. */
+internal fun showsComponentDetail(profile: ExperienceProfile) = profile == ExperienceProfile.FULL
 
 /** The version rail (two linked versions) is extra detail, for Advanced and Full. */
 internal fun showsVersionRail(profile: ExperienceProfile) = forProfile(profile, false, true, true)

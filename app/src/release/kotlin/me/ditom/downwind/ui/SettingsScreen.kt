@@ -30,6 +30,9 @@ import androidx.compose.ui.unit.dp
 import me.ditom.downwind.AppPreferences
 import me.ditom.downwind.DensityChoice
 import me.ditom.downwind.EngineViewModel
+import me.ditom.downwind.LibraryViewModel
+import me.ditom.downwind.MediaKindChoice
+import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.MotionChoice
 import me.ditom.downwind.R
 import me.ditom.downwind.presentation.SettingsCategory
@@ -51,15 +54,21 @@ import me.ditom.downwind.ui.theme.MotionTokens
 internal val SettingsCategory.title
     get() = when (this) {
         SettingsCategory.APPEARANCE -> R.string.settings_appearance
+        SettingsCategory.PREFERENCES -> R.string.settings_preferences
         SettingsCategory.EXPERIENCE -> R.string.settings_experience
+        SettingsCategory.FILES -> R.string.settings_files
         SettingsCategory.ENGINE -> R.string.settings_engine
+        SettingsCategory.SUPPORT -> R.string.settings_support
     }
 
 private val SettingsCategory.icon
     get() = when (this) {
         SettingsCategory.APPEARANCE -> R.drawable.ic_settings_appearance
+        SettingsCategory.PREFERENCES -> R.drawable.ic_settings_preferences
         SettingsCategory.EXPERIENCE -> R.drawable.ic_settings_experience
+        SettingsCategory.FILES -> R.drawable.ic_settings_files
         SettingsCategory.ENGINE -> R.drawable.ic_status_engine
+        SettingsCategory.SUPPORT -> R.drawable.ic_settings_support
     }
 
 /** The description under a directory row. Simple has its own wording where [directoryLines] shows one. */
@@ -67,9 +76,13 @@ private val SettingsCategory.icon
 private fun SettingsCategory.about() = when (this) {
     // Simple reads the current choices here instead.
     SettingsCategory.APPEARANCE -> stringResource(R.string.settings_appearance_about)
+    SettingsCategory.PREFERENCES ->
+        profileText(R.string.settings_preferences_about_simple, R.string.settings_preferences_about)
     SettingsCategory.EXPERIENCE ->
         profileText(R.string.settings_experience_about_simple, R.string.settings_experience_about)
+    SettingsCategory.FILES -> profileText(R.string.settings_files_about_simple, R.string.settings_files_about)
     SettingsCategory.ENGINE -> profileText(R.string.settings_engine_about_simple, R.string.settings_engine_about)
+    SettingsCategory.SUPPORT -> stringResource(R.string.settings_support_about)
 }
 
 /** The page's Reset, if it has one, as a quiet action for the top bar. */
@@ -77,6 +90,7 @@ private fun SettingsCategory.about() = when (this) {
 internal fun SettingsBarActions(page: SettingsCategory?, onReset: () -> Unit) {
     val description = when (page) {
         SettingsCategory.APPEARANCE -> R.string.settings_reset
+        SettingsCategory.PREFERENCES -> R.string.settings_reset_preferences
         SettingsCategory.EXPERIENCE -> R.string.settings_reset_experience
         else -> return
     }
@@ -94,6 +108,7 @@ internal fun SettingsBarActions(page: SettingsCategory?, onReset: () -> Unit) {
 internal fun SettingsScreen(
     model: EngineViewModel, preferences: AppPreferences, page: SettingsCategory?, onOpen: (SettingsCategory) -> Unit,
     resetFor: SettingsCategory?, onResetClosed: () -> Unit,
+    library: LibraryViewModel, onOpenQueue: () -> Unit, onTextSizeChanged: () -> Unit,
 ) {
     // Reads the engine's local files only; nothing here checks for an update or touches the network.
     LaunchedEffect(model) { model.refresh() }
@@ -107,10 +122,14 @@ internal fun SettingsScreen(
         when (shown) {
             null -> SettingsDirectory(model, preferences, onOpen)
             SettingsCategory.APPEARANCE ->
-                AppearanceSettings(preferences, resetFor == SettingsCategory.APPEARANCE, onResetClosed)
+                AppearanceSettings(preferences, resetFor == SettingsCategory.APPEARANCE, onResetClosed, onTextSizeChanged)
+            SettingsCategory.PREFERENCES ->
+                PreferencesSettings(preferences, resetFor == SettingsCategory.PREFERENCES, onResetClosed)
             SettingsCategory.EXPERIENCE ->
                 ExperienceSettings(preferences, resetFor == SettingsCategory.EXPERIENCE, onResetClosed)
-            SettingsCategory.ENGINE -> EngineSettings(model)
+            SettingsCategory.FILES -> FilesSettings(preferences, library, onOpenQueue)
+            SettingsCategory.ENGINE -> EngineSettings(model, preferences)
+            SettingsCategory.SUPPORT -> SupportSettings()
         }
     }
 }
@@ -165,6 +184,14 @@ private fun summary(category: SettingsCategory, model: EngineViewModel, preferen
                 ),
             )
         }
+        SettingsCategory.PREFERENCES -> {
+            val downloads = preferences.downloads
+            stringResource(
+                R.string.settings_preferences_summary, stringResource(downloads.kind.nameRes()),
+                if (downloads.kind == MediaKindChoice.VIDEO) downloads.quality.displayName()
+                else downloads.audioFile.displayName(),
+            )
+        }
         SettingsCategory.EXPERIENCE -> stringResource(
             R.string.settings_experience_summary,
             stringResource((preferences.profile ?: me.ditom.downwind.ExperienceProfile.SIMPLE).title),
@@ -181,6 +208,8 @@ private fun summary(category: SettingsCategory, model: EngineViewModel, preferen
                 if (model.availableUpdate != null) stringResource(R.string.settings_engine_summary_update, base) else base
             }
         }
+        SettingsCategory.FILES -> MediaPublisher.FOLDER
+        SettingsCategory.SUPPORT -> stringResource(R.string.support_in_development)
     }
 
 internal fun ThemeChoice.nameRes() = when (this) {
@@ -198,6 +227,7 @@ internal fun DensityChoice.nameRes() = when (this) {
 
 internal fun MotionChoice.nameRes() = when (this) {
     MotionChoice.SYSTEM -> R.string.motion_system
+    MotionChoice.NORMAL -> R.string.motion_normal
     MotionChoice.REDUCED -> R.string.motion_reduced
     MotionChoice.OFF -> R.string.motion_off
 }

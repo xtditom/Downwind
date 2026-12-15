@@ -49,5 +49,33 @@ private val DownwindTypography = SystemTypography.let {
     )
 }
 
-internal fun typography(choice: TypographyChoice): Typography =
-    if (choice == TypographyChoice.DOWNWIND) DownwindTypography else SystemTypography
+/**
+ * Manrope for body text too. A family of its own, with a regular weight, so that the Downwind choice keeps resolving
+ * its weights as before. Characters the bundled subset lacks fall back to the system font.
+ */
+@OptIn(ExperimentalTextApi::class)
+private val ManropeText = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
+        Font(R.font.manrope, weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
+    },
+)
+
+private val ManropeTypography = DownwindTypography.let {
+    fun androidx.compose.ui.text.TextStyle.manrope() = copy(fontFamily = ManropeText)
+    Typography(
+        displayLarge = it.displayLarge.manrope(), displayMedium = it.displayMedium.manrope(),
+        displaySmall = it.displaySmall.manrope(), headlineLarge = it.headlineLarge.manrope(),
+        headlineMedium = it.headlineMedium.manrope(), headlineSmall = it.headlineSmall.manrope(),
+        titleLarge = it.titleLarge.manrope(), titleMedium = it.titleMedium.manrope(),
+        titleSmall = it.titleSmall.manrope(), bodyLarge = it.bodyLarge.manrope(),
+        bodyMedium = it.bodyMedium.manrope(), bodySmall = it.bodySmall.manrope(),
+        labelLarge = it.labelLarge.manrope(), labelMedium = it.labelMedium.manrope(),
+        labelSmall = it.labelSmall.manrope(),
+    )
+}
+
+internal fun typography(choice: TypographyChoice): Typography = when (choice) {
+    TypographyChoice.DOWNWIND -> DownwindTypography
+    TypographyChoice.MANROPE -> ManropeTypography
+    TypographyChoice.SYSTEM -> SystemTypography
+}

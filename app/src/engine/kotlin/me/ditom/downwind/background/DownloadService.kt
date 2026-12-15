@@ -14,6 +14,8 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
+import me.ditom.downwind.AppPreferences
+import me.ditom.downwind.ExperienceProfile
 import me.ditom.downwind.LaunchRequests
 import me.ditom.downwind.MainActivity
 import me.ditom.downwind.download.ActiveDownload
@@ -22,6 +24,8 @@ import me.ditom.downwind.download.HistoryEntry
 import me.ditom.downwind.download.JobReport
 import me.ditom.downwind.download.QueueState
 import me.ditom.downwind.download.StopKind
+import me.ditom.downwind.presentation.announcesResult
+import me.ditom.downwind.presentation.showsTransferDetail
 
 /**
  * Keeps the queue running while the app is not visible: a data-sync foreground service with the active
@@ -123,7 +127,14 @@ class DownloadService : Service() {
         }
     }
 
-    private fun report(report: JobReport) = post(report.id, RESULT_ID, resultNotification(report))
+    private fun report(report: JobReport) {
+        if (announcesResult(report.saved != null, AppPreferences.get(this).notifyCompleted)) {
+            post(report.id, RESULT_ID, resultNotification(report))
+        } else {
+            // A failure shown for an earlier attempt at this job would otherwise stay after it was saved.
+            getSystemService(NotificationManager::class.java).cancel(report.id, RESULT_ID)
+        }
+    }
 
     private fun progressNotification(active: ActiveDownload?): Notification {
         val builder = NotificationCompat.Builder(this, PROGRESS_CHANNEL)
@@ -140,7 +151,8 @@ class DownloadService : Service() {
                 .setContentText(if (active.stopping == StopKind.PAUSE) "Pausing…" else "Cancelling…")
                 .setProgress(0, 0, true)
             else -> {
-                val progress = active.describe(this)
+                val profile = AppPreferences.get(this).profile ?: ExperienceProfile.SIMPLE
+                val progress = active.describe(this, showsTransferDetail(profile))
                 builder.setContentText(progress.text)
                     .setProgress(PROGRESS_MAX, ((progress.fraction ?: 0f) * PROGRESS_MAX).toInt(), progress.fraction == null)
                     .addAction(0, "Pause", action(ACTION_PAUSE))

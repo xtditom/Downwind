@@ -63,6 +63,32 @@ class AppearanceTest {
     }
 
     @Test
+    fun theLaterChoicesAreReadAndDefaultToTheEarlierLook() {
+        assertEquals(SystemDarkChoice.DARK, Appearance().systemDark)
+        assertEquals(SurfaceChoice.NEUTRAL, Appearance().surface)
+        assertEquals(ContrastChoice.STANDARD, Appearance().contrast)
+        assertEquals(TextSizeChoice.FOLLOW_SYSTEM, Appearance().textSize)
+        val stored = Appearance.read(
+            Fake(mapOf("systemDark" to "OLED", "surfaceStyle" to "TINTED", "contrast" to "ENHANCED", "textSize" to "LARGER")),
+        )
+        assertEquals(SystemDarkChoice.OLED, stored.systemDark)
+        assertEquals(SurfaceChoice.TINTED, stored.surface)
+        assertEquals(ContrastChoice.ENHANCED, stored.contrast)
+        assertEquals(TextSizeChoice.LARGER, stored.textSize)
+    }
+
+    @Test
+    fun textSizeOnlyEverEnlargesAndStopsAtTheCeiling() {
+        for (system in listOf(0.85f, 1f, 1.3f, 1.8f, 2f, 2.3f)) {
+            assertEquals(system, appFontScale(system, TextSizeChoice.FOLLOW_SYSTEM), 0f)
+            for (choice in TextSizeChoice.entries) assertTrue(appFontScale(system, choice) >= system)
+        }
+        assertEquals(1.15f, appFontScale(1f, TextSizeChoice.LARGER), 0.001f)
+        assertEquals(1.3f, appFontScale(1f, TextSizeChoice.EXTRA_LARGE), 0.001f)
+        assertEquals(MAX_FONT_SCALE, appFontScale(1.8f, TextSizeChoice.EXTRA_LARGE), 0f)
+    }
+
+    @Test
     fun aCustomColourIsKeptEvenWhileAnotherAccentIsSelected() {
         val appearance = Appearance.read(Fake(mapOf("accent" to "EMERALD", "accentCustom" to "#8B5CF6")))
         assertEquals(AccentChoice.EMERALD, appearance.accent)
@@ -71,7 +97,10 @@ class AppearanceTest {
 
     @Test
     fun resetRemovesOnlyAppearanceKeys() {
-        val appearanceKeys = setOf("theme", "accent", "accentCustom", "dynamicColor", "gradients", "typography", "density")
+        val appearanceKeys = setOf(
+            "theme", "accent", "accentCustom", "dynamicColor", "gradients", "typography", "density",
+            "systemDark", "surfaceStyle", "contrast", "textSize",
+        )
         assertEquals(appearanceKeys, Appearance.KEYS.toSet())
         // The profile, terminology, motion and tips are not appearance, and neither are later settings.
         val other = setOf("profile", "terminology", "motion", "tips", "haptics", "thumbnails")

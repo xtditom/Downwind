@@ -12,7 +12,7 @@ import me.ditom.downwind.presentation.ReviewLayout
 import me.ditom.downwind.presentation.RowFact
 import me.ditom.downwind.presentation.audioNamesCodec
 import me.ditom.downwind.presentation.choiceForKind
-import me.ditom.downwind.presentation.defaultChoice
+import me.ditom.downwind.presentation.preferredChoice
 import me.ditom.downwind.presentation.details
 import me.ditom.downwind.presentation.formatGroups
 import me.ditom.downwind.presentation.fpsBadge
@@ -119,8 +119,8 @@ class FormatSelectionTest {
     fun theDefaultAmongEqualsIsTheCuratedChoice() {
         val vp9Only = video(720, VideoCodec.VP9, recommended = false, audio = AudioCodec.OPUS)
         val first = video(720, recommended = false)
-        assertEquals(first, defaultChoice(listOf(vp9Only, first)))
-        assertTrue(isCurated(all, checkNotNull(defaultChoice(all))))
+        assertEquals(first, preferredChoice(listOf(vp9Only, first), DownloadPreferences()))
+        assertTrue(isCurated(all, checkNotNull(preferredChoice(all, DownloadPreferences()))))
     }
 
     @Test

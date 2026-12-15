@@ -16,6 +16,8 @@ private fun AccentChoice.presetSeed(): Int? = when (this) {
     AccentChoice.CYAN -> 0xFF06B6D4.toInt()
     AccentChoice.EMERALD -> 0xFF10B981.toInt()
     AccentChoice.VIOLET -> 0xFF8B5CF6.toInt()
+    AccentChoice.LIME -> 0xFF84CC16.toInt()
+    AccentChoice.ROSE -> 0xFFEC4899.toInt()
     AccentChoice.AMBER -> 0xFFF59E0B.toInt()
     AccentChoice.MONOCHROME, AccentChoice.CUSTOM -> null
 }

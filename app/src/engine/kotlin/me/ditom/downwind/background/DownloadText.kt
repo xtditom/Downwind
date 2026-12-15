@@ -14,16 +14,22 @@ import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.storage.PublicationFailure
 import me.ditom.downwind.transfer.TransferFailure
 import me.ditom.downwind.transfer.TransferRole
+import java.text.NumberFormat
 
 /** One status line and an optional determinate fraction, shared by the screen and the notification. */
 internal data class ProgressText(val text: String, val fraction: Float?)
 
-/** The running job's progress, with speed and time left while it downloads. */
-internal fun ActiveDownload.describe(context: Context): ProgressText {
-    val progress = update?.describe(context) ?: ProgressText(context.getString(R.string.progress_preparing), null)
+/**
+ * The running job's progress and time left while it downloads. [detailed] counts in bytes and adds the speed; without it
+ * the progress is a percentage.
+ */
+internal fun ActiveDownload.describe(context: Context, detailed: Boolean = true): ProgressText {
+    val progress = update?.describe(context, detailed)
+        ?: ProgressText(context.getString(R.string.progress_preparing), null)
     val speed = rate?.bytesPerSecond ?: return progress
     val left = rate.remainingSeconds?.let { " · ${duration(it)} left" }.orEmpty()
-    return progress.copy(text = "${progress.text} · ${Formatter.formatShortFileSize(context, speed)}/s$left")
+    val pace = if (detailed) " · ${Formatter.formatShortFileSize(context, speed)}/s" else ""
+    return progress.copy(text = "${progress.text}$pace$left")
 }
 
 internal fun duration(seconds: Long) = when {
@@ -32,7 +38,7 @@ internal fun duration(seconds: Long) = when {
     else -> "${maxOf(seconds, 1)} s"
 }
 
-internal fun DownloadUpdate.describe(context: Context): ProgressText {
+internal fun DownloadUpdate.describe(context: Context, detailed: Boolean = true): ProgressText {
     val label = when (stage) {
         DownloadStage.PREPARING -> context.getString(R.string.progress_preparing)
         DownloadStage.TRANSFERRING -> context.getString(
@@ -47,7 +53,7 @@ internal fun DownloadUpdate.describe(context: Context): ProgressText {
         DownloadStage.PUBLISHING -> context.getString(R.string.progress_saving)
     }
     val bytes = progress
-    val detail = if (bytes != null && stage == DownloadStage.TRANSFERRING) {
+    val counted = if (detailed && bytes != null && stage == DownloadStage.TRANSFERRING) {
         val received = Formatter.formatShortFileSize(context, bytes.downloadedBytes)
         bytes.totalBytes?.let { "$received / ${Formatter.formatShortFileSize(context, it)}" } ?: received
     } else null
@@ -58,8 +64,9 @@ internal fun DownloadUpdate.describe(context: Context): ProgressText {
             processing.expectedMs?.takeIf { it > 0 }?.let { processing.processedMs.toFloat() / it }
         }
         else -> null
-    }
-    return ProgressText(if (detail == null) label else "$label $detail", fraction?.coerceIn(0f, 1f))
+    }?.coerceIn(0f, 1f)
+    val detail = counted ?: fraction?.takeIf { !detailed }?.let { NumberFormat.getPercentInstance().format(it) }
+    return ProgressText(if (detail == null) label else "$label $detail", fraction)
 }
 
 /** The message for a finished job. */

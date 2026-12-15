@@ -54,7 +54,7 @@ Needed so that a newer engine can behave like standard yt-dlp. All stay on `www.
 
 A listing that falls back says so and shows the engine now in use. Update cancellation, a failed download and a failed check all remove the staged files and leave the active engine in place.
 
-**Entry point.** The launcher has **Check for engine update**, **Install** and **Use earlier engine**. Detection is a separate call (`checkForUpdate`) that a later scheduled check can use; nothing checks automatically.
+**Entry point.** Settings, Engine has **Check for update**, **Install** and **Use earlier engine**. By default nothing checks by itself. Since the Alpha Settings Expansion the user may choose **When opening Downwind** ([DEC-18](BACKLOG.md#closed)): each time the app comes forward it asks GitHub for the newest version, only on a validated network, with no engine operation under way and at most once in 24 hours ([`automaticCheckDue`](../app/src/engine/kotlin/me/ditom/downwind/presentation/EnginePresentation.kt)). It runs off the lookup thread, downloads and installs nothing, starts no service or scheduled work, and a failure changes nothing on screen.
 
 ## Verification (December 10, 2026)
 

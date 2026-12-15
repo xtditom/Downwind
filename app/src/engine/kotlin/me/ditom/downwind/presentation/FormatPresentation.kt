@@ -1,5 +1,10 @@
 package me.ditom.downwind.presentation
 
+import me.ditom.downwind.AudioFileChoice
+import me.ditom.downwind.DownloadPreferences
+import me.ditom.downwind.FrameRateChoice
+import me.ditom.downwind.MediaKindChoice
+import me.ditom.downwind.VideoFileChoice
 import me.ditom.downwind.engine.AudioCodec
 import me.ditom.downwind.engine.YouTubeFormat
 import me.ditom.downwind.engine.namedFrameRate
@@ -125,39 +130,96 @@ private const val MIN_NAME = 120f
 /** Whether the size goes under the name, because beside it the name would be squeezed (narrow screen, large text). */
 internal fun sizeBelowName(rowWidth: Float, fontScale: Float) = rowWidth - ROW_CHROME - SIZE_COLUMN * fontScale < MIN_NAME
 
-/**
- * The choice selected when a listing arrives (provisional): the best recommended video this device lists a
- * decoder for, up to [DEFAULT_HEIGHT]; above that only when there is nothing lower. When no video is playable
- * the same rule picks among the rest, and the screens keep showing the warning.
- */
-internal fun defaultChoice(formats: List<YouTubeFormat>): YouTubeFormat? {
-    val video = formats.filter { it.videoCodec != null }
-    if (video.isEmpty()) return defaultAudioChoice(formats)
-    val playable = video.filter { it.playable }.ifEmpty { video }
-    // In list order, so that among equals the curated choice is the one found.
-    val candidates = playable.filter { it.recommended }.ifEmpty { playable }.sortedWith(choiceOrder)
-    val quality = compareBy<YouTubeFormat>({ it.height }, { namedFrameRate(it.fps) })
-    return candidates.filter { checkNotNull(it.height) <= DEFAULT_HEIGHT }.maxWithOrNull(quality)
-        ?: candidates.minWithOrNull(quality)
-}
-
 /** The audio-only choice to start from: the recommended AAC one, else the first. */
 internal fun defaultAudioChoice(formats: List<YouTubeFormat>): YouTubeFormat? =
     formats.firstOrNull { it.recommended && it.audio == AudioCodec.AAC_LC } ?: formats.firstOrNull()
 
 /**
  * What to select when the picker is switched to Video or Audio only: the choice last made in that kind, otherwise the
- * default of that kind. Null when the listing has nothing of that kind. Keeps the selection, the summary, the review
- * and the queued download on the same choice.
+ * preferred one of that kind. Null when the listing has nothing of that kind. Keeps the selection, the summary, the
+ * review and the queued download on the same choice.
  */
-internal fun choiceForKind(formats: List<YouTubeFormat>, audio: Boolean, remembered: YouTubeFormat?): YouTubeFormat? {
+internal fun choiceForKind(
+    formats: List<YouTubeFormat>, audio: Boolean, remembered: YouTubeFormat?,
+    preferences: DownloadPreferences = DownloadPreferences(),
+): YouTubeFormat? {
     val ofKind = formats.filter { (it.videoCodec == null) == audio }
     if (ofKind.isEmpty()) return null
     if (remembered != null && remembered in ofKind) return remembered
-    return if (audio) defaultAudioChoice(ofKind) else defaultChoice(ofKind)
+    return if (audio) preferredAudioChoice(ofKind, preferences.audioFile) else preferredVideoChoice(ofKind, preferences)
 }
 
-internal const val DEFAULT_HEIGHT = 1080
+/**
+ * The choice selected when a listing arrives: of the preferred kind where the listing has any, otherwise of the other.
+ * A preferred kind that is there but has nothing eligible (every video marked unplayable, with avoidance on) selects
+ * nothing, and the screen says so; the other kind is never swapped in behind the user's back.
+ */
+internal fun preferredChoice(formats: List<YouTubeFormat>, preferences: DownloadPreferences): YouTubeFormat? {
+    val audio = preferences.kind == MediaKindChoice.AUDIO
+    val offered = formats.any { (it.videoCodec == null) == audio }
+    return choiceForKind(formats, if (offered) audio else !audio, null, preferences)
+}
+
+/**
+ * The video choice the preferences ask for. The picture height is the first priority, then frame rate, then file
+ * format, always among the eligible videos:
+ * - Eligible are the playable videos with "Avoid unplayable presets" on, otherwise all of them. With avoidance on a
+ *   video marked unplayable is never selected; nothing eligible gives null, for the user to choose.
+ * - Height: the preferred quality when an eligible video has it, otherwise the highest eligible one below it, and only
+ *   when there is nothing below the lowest one above. With Automatic quality it is the highest eligible height: there
+ *   is no ceiling and the Recommended flag takes no part, so every height competes.
+ * - Frame rate within that height: the highest, or with Standard the one at 30 or lower, else the lowest.
+ * - File format only among the variants of that height and rate, so it never changes them.
+ * - Among the variants of one height and rate the order is playable, Recommended, codec, audio, so a variant that plays
+ *   wins even with avoidance off, and the result never depends on the engine's order.
+ */
+internal fun preferredVideoChoice(formats: List<YouTubeFormat>, preferences: DownloadPreferences): YouTubeFormat? {
+    val video = formats.filter { it.videoCodec != null }
+    val eligible = if (preferences.avoidUnplayable) video.filter { it.playable } else video
+    if (eligible.isEmpty()) return null
+    val heights = eligible.map { checkNotNull(it.height) }
+    val wanted = preferences.quality.height
+    val height = if (wanted == null) heights.max() else heights.filter { it <= wanted }.maxOrNull() ?: heights.min()
+    val atHeight = eligible.filter { it.height == height }
+    val rates = atHeight.map { namedFrameRate(it.fps) }
+    // A rate of 0 is the named rate of everything up to 30.
+    val rate = if (preferences.frameRate == FrameRateChoice.STANDARD) rates.min() else rates.max()
+    val mime = when (preferences.videoFile) {
+        VideoFileChoice.AUTOMATIC -> null
+        VideoFileChoice.MP4 -> "video/mp4"
+        VideoFileChoice.WEBM -> "video/webm"
+    }
+    val group = atHeight.filter { namedFrameRate(it.fps) == rate }
+        .sortedWith(compareByDescending<YouTubeFormat> { it.playable }.then(choiceOrder).thenByDescending { it.fps })
+    return group.firstOrNull { it.mimeType == mime } ?: group.first()
+}
+
+/** M4A is AAC-LC, then HE-AAC; OGG is Opus. Unavailable or Automatic keeps [defaultAudioChoice]. */
+internal fun preferredAudioChoice(formats: List<YouTubeFormat>, file: AudioFileChoice): YouTubeFormat? {
+    val audio = formats.filter { it.videoCodec == null }
+    val wanted = when (file) {
+        AudioFileChoice.AUTOMATIC -> emptyList()
+        AudioFileChoice.M4A -> listOf(AudioCodec.AAC_LC, AudioCodec.HE_AAC)
+        AudioFileChoice.OGG -> listOf(AudioCodec.OPUS)
+    }
+    return wanted.firstNotNullOfOrNull { codec -> audio.firstOrNull { it.audio == codec } } ?: defaultAudioChoice(audio)
+}
+
+/** The preferred height and the higher one selected instead. */
+internal data class HigherQuality(val preferred: Int, val selected: Int)
+
+/**
+ * Non-null when a set preferred quality could only be met by going higher, which is worth saying: a lower one is
+ * routine. It applies only while [preselected], the choice the preferences made, is still [selected].
+ */
+internal fun higherThanPreferred(
+    preselected: YouTubeFormat?, selected: YouTubeFormat?, preferences: DownloadPreferences,
+): HigherQuality? {
+    val preferred = preferences.quality.height ?: return null
+    if (preselected == null || selected != preselected) return null
+    val height = selected.height ?: return null
+    return if (height > preferred) HigherQuality(preferred, height) else null
+}
 
 /** Average over the whole file, or null when the duration is unknown. */
 internal fun averageKbps(bytes: Long, durationSeconds: Long?): Long? =

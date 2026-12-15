@@ -52,7 +52,9 @@ internal fun SelectionMark(selected: Boolean, modifier: Modifier = Modifier) {
 internal fun Modifier.choiceRow(selected: Boolean): Modifier {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(Radii.medium)
-    val edge = if (selected) scheme.primary.copy(alpha = 0.55f) else Downwind.colors.hairline
+    val colors = Downwind.colors
+    val edge = if (selected) scheme.primary.copy(alpha = if (colors.enhanced) 1f else 0.55f) else colors.hairline
     val fill = if (selected) scheme.onSurface.copy(alpha = 0.08f) else Color.Transparent
-    return this.clip(shape).background(fill).border(Borders.control, edge, shape)
+    val width = if (selected) Borders.control + colors.selectionBoost else Borders.control
+    return this.clip(shape).background(fill).border(width, edge, shape)
 }

@@ -197,7 +197,7 @@ private fun Panel(
         val settings = stringResource(R.string.nav_settings)
         BranchTree(
             title = settings, description = settings, icon = R.drawable.ic_nav_settings, onOpen = { onSettings(null) },
-            children = SettingsCategory.entries.map { category ->
+            children = SettingsCategory.entries.filter { it.inExtras }.map { category ->
                 val name = stringResource(category.title)
                 BranchItem(name, stringResource(R.string.tree_child_in, name, settings)) { onSettings(category) }
             },

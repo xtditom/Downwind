@@ -51,6 +51,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import java.time.ZoneId
+import me.ditom.downwind.AppPreferences
 import me.ditom.downwind.LibraryViewModel
 import me.ditom.downwind.R
 import me.ditom.downwind.download.HistoryEntry
@@ -155,8 +156,9 @@ internal fun HistoryScreen(activity: ComponentActivity, model: LibraryViewModel,
         )
     }
     history.firstOrNull { it.id == deleting && it.sha256 != null }?.let { entry ->
-        // Off unless the user turns it on, and only offered where a redownload could work (a trustworthy video ID).
-        var keep by rememberSaveable(entry.id) { mutableStateOf(false) }
+        // Starts as chosen under Files & History, and only offered where a redownload could work (a trustworthy video ID).
+        val startKept = remember(activity) { AppPreferences.get(activity).keepOnDelete }
+        var keep by rememberSaveable(entry.id) { mutableStateOf(startKept) }
         val canKeep = sourceLink(entry.source) != null
         ConfirmDialog(
             title = stringResource(R.string.history_delete_title),

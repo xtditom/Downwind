@@ -16,6 +16,8 @@ import me.ditom.downwind.engine.UpdateCheck
 import me.ditom.downwind.engine.UpdateInstall
 import me.ditom.downwind.engine.YouTubeEngine
 import me.ditom.downwind.presentation.CheckOutcome
+import me.ditom.downwind.presentation.NetworkSnapshot
+import me.ditom.downwind.presentation.automaticCheckDue
 import me.ditom.downwind.presentation.UpdateCheckRecord
 
 /**
@@ -82,24 +84,44 @@ internal class EngineViewModel(application: Application) : AndroidViewModel(appl
         busy = true
         message = null
         checkingUpdate = true
+        checks.attemptedAtMillis = System.currentTimeMillis()
         engine.checkForUpdate { outcome ->
             onMain {
                 busy = false
                 checkingUpdate = false
-                availableUpdate = (outcome as? UpdateCheck.Available)?.version
-                remember(
-                    UpdateCheckRecord(
-                        System.currentTimeMillis(),
-                        when (outcome) {
-                            is UpdateCheck.Available -> CheckOutcome.NEWER_AVAILABLE
-                            UpdateCheck.UpToDate -> CheckOutcome.NO_NEWER
-                            UpdateCheck.Failed -> CheckOutcome.FAILED
-                        },
-                        availableUpdate,
-                    ),
-                )
+                found(outcome)
             }
         }
+    }
+
+    /**
+     * The check made on opening the app, where the user chose that; see [automaticCheckDue]. It installs nothing and
+     * shows no progress, and a failure changes nothing on screen.
+     */
+    fun checkOnOpen(choice: UpdateCheckChoice, network: NetworkSnapshot) {
+        val now = System.currentTimeMillis()
+        val engineBusy = busy || queue.changingEngine
+        if (!automaticCheckDue(choice, network, engineBusy, checks.attemptedAtMillis, now)) return
+        checks.attemptedAtMillis = now
+        engine.checkForUpdateAside { outcome ->
+            // Anything the user started meanwhile has the newer word.
+            onMain { if (!busy && outcome != UpdateCheck.Failed) found(outcome) }
+        }
+    }
+
+    private fun found(outcome: UpdateCheck) {
+        availableUpdate = (outcome as? UpdateCheck.Available)?.version
+        remember(
+            UpdateCheckRecord(
+                System.currentTimeMillis(),
+                when (outcome) {
+                    is UpdateCheck.Available -> CheckOutcome.NEWER_AVAILABLE
+                    UpdateCheck.UpToDate -> CheckOutcome.NO_NEWER
+                    UpdateCheck.Failed -> CheckOutcome.FAILED
+                },
+                availableUpdate,
+            ),
+        )
     }
 
     fun installUpdate() {

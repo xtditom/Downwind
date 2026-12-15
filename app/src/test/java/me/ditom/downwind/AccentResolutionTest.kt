@@ -58,6 +58,8 @@ class AccentResolutionTest {
         assertEquals(0xFF10B981.toInt(), resolveAccent(AccentChoice.EMERALD, null, false, null).color)
         assertEquals(0xFF8B5CF6.toInt(), resolveAccent(AccentChoice.VIOLET, null, false, null).color)
         assertEquals(0xFFF59E0B.toInt(), resolveAccent(AccentChoice.AMBER, null, false, null).color)
+        assertEquals(0xFF84CC16.toInt(), resolveAccent(AccentChoice.LIME, null, false, null).color)
+        assertEquals(0xFFEC4899.toInt(), resolveAccent(AccentChoice.ROSE, null, false, null).color)
     }
 
     @Test
@@ -67,6 +69,13 @@ class AccentResolutionTest {
         assertEquals(ThemeKind.DARK, resolveThemeKind(ThemeChoice.DARK, systemDark = false))
         assertEquals(ThemeKind.DARK, resolveThemeKind(ThemeChoice.SYSTEM, systemDark = true))
         assertEquals(ThemeKind.LIGHT, resolveThemeKind(ThemeChoice.SYSTEM, systemDark = false))
+    }
+
+    @Test
+    fun theSystemThemeMayBeOledInTheDarkOnly() {
+        assertEquals(ThemeKind.OLED, resolveThemeKind(ThemeChoice.SYSTEM, systemDark = true, SystemDarkChoice.OLED))
+        assertEquals(ThemeKind.LIGHT, resolveThemeKind(ThemeChoice.SYSTEM, systemDark = false, SystemDarkChoice.OLED))
+        assertEquals(ThemeKind.DARK, resolveThemeKind(ThemeChoice.DARK, systemDark = true, SystemDarkChoice.OLED))
     }
 
     @Test

@@ -1,5 +1,6 @@
 package me.ditom.downwind.presentation
 
+import java.util.Locale
 import me.ditom.downwind.ExperienceProfile
 import me.ditom.downwind.MotionChoice
 import me.ditom.downwind.QualityPresentation
@@ -55,11 +56,7 @@ internal enum class CardFact {
     CODECS,
     /** The exact frame rate, only where the saved name records it (above 30). */
     FRAME_RATE,
-    /** Bytes received so far, against the total. */
-    TRANSFERRED,
-    /** Transfer speed. */
-    SPEED,
-    /** Which stream is being fetched and whether the streams are merged. */
+    /** Whether the streams are merged on this device. (The live figures of a running job are not card facts: every profile has them.) */
     PROCESSING,
     /** The name the file was or will be saved under. */
     FILE,
@@ -84,12 +81,12 @@ internal data class CardFacts(val shown: Set<CardFact>, val disclosed: Set<CardF
 internal fun cardFacts(profile: ExperienceProfile): CardFacts = when (profile) {
     ExperienceProfile.SIMPLE -> CardFacts(emptySet(), emptySet())
     ExperienceProfile.ADVANCED -> CardFacts(
-        setOf(CardFact.CODECS, CardFact.TRANSFERRED, CardFact.SPEED, CardFact.PROCESSING), emptySet(),
+        setOf(CardFact.CODECS, CardFact.PROCESSING), emptySet(),
     )
     ExperienceProfile.FULL -> CardFacts(
         emptySet(),
         setOf(
-            CardFact.CODECS, CardFact.FRAME_RATE, CardFact.TRANSFERRED, CardFact.SPEED, CardFact.PROCESSING,
+            CardFact.CODECS, CardFact.FRAME_RATE, CardFact.PROCESSING,
             CardFact.MEDIA_TYPE, CardFact.EXACT_SIZE, CardFact.FILE, CardFact.IDS,
         ),
     )
@@ -108,6 +105,13 @@ internal fun <T> forProfile(profile: ExperienceProfile, simple: T, advanced: T =
 }
 
 /**
+ * [text] with [args] put into it, formatted in [locale] as Android does. Text with nothing to put in is returned as
+ * written: formatting it anyway reads a percent sign in a sentence as the start of a placeholder and throws.
+ */
+internal fun filledText(text: String, locale: Locale, args: Array<out Any>): String =
+    if (args.isEmpty()) text else String.format(locale, text, *args)
+
+/**
  * How choices are named, from the user's preference: Automatic means friendly badges in Simple and Advanced and plain
  * text in Full. The preference is offered in every profile.
  */
@@ -120,6 +124,15 @@ internal fun qualityStyle(profile: ExperienceProfile, preference: QualityPresent
 
 /** Simple keeps dynamic colours and gradients under a collapsed "More options". */
 internal fun collapsesColourOptions(profile: ExperienceProfile) = profile == ExperienceProfile.SIMPLE
+
+/** The progress notification: Simple reads the stage, percentage and time left; the others add bytes and speed. */
+internal fun showsTransferDetail(profile: ExperienceProfile) = profile != ExperienceProfile.SIMPLE
+
+/** Turning completion notifications off silences saved files only; anything that went wrong is still announced. */
+internal fun announcesResult(saved: Boolean, notifyCompleted: Boolean) = !saved || notifyCompleted
+
+/** Simple keeps the preferred frame rate and file formats under "More options". */
+internal fun collapsesFormatOptions(profile: ExperienceProfile) = profile == ExperienceProfile.SIMPLE
 
 /** The "Accent: name, #value" line. Simple's checked, labelled tile already says which accent is chosen. */
 internal fun showsColourValue(profile: ExperienceProfile) = profile != ExperienceProfile.SIMPLE
@@ -191,10 +204,17 @@ internal fun showsStatusWord(profile: ExperienceProfile, row: StatusRow) =
 
 internal enum class MotionLevel { FULL, REDUCED, NONE }
 
-/** The app can only reduce motion: with system animations off there is none, whatever was chosen here. */
+/**
+ * How much Downwind moves. Normal asks for its full motion whatever Android is set to. Every other choice can only
+ * reduce: with system animations off there is none.
+ */
 internal fun motionLevel(chosen: MotionChoice, systemAnimations: Boolean) = when {
-    !systemAnimations -> MotionLevel.NONE
     chosen == MotionChoice.OFF -> MotionLevel.NONE
+    chosen == MotionChoice.NORMAL -> MotionLevel.FULL
+    !systemAnimations -> MotionLevel.NONE
     chosen == MotionChoice.REDUCED -> MotionLevel.REDUCED
     else -> MotionLevel.FULL
 }
+
+/** The duration scale Downwind's animations run at: Android's [system] one, except under Normal. */
+internal fun motionScale(chosen: MotionChoice, system: Float) = if (chosen == MotionChoice.NORMAL) 1f else system

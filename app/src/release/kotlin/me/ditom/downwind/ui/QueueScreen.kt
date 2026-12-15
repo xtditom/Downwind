@@ -37,16 +37,16 @@ import me.ditom.downwind.LibraryViewModel
 import me.ditom.downwind.R
 import me.ditom.downwind.background.duration
 import me.ditom.downwind.background.reasonMessage
+import me.ditom.downwind.ExperienceProfile
 import me.ditom.downwind.download.ActiveDownload
+import me.ditom.downwind.download.DownloadStage
 import me.ditom.downwind.download.QueueItem
 import me.ditom.downwind.download.QueueState
 import me.ditom.downwind.download.StopKind
 import me.ditom.downwind.presentation.CardLine
 import me.ditom.downwind.presentation.ProgressFacts
-import me.ditom.downwind.presentation.detailProgressParts
 import me.ditom.downwind.presentation.knownFrameRate
 import me.ditom.downwind.presentation.queueLines
-import me.ditom.downwind.presentation.CardFacts
 import me.ditom.downwind.presentation.ProgressPart
 import me.ditom.downwind.presentation.StoredFormat
 import me.ditom.downwind.presentation.StreamNote
@@ -201,7 +201,7 @@ private fun QueueEntry(
         if (inline.isNotEmpty()) Hint(inline.joinToString(" · "))
         val progress = active?.let(::progressFacts)
         if (active != null && progress != null) {
-            ActiveProgress(active, progress, facts)
+            ActiveProgress(active, progress, experience.profile, merging = record.streams.size > 1)
         } else {
             if (item.keptBytes > 0 && item.totalBytes > 0) {
                 Hint(stringResource(R.string.queue_kept_of, fileSize(item.keptBytes), fileSize(item.totalBytes)))
@@ -215,9 +215,8 @@ private fun QueueEntry(
             reasonMessage(LocalContext.current, record.reason)?.let { Hint(it) }
             nextStep(phase, record.reason)?.let { Hint(stringResource(it.text)) }
         }
-        // Full: everything technical, including the transfer figures of a running job, once and only here.
-        val details = queueLines(facts.disclosed, stored, item.totalBytes > 0).map { queueLineText(it, item, stored, detail = true) } +
-            listOfNotNull(progress?.let { progressText(detailProgressParts(it, facts), it) }?.takeIf { it.isNotEmpty() })
+        // Full: the static technical facts. The live figures of a running job are on the card, in every profile.
+        val details = queueLines(facts.disclosed, stored, item.totalBytes > 0).map { queueLineText(it, item, stored, detail = true) }
         DetailsDisclosure(id, subject, details)
         QueueActions(model, id, subject, queueActions(phase, active != null, stopping, movable, first, last), onCancel, onRemove)
     }
@@ -339,20 +338,30 @@ private val NextStep.text
     }
 
 /**
- * Real progress only. The status chip already says what the job is doing, so the line states numbers: the share done and
- * time left for everyone, then (by profile) bytes received, speed and which stream is being fetched. With no total the
- * bar is indeterminate and no percentage is made up.
+ * Real progress only. The status chip says what the job is doing, so the line states figures, each as a part of its own
+ * that wraps whole: the share done, the estimated time left, bytes received of the total and the speed for everyone;
+ * Advanced and Full add the stream being fetched and the stage of work that is not a transfer. With no total the bar is
+ * indeterminate and no percentage is made up; a value not yet measured says so.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActiveProgress(active: ActiveDownload, progress: ProgressFacts, facts: CardFacts) {
+private fun ActiveProgress(active: ActiveDownload, progress: ProgressFacts, profile: ExperienceProfile, merging: Boolean) {
     if (active.stopping != null) {
         Text(stringResource(if (active.stopping == StopKind.PAUSE) R.string.queue_pausing else R.string.queue_cancelling))
         LinearProgressIndicator(Modifier.fillMaxWidth())
         return
     }
-    val line = progressText(progressParts(progress, facts), progress)
+    val parts = progressTexts(progressParts(progress, profile), progress, merging)
     val label = stringResource(R.string.queue_progress_label)
-    if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium)
+    if (parts.isNotEmpty()) {
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Downwind.spacing.m),
+            verticalArrangement = Arrangement.spacedBy(Downwind.spacing.xs),
+        ) {
+            parts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
     val fraction = progress.fraction
     if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
     else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
@@ -360,10 +369,12 @@ private fun ActiveProgress(active: ActiveDownload, progress: ProgressFacts, fact
 
 /** The parts of a progress line as text, in order. A part that has no value was never asked for. */
 @Composable
-internal fun progressText(parts: List<ProgressPart>, progress: ProgressFacts): String = parts.map { part ->
+internal fun progressTexts(parts: List<ProgressPart>, progress: ProgressFacts, merging: Boolean): List<String> = parts.map { part ->
     when (part) {
         ProgressPart.PERCENT -> stringResource(R.string.card_percent, ((progress.fraction ?: 0f) * 100).toInt())
         ProgressPart.REMAINING -> stringResource(R.string.card_remaining, duration(checkNotNull(progress.remainingSeconds)))
+        ProgressPart.ESTIMATING -> stringResource(R.string.card_estimating)
+        ProgressPart.UNKNOWN_REMAINING -> stringResource(R.string.card_remaining_unknown)
         ProgressPart.TRANSFERRED -> {
             val received = fileSize(checkNotNull(progress.transferred))
             progress.total?.let { stringResource(R.string.card_transferred, received, fileSize(it)) }
@@ -373,5 +384,18 @@ internal fun progressText(parts: List<ProgressPart>, progress: ProgressFacts): S
         ProgressPart.STREAM -> stringResource(
             if (progress.stream == TransferRole.VIDEO_ONLY) R.string.card_stream_video else R.string.card_stream_audio,
         )
+        ProgressPart.STAGE -> stringResource(
+            when (progress.stage) {
+                DownloadStage.PREPARING -> R.string.card_stage_preparing
+                DownloadStage.VALIDATING -> R.string.card_stage_checking
+                DownloadStage.PROCESSING -> if (merging) R.string.card_stage_merging else R.string.card_stage_processing
+                else -> R.string.card_stage_saving
+            },
+        )
     }
-}.joinToString(" · ")
+}
+
+/** The same parts on one line, for the strip above the dock. */
+@Composable
+internal fun progressText(parts: List<ProgressPart>, progress: ProgressFacts, merging: Boolean): String =
+    progressTexts(parts, progress, merging).joinToString(" · ")

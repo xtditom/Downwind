@@ -19,7 +19,7 @@ import me.ditom.downwind.presentation.UpdateCheckRecord
 import me.ditom.downwind.presentation.activeJobCount
 import me.ditom.downwind.presentation.averageKbps
 import me.ditom.downwind.presentation.container
-import me.ditom.downwind.presentation.defaultChoice
+import me.ditom.downwind.presentation.preferredChoice
 import me.ditom.downwind.presentation.defaultTab
 import me.ditom.downwind.presentation.details
 import me.ditom.downwind.presentation.formatGroups
@@ -65,7 +65,11 @@ class ExperienceTest {
 
     @Test
     fun motionCanOnlyBeReducedBelowWhatTheSystemAllows() {
-        MotionChoice.entries.forEach { assertEquals(MotionLevel.NONE, motionLevel(it, systemAnimations = false)) }
+        for (choice in MotionChoice.entries - MotionChoice.NORMAL) {
+            assertEquals(MotionLevel.NONE, motionLevel(choice, systemAnimations = false))
+        }
+        assertEquals(MotionLevel.FULL, motionLevel(MotionChoice.NORMAL, false))
+        assertEquals(MotionLevel.FULL, motionLevel(MotionChoice.NORMAL, true))
         assertEquals(MotionLevel.FULL, motionLevel(MotionChoice.SYSTEM, true))
         assertEquals(MotionLevel.REDUCED, motionLevel(MotionChoice.REDUCED, true))
         assertEquals(MotionLevel.NONE, motionLevel(MotionChoice.OFF, true))
@@ -103,23 +107,26 @@ class ExperienceTest {
     }
 
     @Test
-    fun theDefaultIsThePlayableRecommendedVideoUpTo1080() {
+    fun theDefaultIsTheHighestPlayableVideo() {
         val hd = video(720)
         val fhd = video(1080)
         val fhd60 = video(1080, fps = 60)
         val uhd = video(2160)
-        assertEquals(fhd, defaultChoice(listOf(video(144), hd, fhd, uhd, aac)))
-        assertEquals(fhd60, defaultChoice(listOf(fhd, fhd60)))
-        assertEquals(hd, defaultChoice(listOf(hd, video(1080, playable = false))))
-        assertEquals(uhd, defaultChoice(listOf(video(2160), video(2880))))
+        val default = DownloadPreferences()
+        assertEquals(uhd, preferredChoice(listOf(video(144), hd, fhd, uhd, aac), default))
+        assertEquals(fhd60, preferredChoice(listOf(fhd, fhd60), default))
+        assertEquals(hd, preferredChoice(listOf(hd, video(1080, playable = false)), default))
+        assertEquals(video(2880), preferredChoice(listOf(video(2160), video(2880)), default))
     }
 
     @Test
-    fun theDefaultStillChoosesWhenNothingIsPlayableOrThereIsNoVideo() {
+    fun theDefaultLeavesNothingSelectedWhenNoVideoIsPlayableAndAnAudioOnlyListingStillChooses() {
         val hd = video(720, playable = false)
-        assertEquals(hd, defaultChoice(listOf(video(360, playable = false), hd, aac)))
-        assertEquals(aac, defaultChoice(listOf(heAac, aac, opus)))
-        assertNull(defaultChoice(emptyList()))
+        val default = DownloadPreferences()
+        assertNull(preferredChoice(listOf(video(360, playable = false), hd, aac), default))
+        assertEquals(hd, preferredChoice(listOf(video(360, playable = false), hd, aac), default.copy(avoidUnplayable = false)))
+        assertEquals(aac, preferredChoice(listOf(heAac, aac, opus), default))
+        assertNull(preferredChoice(emptyList(), default))
     }
 
     @Test

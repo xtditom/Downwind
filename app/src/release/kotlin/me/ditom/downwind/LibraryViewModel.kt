@@ -16,6 +16,7 @@ import me.ditom.downwind.background.Downloads
 import me.ditom.downwind.download.HistoryEntry
 import me.ditom.downwind.download.HistoryEvent
 import me.ditom.downwind.download.QueueState
+import me.ditom.downwind.presentation.QueueDrain
 import me.ditom.downwind.presentation.sourceLink
 import me.ditom.downwind.storage.FileState
 import me.ditom.downwind.storage.HistoryChange
@@ -38,6 +39,15 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
     private val stopObserving: () -> Unit
     private val stopReports: () -> Unit
     private val savedFiles = MediaStoreSavedFiles(application.contentResolver)
+    private val drain = QueueDrain()
+
+    /** A download has just finished and left the queue empty. The screen reads it once. */
+    var drained by mutableStateOf(false)
+        private set
+
+    fun drainedShown() {
+        drained = false
+    }
     /** The entry whose deletion Android asked the user to allow, while that question is on screen. */
     private var awaiting: HistoryEntry? = null
     /** Whether the user chose to keep [awaiting] in History for redownload. */
@@ -62,12 +72,16 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
         private set
 
     init {
-        stopReports = downloads.observeReports { report = "${it.title}: ${it.message}" }
+        stopReports = downloads.observeReports {
+            drain.jobEnded(it.id, savedFile = it.saved != null)
+            report = "${it.title}: ${it.message}"
+        }
         stopObserving = downloads.observe(::show)
     }
 
     private fun show(state: QueueState) {
         queue = state
+        if (drain.emptiedBy(state)) drained = true
         if (state.history != checkedHistory) refreshFiles()
     }
 
@@ -134,6 +148,13 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
     fun remove(id: String) = downloads.remove(id)
 
     fun move(id: String, up: Boolean) = downloads.move(id, up)
+
+    /** Removes every record. The saved files stay. */
+    fun clearHistory() = downloads.clearHistory(io) { left ->
+        val resources = getApplication<Application>().resources
+        if (left > 0) report = resources.getQuantityString(R.plurals.files_history_clear_failed, left, left)
+        else if (left < 0) tell(R.string.files_history_clear_error)
+    }
 
     /** Removes the record only. The saved file stays. */
     fun removeHistory(id: String) {

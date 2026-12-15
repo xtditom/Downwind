@@ -1,8 +1,5 @@
 package me.ditom.downwind
 
-import java.io.File
-import java.util.UUID
-import java.util.concurrent.Executor
 import me.ditom.downwind.download.AddResult
 import me.ditom.downwind.download.DownloadHistory
 import me.ditom.downwind.download.DownloadJournal
@@ -24,6 +21,8 @@ import me.ditom.downwind.download.TransferRate
 import me.ditom.downwind.engine.AudioCodec
 import me.ditom.downwind.engine.VideoCodec
 import me.ditom.downwind.engine.YouTubeFormat
+import me.ditom.downwind.presentation.QueueDrain
+import me.ditom.downwind.presentation.movesToHistory
 import me.ditom.downwind.presentation.redownloadChoice
 import me.ditom.downwind.transfer.TransferProgress
 import me.ditom.downwind.transfer.TransferRole
@@ -34,6 +33,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.Executor
 
 class DownloadQueueTest {
     @get:Rule
@@ -97,6 +99,76 @@ class DownloadQueueTest {
         // One activation: the queue never went idle between jobs.
         assertEquals(1, activations)
         assertEquals(3, reports.size)
+    }
+
+    /** The tracker, fed by a real manager as the History switch is. */
+    private fun drains(): () -> Int {
+        val drain = QueueDrain()
+        var count = 0
+        manager.observeReports { drain.jobEnded(it.id, savedFile = it.saved != null) }
+        manager.observe { if (drain.emptiedBy(it)) count++ }
+        return { count }
+    }
+
+    @Test
+    fun onlyTheLastSuccessfulDownloadEmptiesTheQueue() {
+        val count = drains()
+        val (first, second) = listOf("a", "b").map(::record)
+        listOf(first, second).forEach { manager.add(it) }
+        runner.finish(saved(first))
+        assertEquals(0, count())
+        runner.finish(saved(second))
+        assertEquals(1, count())
+        // Later changes of an empty queue are not downloads finishing.
+        manager.removeHistory(first.id)
+        manager.startQueue()
+        assertEquals(1, count())
+    }
+
+    @Test
+    fun aStoppedOrFailedEntryKeepsTheQueueAndRemovingItIsNotASuccess() {
+        val count = drains()
+        val (paused, failed, last) = listOf("a", "b", "c").map(::record)
+        manager.add(paused)
+        manager.pause(paused.id)
+        runner.finish(JobEnd.NotStarted("STOPPED", jobSpecific = false))
+        manager.add(failed)
+        runner.finish(JobEnd.NotStarted("HTTP", jobSpecific = true))
+        manager.add(last)
+        manager.resume(last.id)
+        runner.finish(saved(last))
+        assertEquals(2, manager.state.items.size)
+        assertEquals(0, count())
+        manager.remove(paused.id)
+        manager.remove(failed.id)
+        assertTrue(manager.state.items.isEmpty())
+        assertEquals(0, count())
+    }
+
+    @Test
+    fun cancellingTheLastDownloadOrSavingNothingDoesNotCount() {
+        val count = drains()
+        val first = record("a")
+        manager.add(first)
+        manager.cancel(first.id)
+        runner.finish(JobEnd.NotStarted("STOPPED", jobSpecific = false))
+        // The cancelled entry stays listed, so the Queue is not empty; removing it is not a success.
+        assertEquals(1, manager.state.items.size)
+        manager.remove(first.id)
+        val second = record("b")
+        manager.add(second)
+        journal.delete(second.id)
+        runner.finish(JobEnd.Finished(continueQueue = true, message = "Cancelled."))
+        assertTrue(manager.state.items.isEmpty())
+        assertEquals(0, count())
+    }
+
+    @Test
+    fun anEmptiedQueueOnScreenMovesToHistoryUnlessDownloadsOpensOnQueue() {
+        assertTrue(movesToHistory(true, DownloadsTabChoice.AUTOMATIC))
+        assertTrue(movesToHistory(true, DownloadsTabChoice.HISTORY))
+        assertFalse(movesToHistory(true, DownloadsTabChoice.QUEUE))
+        for (choice in DownloadsTabChoice.entries) assertFalse(movesToHistory(false, choice))
     }
 
     @Test

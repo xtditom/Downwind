@@ -41,6 +41,16 @@ internal class ShellViewModel(private val saved: SavedStateHandle) : ViewModel()
         private set
     private var legalFromAbout = saved.get<Boolean>(FROM_ABOUT) == true
 
+    /**
+     * Applies "Start on" to a fresh start only: once a destination is saved, the screen the user was on is what comes
+     * back. A share or a notification tap is handled afterwards and so wins.
+     */
+    fun start(downloads: Boolean) {
+        if (saved.get<String>(PRIMARY) != null) return
+        primary = if (downloads) Primary.DOWNLOADS else Primary.HOME
+        saved[PRIMARY] = primary.name
+    }
+
     fun openHome() {
         close()
         primary = Primary.HOME.also { saved[PRIMARY] = it.name }

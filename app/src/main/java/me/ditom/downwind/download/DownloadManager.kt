@@ -151,6 +151,15 @@ internal class DownloadManager(
     /** Keeps the entry but records that the user deleted its file in the app (for Redownload). False when not written. */
     fun markHistoryDeleted(id: String) = change(false) { history.markDeleted(id) }
 
+    /** Removes every History record on [io]. [done] gets how many stayed, or -1 when clearing failed. */
+    fun clearHistory(io: Executor, done: (Int) -> Unit) = io.execute {
+        val left = runCatching { history.clear() }.getOrDefault(-1)
+        post {
+            refresh()
+            done(left)
+        }
+    }
+
     /** Stops the running job without the user's request, for example at Android's time limit. */
     fun interrupt() {
         state.active?.let { stopActive(it.id, StopKind.INTERRUPT) }

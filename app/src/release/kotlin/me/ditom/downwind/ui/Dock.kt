@@ -60,8 +60,8 @@ import me.ditom.downwind.download.JobPhase
 import me.ditom.downwind.download.StopKind
 import me.ditom.downwind.presentation.MotionLevel
 import me.ditom.downwind.presentation.animates
-import me.ditom.downwind.presentation.cardFacts
 import me.ditom.downwind.presentation.progressFacts
+import me.ditom.downwind.presentation.ProgressPart
 import me.ditom.downwind.presentation.progressParts
 import me.ditom.downwind.presentation.queueBadge
 import me.ditom.downwind.presentation.motionMillis
@@ -91,9 +91,9 @@ internal class DockActions(
  * running or waiting.
  */
 @Composable
-internal fun FloatingDock(selected: Primary, jobs: Int, actions: DockActions) {
+internal fun FloatingDock(selected: Primary, jobs: Int, actions: DockActions, labels: Boolean) {
     DockBody(
-        horizontal = true, selected = selected, jobs = jobs, actions = actions,
+        horizontal = true, selected = selected, jobs = jobs, actions = actions, labels = labels,
         modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).widthIn(max = 420.dp).fillMaxWidth()
             .frosted(RoundedCornerShape(Radii.dock)),
     )
@@ -101,15 +101,17 @@ internal fun FloatingDock(selected: Primary, jobs: Int, actions: DockActions) {
 
 /** The same dock, upright, for wide and landscape windows. */
 @Composable
-internal fun SideDock(selected: Primary, jobs: Int, actions: DockActions) {
+internal fun SideDock(selected: Primary, jobs: Int, actions: DockActions, labels: Boolean) {
     DockBody(
-        horizontal = false, selected = selected, jobs = jobs, actions = actions,
+        horizontal = false, selected = selected, jobs = jobs, actions = actions, labels = labels,
         modifier = Modifier.padding(8.dp).width(80.dp).frosted(RoundedCornerShape(Radii.dock)),
     )
 }
 
 @Composable
-private fun DockBody(horizontal: Boolean, selected: Primary, jobs: Int, actions: DockActions, modifier: Modifier) {
+private fun DockBody(
+    horizontal: Boolean, selected: Primary, jobs: Int, actions: DockActions, labels: Boolean, modifier: Modifier,
+) {
     val motion = LocalExperience.current.motion
     val scheme = MaterialTheme.colorScheme
     val colors = Downwind.colors
@@ -166,7 +168,8 @@ private fun DockBody(horizontal: Boolean, selected: Primary, jobs: Int, actions:
         if (motion.travels) draw(start.value, end.value, 1f)
         else fade.forEachIndexed { slot, alpha -> draw(slot.toFloat(), slot + 1f, alpha.value) }
     }
-    val labelled = LocalDensity.current.fontScale < 1.5f
+    // Very large text leaves no room for the words; spoken names are there either way.
+    val labelled = labels && LocalDensity.current.fontScale < 1.5f
     val items: @Composable (Modifier) -> Unit = { slot ->
         val home = stringResource(R.string.nav_home)
         val downloads = stringResource(R.string.nav_downloads)
@@ -268,7 +271,9 @@ internal fun ActiveDownloadStrip(active: ActiveDownload, merging: Boolean, onOpe
     val text = when (active.stopping) {
         null -> {
             val badge = queueBadge(JobPhase.QUEUED, running = true, stopping = false, active.update?.stage, merging)
-            val figures = progressText(progressParts(progress, cardFacts(LocalExperience.current.profile)), progress)
+            // The badge already names the stage, so the strip leaves it out of the figures.
+            val parts = progressParts(progress, LocalExperience.current.profile).filter { it != ProgressPart.STAGE }
+            val figures = progressText(parts, progress, merging)
             listOf(stringResource(badge.label), figures).filter { it.isNotEmpty() }.joinToString(" · ")
         }
         StopKind.PAUSE -> stringResource(R.string.strip_pausing)

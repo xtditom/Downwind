@@ -113,7 +113,9 @@ class SettingsRedesignTest {
     @Test
     fun theExperienceKeysAreDisjointFromAppearanceAndTheProfile() {
         assertTrue(AppPreferences.EXPERIENCE_KEYS.none { it in Appearance.KEYS || it == "profile" })
-        assertEquals(setOf("quality_presentation", "terminology", "motion", "tips", "haptics", "thumbnails"), AppPreferences.EXPERIENCE_KEYS.toSet())
+        val experience = setOf("quality_presentation", "terminology", "motion", "tips", "haptics", "thumbnails")
+        val navigation = setOf("startScreen", "downloadsOpensOn", "afterAdd", "homeStrip", "navLabels", "lastScreen")
+        assertEquals(experience + navigation, AppPreferences.EXPERIENCE_KEYS.toSet())
     }
 
     @Test
@@ -157,7 +159,9 @@ class SettingsRedesignTest {
 
     @Test
     fun everySettingsCategoryIsListedOnce() {
-        assertEquals(listOf("APPEARANCE", "EXPERIENCE", "ENGINE"), SettingsCategory.entries.map { it.name })
+        assertEquals(listOf("APPEARANCE", "PREFERENCES", "EXPERIENCE", "FILES", "ENGINE", "SUPPORT"), SettingsCategory.entries.map { it.name })
+        // Engine and Support are reached through the directory, not from Extras.
+        assertEquals(listOf("APPEARANCE", "PREFERENCES", "EXPERIENCE", "FILES"), SettingsCategory.entries.filter { it.inExtras }.map { it.name })
     }
 
     @Test

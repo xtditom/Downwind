@@ -61,7 +61,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import me.ditom.downwind.ui.theme.Borders
 import me.ditom.downwind.ui.theme.Radii
 import me.ditom.downwind.ui.theme.deriveAccent
-import me.ditom.downwind.ui.theme.palette
 import kotlin.math.roundToInt
 import me.ditom.downwind.R
 import me.ditom.downwind.ui.theme.ColorMath
@@ -74,6 +73,8 @@ internal fun AccentChoice.nameRes() = when (this) {
     AccentChoice.CYAN -> R.string.accent_cyan
     AccentChoice.EMERALD -> R.string.accent_emerald
     AccentChoice.VIOLET -> R.string.accent_violet
+    AccentChoice.LIME -> R.string.accent_lime
+    AccentChoice.ROSE -> R.string.accent_rose
     AccentChoice.AMBER -> R.string.accent_amber
     AccentChoice.MONOCHROME -> R.string.accent_monochrome
     AccentChoice.CUSTOM -> R.string.accent_custom
@@ -108,7 +109,10 @@ internal fun AccentPicker(
             val shape = RoundedCornerShape(Radii.medium)
             Column(
                 Modifier.width(tileWidth).heightIn(min = MinTouchTarget).clip(shape).background(scheme.surface)
-                    .border(if (on) Borders.focus else Borders.hairline, if (on) scheme.onSurface else Downwind.colors.hairline, shape)
+                    .border(
+                        if (on) Borders.focus + Downwind.colors.selectionBoost else Borders.hairline,
+                        if (on) scheme.onSurface else Downwind.colors.hairline, shape,
+                    )
                     .selectable(selected = on, role = Role.RadioButton) {
                         if (!on) haptics.tick()
                         onSelect(choice)
@@ -209,8 +213,8 @@ internal fun CustomAccentDialog(initial: Int, onApply: (Int) -> Unit, onDismiss:
     var hue by remember { mutableFloatStateOf(ColorMath.toHsl(initial).h) }
     var text by rememberSaveable { mutableStateOf(ColorMath.toHex(initial)) }
     val parsed = ColorMath.parseHex(text)
-    val kind = Downwind.colors.kind
-    val adjusted = parsed != null && deriveAccent(parsed, palette(kind)).accent != parsed
+    val drawn = Downwind.colors.previewPalette(Downwind.colors.kind)
+    val adjusted = parsed != null && deriveAccent(parsed, drawn).accent != parsed
     val ramp = remember { ColorMath.hueRamp().map { Color(it) } }
     val current = Color(parsed ?: initial)
     val shape = RoundedCornerShape(Radii.medium)

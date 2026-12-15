@@ -1,5 +1,6 @@
 package me.ditom.downwind.presentation
 
+import me.ditom.downwind.ExperienceProfile
 import me.ditom.downwind.Terminology
 import me.ditom.downwind.download.ActiveDownload
 import me.ditom.downwind.download.DownloadStage
@@ -115,25 +116,32 @@ internal fun progressFacts(active: ActiveDownload): ProgressFacts {
     )
 }
 
-internal enum class ProgressPart { PERCENT, REMAINING, TRANSFERRED, SPEED, STREAM }
+/**
+ * What the progress line of a running job can say, in this order. [ESTIMATING] stands for the time left while the
+ * speed has not been measured yet, and [UNKNOWN_REMAINING] for it when the total is not known: both say so instead of
+ * leaving a gap that reads as a value. [STAGE] names the work that is not a transfer.
+ */
+internal enum class ProgressPart { PERCENT, REMAINING, ESTIMATING, UNKNOWN_REMAINING, TRANSFERRED, SPEED, STREAM, STAGE }
 
 /**
- * The parts of the progress line, in order, for what [facts] really contains. Everyone gets the percentage and the time
- * left; the rest follows the profile ([CardFact]). A part with no value is left out, never filled in.
+ * The parts of the progress line, in order, for what [facts] really contains; a value the engine has not reported is
+ * left out or said to be unknown, never filled in. Every profile has the same essentials: the share done, the time left
+ * (an estimate), the bytes received against the total and the speed. Advanced and Full add, equally and live on the
+ * card, which stream is being fetched and what a stage that is not a transfer is doing. Full's Details disclosure holds
+ * only static facts.
  */
-internal fun progressParts(facts: ProgressFacts, shown: CardFacts): List<ProgressPart> = buildList {
+internal fun progressParts(facts: ProgressFacts, profile: ExperienceProfile): List<ProgressPart> = buildList {
+    val transferring = facts.stage == DownloadStage.TRANSFERRING
     if (facts.fraction != null) add(ProgressPart.PERCENT)
-    if (facts.remainingSeconds != null) add(ProgressPart.REMAINING)
-    addAll(extraParts(facts, shown.shown))
-}
-
-/** The parts Full keeps behind Details instead of on the progress line, so nothing is stated twice. */
-internal fun detailProgressParts(facts: ProgressFacts, shown: CardFacts): List<ProgressPart> = extraParts(facts, shown.disclosed)
-
-private fun extraParts(facts: ProgressFacts, wanted: Set<CardFact>): List<ProgressPart> = buildList {
-    if (CardFact.TRANSFERRED in wanted && facts.transferred != null) add(ProgressPart.TRANSFERRED)
-    if (CardFact.SPEED in wanted && facts.bytesPerSecond != null) add(ProgressPart.SPEED)
-    if (CardFact.PROCESSING in wanted && (facts.stream == TransferRole.VIDEO_ONLY || facts.stream == TransferRole.AUDIO_ONLY)) {
-        add(ProgressPart.STREAM)
+    when {
+        facts.remainingSeconds != null -> add(ProgressPart.REMAINING)
+        transferring && facts.transferred != null && facts.bytesPerSecond == null -> add(ProgressPart.ESTIMATING)
+        transferring && facts.bytesPerSecond != null && facts.total == null -> add(ProgressPart.UNKNOWN_REMAINING)
+    }
+    if (facts.transferred != null) add(ProgressPart.TRANSFERRED)
+    if (facts.bytesPerSecond != null) add(ProgressPart.SPEED)
+    if (profile != ExperienceProfile.SIMPLE) {
+        if (facts.stream == TransferRole.VIDEO_ONLY || facts.stream == TransferRole.AUDIO_ONLY) add(ProgressPart.STREAM)
+        if (facts.stage != null && !transferring) add(ProgressPart.STAGE)
     }
 }
