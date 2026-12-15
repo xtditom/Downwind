@@ -356,7 +356,7 @@
     <string name="support_topic_background_cause">Some phones stop apps in the background to save battery, even with a download notification showing. Android does not tell Downwind when that happens.</string>
     <string name="support_topic_background_tech">Readiness shows Android\'s battery optimisation, background restriction and standby bucket. Vendor limits such as freezers are not visible to apps. A job stopped this way is recorded as PROCESS_STOPPED and can be resumed from the Queue.</string>
     <string name="support_topic_slow_title">A download is slow or keeps stopping</string>
-    <string name="support_topic_slow_do">Try another network, or turn off a VPN. A paused or interrupted download keeps what it has and can resume from the Queue.</string>
+    <string name="support_topic_slow_do">Try another network, or turn off a VPN. If two downloads run at once, set Downloads at the same time to 1. A paused or interrupted download keeps what it has and can resume from the Queue.</string>
     <string name="support_topic_slow_cause">Weak Wi-Fi, a mobile data limit, a VPN or YouTube slowing a connection can all cause this.</string>
     <string name="support_topic_slow_tech">A transfer that makes no progress before its time limit stops as TRANSFER_DEADLINE. A secure connection that cannot be verified stops as TRANSFER_TLS. Both can be retried from the Queue.</string>
     <string name="support_topic_space_title">Not enough space</string>
@@ -399,7 +399,7 @@
     <string name="support_limits">Known limitations</string>
     <string name="support_limit_alpha">Downwind is an unpublished alpha. Expect rough edges.</string>
     <string name="support_limit_youtube">Only single public YouTube videos work. Playlists, channels and videos that need a sign-in do not.</string>
-    <string name="support_limit_one">Downloads run one at a time.</string>
+    <string name="support_limit_one">Up to two downloads run at a time; one by default.</string>
     <string name="support_limit_engine">YouTube changes can break downloads until the engine is updated. Updates are never installed on their own.</string>
     <string name="support_limit_background">Background downloads depend on the phone, and some phone makers stop apps that Android allows.</string>
     <string name="support_limit_background_full">Background downloads depend on the phone, and some phone makers stop apps that Android allows. They were tested mainly on Android 13; the time limits of Android 14 and later are untested.</string>
@@ -610,6 +610,25 @@
         <item quantity="one">Queue stopped · %1$d waiting</item>
         <item quantity="other">Queue stopped · %1$d waiting</item>
     </plurals>
+    <string name="queue_downloading_many">Downloading %1$d</string>
+    <plurals name="queue_downloading_many_waiting">
+        <item quantity="one">Downloading %1$d · %2$d waiting</item>
+        <item quantity="other">Downloading %1$d · %2$d waiting</item>
+    </plurals>
+    <plurals name="queue_hold">
+        <item quantity="one">Downloading · %1$d on hold</item>
+        <item quantity="other">Downloading · %1$d on hold</item>
+    </plurals>
+    <plurals name="queue_hold_many">
+        <item quantity="one">Downloading %1$d · %2$d on hold</item>
+        <item quantity="other">Downloading %1$d · %2$d on hold</item>
+    </plurals>
+    <string name="queue_hold_hint">Waiting downloads stay on hold until you tap Start queue.</string>
+    <string name="queue_pause_holds">Paused. Waiting downloads stay on hold until you tap Start queue.</string>
+    <plurals name="strip_more_running">
+        <item quantity="one">%1$d more download running</item>
+        <item quantity="other">%1$d more downloads running</item>
+    </plurals>
     <string name="queue_idle">Nothing is downloading</string>
     <string name="queue_start">Start queue</string>
     <string name="queue_kept_note">Stopped downloads keep %1$s. Kept data is removed after 7 days.</string>
@@ -802,14 +821,14 @@
     <string name="engine_cancelling">Cancelling…</string>
     <string name="engine_restoring">Restoring the earlier engine…</string>
     <string name="engine_using">Using yt-dlp %1$s.</string>
-    <string name="engine_wait_download">Wait for the running download, or pause it, before changing the engine.</string>
+    <string name="engine_wait_download">Wait for running downloads to finish, or pause them, before changing the engine.</string>
     <string name="settings_preferences">Preferences</string>
     <string name="settings_preferences_about">Default format, quality and notifications.</string>
     <string name="settings_preferences_about_simple">Your usual choices and notifications.</string>
     <string name="settings_preferences_summary">%1$s · %2$s</string>
     <string name="settings_reset_preferences">Reset preferences</string>
     <string name="reset_preferences_title">Reset preferences?</string>
-    <string name="reset_preferences_text">New downloads return to Video with Automatic quality, frame rate and formats. Avoid unplayable presets and completion notifications turn on. Queued and saved downloads are not changed.</string>
+    <string name="reset_preferences_text">New downloads return to Video with Automatic quality, frame rate and formats. Avoid unplayable presets and completion notifications turn on. Downloads at the same time returns to 1. Queued and saved downloads are not changed.</string>
     <string name="prefs_group_type">Default media type</string>
     <string name="prefs_type_hint">The kind selected first for a new video. Either one can still be picked.</string>
     <string name="prefs_type_hint_simple">What is picked first for a new video. You can still change it.</string>
@@ -833,6 +852,10 @@
     <string name="prefs_group_audio_format">Audio format (Audio only)</string>
     <string name="prefs_audio_format_hint">M4A holds AAC audio; OGG holds Opus. The sound inside a video download is not affected.</string>
     <string name="prefs_audio_format_hint_simple">M4A plays almost everywhere. This is for Audio only downloads.</string>
+    <string name="prefs_group_concurrent">Downloads at the same time</string>
+    <string name="prefs_concurrent_hint_simple">One at a time is the most reliable on a slow connection.</string>
+    <string name="prefs_concurrent_hint">One at a time is the most reliable on a slow connection. Changing this never stops a running download.</string>
+    <string name="prefs_concurrent_hint_full">One at a time is the most reliable on a slow connection. Changing this never stops a running download. Each download has its own connection, storage check and merge; video lookups still run one at a time.</string>
     <string name="prefs_group_notifications">Notifications</string>
     <string name="prefs_notify">Notify when downloads complete</string>
     <string name="prefs_notify_hint">Progress and problems are always shown.</string>

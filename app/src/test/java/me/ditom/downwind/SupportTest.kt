@@ -219,7 +219,8 @@ class SupportTest {
             listOf(
                 "Downwind diagnostic report", "Made on this phone on request. Nothing was sent.", "Date", "App", "Version", "Build",
                 "Android", "Version", "ABI", "Device", "WebView", "Engine", "yt-dlp", "Python", "FFmpeg", "Update check",
-                "Settings", "Profile", "Media", "Files", "Avoid unplayable presets", "Completion notifications", "State",
+                "Settings", "Profile", "Media", "Files", "Avoid unplayable presets", "Completion notifications", "Downloads at the same time",
+                "State",
                 "Network", "Notifications", "Battery optimisation", "Background restriction", "Standby bucket", "Free space",
                 "Queue", "Recent problems", "failed", "Last link check",
             ),

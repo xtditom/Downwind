@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.VisibleForTesting
+import me.ditom.downwind.AppPreferences
 import me.ditom.downwind.download.DownloadManager
 import me.ditom.downwind.download.DownloadQueue
 import me.ditom.downwind.engine.YouTubeEngine
@@ -26,6 +27,7 @@ internal object Downloads {
         val created = DownloadManager(
             DownloadQueue(engine.journal, engine.publications), engine.history, engineRunner, post,
             onActive = { DownloadService.start(application) },
+            limit = AppPreferences.get(application).concurrentDownloads,
         )
         runner = engineRunner
         manager = created

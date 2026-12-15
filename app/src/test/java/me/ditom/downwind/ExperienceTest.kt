@@ -152,7 +152,7 @@ class ExperienceTest {
     fun theDockCountsTheRunningAndWaitingJobs() {
         val items = listOf(item("a", JobPhase.QUEUED), item("b", JobPhase.QUEUED), item("c", JobPhase.FAILED))
         assertEquals(2, activeJobCount(QueueState(items = items)))
-        assertEquals(2, activeJobCount(QueueState(items = items, active = ActiveDownload("a", "t"))))
+        assertEquals(2, activeJobCount(QueueState(items = items, activeJobs = listOf(ActiveDownload("a", "t")))))
         assertEquals(0, activeJobCount(QueueState(items = listOf(item("c", JobPhase.PAUSED)))))
     }
 

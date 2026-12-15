@@ -8,12 +8,14 @@ import android.util.Log
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
 import me.ditom.downwind.download.DownloadCoordinator
 import me.ditom.downwind.download.DownloadStage
 import me.ditom.downwind.download.DownloadStager
 import me.ditom.downwind.download.DownloadTransfer
 import me.ditom.downwind.download.DownloadUpdate
+import me.ditom.downwind.download.MAX_CONCURRENT_JOBS
 import me.ditom.downwind.download.RetainedStreamTransfer
 import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.transfer.MediaInspection
@@ -58,9 +60,11 @@ internal fun interface TransferPoll {
 }
 
 /**
- * [worker] runs jobs one at a time. [listings] runs metadata lookups and engine changes, so that a video can be
- * looked up and queued while another downloads. Both threads share the one embedded interpreter, which hands
- * its lock over during network and file I/O.
+ * [jobs] runs downloads, at most [MAX_CONCURRENT_JOBS] at once, each on a thread of its own. [worker] is one thread
+ * for recovery and the diagnostic probes; recovery never overlaps a download because the queue admits none before it
+ * is done. [listings] runs metadata lookups and engine changes one at a time, so that a video can be looked up and
+ * queued while others download, and so that only one JavaScript sandbox exists at a time. All of them share the one
+ * embedded interpreter, which hands its lock over during network and file I/O.
  */
 internal class PythonEngine(
     private val initialize: (String) -> String?,
@@ -69,11 +73,18 @@ internal class PythonEngine(
 ) {
     val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "downwind-python") }
     val listings = Executors.newSingleThreadExecutor { task -> Thread(task, "downwind-listing") }
+    private val jobThreads = AtomicInteger()
+    val jobs = Executors.newFixedThreadPool(MAX_CONCURRENT_JOBS) { task ->
+        Thread(task, "downwind-job-${jobThreads.incrementAndGet()}")
+    }
     private var initializationAttempted = false
     private var initialized = false
 
     fun referenceDownloadCoordinator(publisher: MediaPublisher, finalizationMillis: Long = 30_000) =
-        DownloadCoordinator(worker, publisher, maxTimeoutMillis = 2 * TransferRequest.MAX_TIMEOUT_MILLIS + finalizationMillis)
+        DownloadCoordinator(
+            jobs, publisher, maxTimeoutMillis = 2 * TransferRequest.MAX_TIMEOUT_MILLIS + finalizationMillis,
+            capacity = MAX_CONCURRENT_JOBS,
+        )
 
     fun referencePlanTransfer(
         context: Context, sources: List<TransferRequest>, rangeItags: Map<TransferRole, String>? = null,

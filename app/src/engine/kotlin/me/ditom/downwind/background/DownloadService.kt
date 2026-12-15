@@ -25,11 +25,12 @@ import me.ditom.downwind.download.JobReport
 import me.ditom.downwind.download.QueueState
 import me.ditom.downwind.download.StopKind
 import me.ditom.downwind.presentation.announcesResult
+import me.ditom.downwind.presentation.notificationTarget
 import me.ditom.downwind.presentation.showsTransferDetail
 
 /**
- * Keeps the queue running while the app is not visible: a data-sync foreground service with the active
- * job's progress, Pause and Cancel, plus a partial wake lock so the CPU keeps working with the screen off.
+ * Keeps the queue running while the app is not visible: a data-sync foreground service with each running job's
+ * progress, Pause and Cancel, plus a partial wake lock so the CPU keeps working with the screen off.
  * It starts when the queue starts and stops itself when the queue stops. It is not sticky.
  */
 class DownloadService : Service() {
@@ -37,8 +38,11 @@ class DownloadService : Service() {
     private var stopObserving: (() -> Unit)? = null
     private var stopReports: (() -> Unit)? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var lastPostedAt = 0L
-    private var lastPosted: ActiveDownload? = null
+
+    // What each running job's notification last showed, to post stage changes at once and progress once a second.
+    private class Posted(val job: ActiveDownload, val lead: Boolean, val at: Long)
+
+    private val posted = HashMap<String, Posted>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -46,7 +50,7 @@ class DownloadService : Service() {
         super.onCreate()
         val notifications = getSystemService(NotificationManager::class.java)
         notifications.createNotificationChannel(
-            NotificationChannel(PROGRESS_CHANNEL, "Active download", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(PROGRESS_CHANNEL, "Active downloads", NotificationManager.IMPORTANCE_LOW),
         )
         notifications.createNotificationChannel(
             NotificationChannel(RESULT_CHANNEL, "Finished downloads", NotificationManager.IMPORTANCE_DEFAULT),
@@ -61,9 +65,13 @@ class DownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_PAUSE -> manager.state.active?.let { manager.pause(it.id) }
-            ACTION_CANCEL -> manager.state.active?.let { manager.cancel(it.id) }
+        // An action acts on the job whose notification it came from, and only while that job runs.
+        val target = notificationTarget(intent?.getStringExtra(EXTRA_JOB), manager.state)
+        if (target != null) {
+            when (intent?.action) {
+                ACTION_PAUSE -> manager.pause(target)
+                ACTION_CANCEL -> manager.cancel(target)
+            }
         }
         // Enter the foreground before anything else; Android requires it after startForegroundService.
         try {
@@ -103,28 +111,46 @@ class DownloadService : Service() {
         super.onDestroy()
     }
 
+    /**
+     * The job that has run longest holds the foreground notification; each other running job has one of its own,
+     * tagged with its id, with its own Pause and Cancel. When the first ends, the next takes over the foreground one.
+     */
     private fun render(state: QueueState) {
-        val active = state.active
-        if (active == null) {
+        val jobs = state.activeJobs
+        if (jobs.isEmpty()) {
             // Not ready yet: the queue has not started, so there is nothing to stop for.
             if (state.ready) {
+                clearTaggedProgress(emptySet())
+                posted.clear()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
             return
         }
         val now = SystemClock.elapsedRealtime()
-        val previous = lastPosted
-        // Android drops bursts of updates. Post stage changes at once and progress at most once a second.
-        if (previous == null || previous.id != active.id || previous.update?.stage != active.update?.stage ||
-            previous.stopping != active.stopping || now - lastPostedAt >= 1_000
-        ) {
-            // Each job gets the full allowance; the queue as a whole can outlast one.
-            if (previous?.id != active.id) wakeLock?.acquire(WAKE_LOCK_MILLIS)
-            lastPosted = active
-            lastPostedAt = now
-            post(null, PROGRESS_ID, progressNotification(active))
+        for ((index, job) in jobs.withIndex()) {
+            val lead = index == 0
+            val previous = posted[job.id]
+            // Android drops bursts of updates. Post stage changes at once and progress at most once a second.
+            if (previous == null || previous.lead != lead || previous.job.update?.stage != job.update?.stage ||
+                previous.job.stopping != job.stopping || now - previous.at >= 1_000
+            ) {
+                // Each job gets the full allowance; the queue as a whole can outlast one.
+                if (previous == null) wakeLock?.acquire(WAKE_LOCK_MILLIS)
+                posted[job.id] = Posted(job, lead, now)
+                post(if (lead) null else job.id, PROGRESS_ID, progressNotification(job))
+            }
         }
+        posted.keys.retainAll(jobs.mapTo(HashSet()) { it.id })
+        clearTaggedProgress(jobs.drop(1).mapTo(HashSet()) { it.id })
+    }
+
+    /** Removes the tagged progress notifications of jobs that ended or became the foreground one. */
+    private fun clearTaggedProgress(keep: Set<String>) {
+        val notifications = getSystemService(NotificationManager::class.java)
+        notifications.activeNotifications
+            .filter { it.id == PROGRESS_ID && it.tag != null && it.tag !in keep }
+            .forEach { notifications.cancel(it.tag, PROGRESS_ID) }
     }
 
     private fun report(report: JobReport) {
@@ -155,15 +181,21 @@ class DownloadService : Service() {
                 val progress = active.describe(this, showsTransferDetail(profile))
                 builder.setContentText(progress.text)
                     .setProgress(PROGRESS_MAX, ((progress.fraction ?: 0f) * PROGRESS_MAX).toInt(), progress.fraction == null)
-                    .addAction(0, "Pause", action(ACTION_PAUSE))
-                    .addAction(0, "Cancel", action(ACTION_CANCEL))
+                    .addAction(0, "Pause", action(ACTION_PAUSE, active.id))
+                    .addAction(0, "Cancel", action(ACTION_CANCEL, active.id))
             }
         }
         return builder.build()
     }
 
-    private fun action(name: String) = PendingIntent.getService(
-        this, 0, Intent(this, DownloadService::class.java).setAction(name),
+    /**
+     * One PendingIntent per action and job: the identifier keeps two jobs' intents from comparing as equal (extras
+     * do not count), so neither replaces the other and each reaches only its own job.
+     */
+    private fun action(name: String, jobId: String) = PendingIntent.getService(
+        this, 0,
+        Intent(this, DownloadService::class.java).setAction(name).setIdentifier("$name:$jobId")
+            .putExtra(EXTRA_JOB, jobId),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
@@ -211,6 +243,7 @@ class DownloadService : Service() {
         private const val TAG = "DownwindDownloads"
         private const val ACTION_PAUSE = "me.ditom.downwind.action.PAUSE_DOWNLOAD"
         private const val ACTION_CANCEL = "me.ditom.downwind.action.CANCEL_DOWNLOAD"
+        private const val EXTRA_JOB = "me.ditom.downwind.extra.JOB"
         const val PROGRESS_CHANNEL = "download_progress"
         const val RESULT_CHANNEL = "download_results"
         const val PROGRESS_ID = 1

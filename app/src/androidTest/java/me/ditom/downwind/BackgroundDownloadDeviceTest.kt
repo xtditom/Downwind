@@ -72,11 +72,11 @@ class BackgroundDownloadDeviceTest {
     @After
     fun tearDown() {
         queue.onMain {
-            manager.state.active?.let { manager.cancel(it.id) }
+            manager.state.activeJobs.forEach { manager.cancel(it.id) }
             stopObserving?.invoke()
         }
         shell("input keyevent KEYCODE_WAKEUP")
-        queue.await("idle") { manager.state.active == null }
+        queue.await("idle") { manager.state.activeJobs.isEmpty() }
         queue.onMain { Downloads.replace(null) }
         queue.delete()
         notifications.cancelAll()
@@ -147,6 +147,62 @@ class BackgroundDownloadDeviceTest {
         assertEquals(initial, staging())
     }
 
+    /**
+     * Two running jobs: the lead holds the foreground notification, the other has its own, tagged with its id.
+     * An action reaches only its job, a stale one does nothing, and the foreground notification is handed over.
+     */
+    @Test
+    fun twoJobsHaveTheirOwnNotificationsAndActionsReachOnlyTheirJob() {
+        queue.onMain { manager.setLimit(2) }
+        val a = queue.record("RESUMABLE_PACED", "a")
+        val b = queue.record("RESUMABLE_PACED", "b")
+        queue.onMain { manager.add(a); manager.add(b) }
+        queue.await("both running", 30_000) {
+            manager.state.activeJobs.size == 2 && manager.state.activeJobs.all { it.update?.progress != null }
+        }
+        assertTrue(foreground())
+        val lead = awaitProgressNotification(null)
+        val second = awaitProgressNotification(b.id)
+        assertTrue(lead.extras.getCharSequence(Notification.EXTRA_TITLE).toString().endsWith("fixture a"))
+        assertTrue(notifications.activeNotifications.count { it.id == DownloadService.PROGRESS_ID } == 2)
+
+        // Pause from the second job's own notification: only that job stops.
+        val stale = second.actions.single { it.title.toString() == "Pause" }.actionIntent
+        stale.send()
+        queue.await("b paused") { manager.state.activeJobs.map { it.id } == listOf(a.id) }
+        assertEquals(JobPhase.PAUSED, queue.phase(b))
+        assertTrue(queue.onMain { manager.state.activeJobs.single().id } == a.id)
+        awaitNoTagged(b.id)
+
+        // The same action again, for a job that is no longer running, does nothing; neither does its Cancel.
+        stale.send()
+        second.actions.single { it.title.toString() == "Cancel" }.actionIntent.send()
+        SystemClock.sleep(1_500)
+        assertEquals(JobPhase.PAUSED, queue.phase(b))
+        assertEquals(listOf(a.id), queue.onMain { manager.state.activeJobs.map { it.id } })
+
+        // Resume b, then cancel the lead (a) from the foreground notification: b takes it over.
+        queue.onMain { manager.resume(b.id) }
+        queue.await("both running again", 20_000) { manager.state.activeJobs.size == 2 }
+        awaitProgressNotification(b.id)
+        awaitProgressNotification(null).actions.single { it.title.toString() == "Cancel" }.actionIntent.send()
+        queue.await("a cancelled") { manager.state.activeJobs.map { it.id } == listOf(b.id) }
+        assertEquals(JobPhase.CANCELLED, queue.phase(a))
+        awaitNoTagged(b.id)
+        val handedOver = awaitProgressNotification(null)
+        assertTrue(handedOver.extras.getCharSequence(Notification.EXTRA_TITLE).toString().endsWith("fixture b"))
+        assertTrue(foreground())
+
+        // Cancel b from its new foreground notification; the service stops.
+        handedOver.actions.single { it.title.toString() == "Cancel" }.actionIntent.send()
+        queue.await("idle") { manager.state.activeJobs.isEmpty() }
+        assertEquals(JobPhase.CANCELLED, queue.phase(b))
+        awaitServiceStopped()
+        assertTrue(notifications.activeNotifications.none { it.id == DownloadService.PROGRESS_ID })
+        assertEquals(initial, staging())
+        Log.i(TAG, "Two notifications PASS")
+    }
+
     /** Queues one paced job and waits until it transfers. */
     private fun start(label: String): DownloadRecord {
         val record = queue.record("RESUMABLE_PACED", label)
@@ -165,6 +221,26 @@ class BackgroundDownloadDeviceTest {
             SystemClock.sleep(100)
         }
         throw AssertionError("No progress notification")
+    }
+
+    /** The progress notification of one job: the foreground one (no tag) or the one tagged with the job's id. */
+    private fun awaitProgressNotification(tag: String?): Notification {
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            notifications.activeNotifications.firstOrNull { it.id == DownloadService.PROGRESS_ID && it.tag == tag }
+                ?.notification?.takeIf { (it.actions?.size ?: 0) == 2 && it.extras.getInt(Notification.EXTRA_PROGRESS) > 0 }
+                ?.let { return it }
+            SystemClock.sleep(100)
+        }
+        throw AssertionError("No progress notification for tag $tag")
+    }
+
+    private fun awaitNoTagged(tag: String) {
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        while (notifications.activeNotifications.any { it.id == DownloadService.PROGRESS_ID && it.tag == tag }) {
+            if (SystemClock.elapsedRealtime() > deadline) throw AssertionError("Notification $tag was not removed")
+            SystemClock.sleep(100)
+        }
     }
 
     /** The service enters the foreground asynchronously, shortly after the job starts. */

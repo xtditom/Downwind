@@ -3,7 +3,13 @@ package me.ditom.downwind.download
 import java.io.IOException
 import java.util.concurrent.Executor
 
-/** Why the app stops the running job: only [CANCEL] gives up its data. */
+/**
+ * The most downloads that may run at once, and the highest value of the "Downloads at the same time" preference.
+ * One less than DNS_SLOTS in downwind_https.py; a JVM test compares them.
+ */
+internal const val MAX_CONCURRENT_JOBS = 2
+
+/** Why the app stops a running job: only [CANCEL] gives up its data. */
 internal enum class StopKind { PAUSE, CANCEL, INTERRUPT }
 
 internal fun interface JobControl {
@@ -40,20 +46,35 @@ internal data class QueueState(
     /** False until the journal has been recovered; nothing can be changed before that. */
     val ready: Boolean = false,
     val items: List<QueueItem> = emptyList(),
-    val active: ActiveDownload? = null,
+    /** Every running job, in the order they started. At most [limit]. */
+    val activeJobs: List<ActiveDownload> = emptyList(),
     val history: List<HistoryEntry> = emptyList(),
     /** An engine change is in progress; no job starts until it ends. */
     val changingEngine: Boolean = false,
+    /** How many jobs may run at once now (the preference, 1 or [MAX_CONCURRENT_JOBS]). */
+    val limit: Int = 1,
+    /**
+     * Whether waiting jobs start when a slot is free. Start, Resume and adding to a queue with nothing waiting set it;
+     * a pause, or a failure that would stop the next job too, clears it. Jobs already running are not affected.
+     */
+    val running: Boolean = false,
 ) {
     val waiting get() = items.count { it.record.phase == JobPhase.QUEUED }
+
+    /** The job that has run longest: the one the Home strip and the foreground notification show. Null when none runs. */
+    val active: ActiveDownload? get() = activeJobs.firstOrNull()
+
+    fun activeFor(id: String): ActiveDownload? = activeJobs.firstOrNull { it.id == id }
+
+    fun isActive(id: String) = activeJobs.any { it.id == id }
 }
 
 internal data class JobReport(val id: String, val title: String, val message: String, val saved: HistoryEntry?)
 
 /**
- * Process-wide owner of the queue. It runs one job at a time and starts the next when one ends in a way
- * that does not concern it. Queued jobs start only after the user asked: nothing starts by itself after a
- * process restart. Use from one thread, the one [post] runs on.
+ * Process-wide owner of the queue. It runs up to [QueueState.limit] jobs at once (one by default) and starts the next
+ * waiting job when one ends in a way that does not concern it. Queued jobs start only after the user asked: nothing
+ * starts by itself after a process restart. Use from one thread, the one [post] runs on.
  */
 internal class DownloadManager(
     private val queue: DownloadQueue,
@@ -63,14 +84,24 @@ internal class DownloadManager(
     private val nanoTime: () -> Long = System::nanoTime,
     /** Called when the manager goes from idle to running a job. */
     private val onActive: () -> Unit = {},
+    limit: Int = 1,
 ) {
+    private class Slot(val token: Int, val record: DownloadRecord, val rate: TransferRate) {
+        var control: JobControl? = null
+    }
+
     private val listeners = LinkedHashSet<(QueueState) -> Unit>()
     private val reportListeners = LinkedHashSet<(JobReport) -> Unit>()
-    private var control: JobControl? = null
-    private var run = 0
-    private var rate = TransferRate(nanoTime)
 
-    var state = QueueState()
+    // One per running job. A callback of a job that already ended finds no slot, or another job's token, and is ignored.
+    private val slots = LinkedHashMap<String, Slot>()
+    private var tokens = 0
+
+    // Read by job threads to scale the progress throttle.
+    @Volatile
+    private var runningCount = 0
+
+    var state = QueueState(limit = limit.coerceIn(1, MAX_CONCURRENT_JOBS))
         private set
 
     /** Calls [listener] now and on every change. Invoke the returned function to stop. */
@@ -99,7 +130,7 @@ internal class DownloadManager(
     }
 
     /**
-     * Queues [record]. It starts at once when nothing runs and no earlier job is waiting; a waiting queue
+     * Queues [record]. It starts at once when a slot is free and no earlier job is waiting; a waiting queue
      * that was stopped stays stopped. [redownloadOf] is the History entry a Redownload started from.
      */
     fun add(record: DownloadRecord, redownloadOf: String? = null): AddResult {
@@ -110,18 +141,25 @@ internal class DownloadManager(
         if (result == AddResult.ADDED && redownloadOf != null) {
             guard(false) { history.markRedownload(redownloadOf, record) }
         }
-        if (result == AddResult.ADDED && !waiting) advance(record.id)
+        if (result == AddResult.ADDED && !waiting) {
+            setRunning(true)
+            fill(record.id)
+        }
         refresh()
         return result
     }
 
-    /** Runs the waiting jobs in order. */
+    /** Runs the waiting jobs in order, as many at once as the limit allows. */
     fun startQueue() {
-        advance()
+        setRunning(true)
+        fill()
         refresh()
     }
 
-    /** Pausing the running job also stops the queue. A waiting job is only held back. */
+    /**
+     * Pausing a running job also stops the queue: the others keep running, but no waiting job starts until the queue
+     * is started again. A waiting job is only held back.
+     */
     fun pause(id: String) {
         if (!stopActive(id, StopKind.PAUSE)) change { queue.hold(id) }
     }
@@ -130,19 +168,32 @@ internal class DownloadManager(
         if (!stopActive(id, StopKind.CANCEL)) change { queue.cancel(id) }
     }
 
-    /** Resume or retry. It runs now when nothing else does, otherwise in its turn. */
+    /** Resume or retry. It runs now when a slot is free, otherwise in its turn. It starts the queue again. */
     fun resume(id: String) {
-        if (state.active?.id == id) return
+        if (state.isActive(id)) return
         change { queue.requeue(id) }
-        advance(id)
+        setRunning(true)
+        fill(id)
         refresh()
     }
 
     fun remove(id: String) {
-        if (state.active?.id != id) change { queue.remove(id) }
+        if (!state.isActive(id)) change { queue.remove(id) }
     }
 
-    fun move(id: String, up: Boolean) = change { queue.move(id, up, state.active?.id) }
+    fun move(id: String, up: Boolean) = change { queue.move(id, up, state.activeJobs.mapTo(HashSet()) { it.id }) }
+
+    /**
+     * Changes how many jobs may run at once. A higher limit starts waiting jobs at once if the queue is running; a
+     * lower one stops nothing, and no job starts until fewer than the new limit are running.
+     */
+    fun setLimit(value: Int) {
+        val next = value.coerceIn(1, MAX_CONCURRENT_JOBS)
+        if (next == state.limit) return
+        publish(state.copy(limit = next))
+        if (state.running) fill()
+        refresh()
+    }
 
     /** Removes the entry only. The saved file stays. False when the entry could not be removed. */
     fun removeHistory(id: String, why: HistoryEvent = HistoryEvent.REMOVED) =
@@ -160,14 +211,14 @@ internal class DownloadManager(
         }
     }
 
-    /** Stops the running job without the user's request, for example at Android's time limit. */
+    /** Stops every running job without the user's request, for example at Android's time limit. */
     fun interrupt() {
-        state.active?.let { stopActive(it.id, StopKind.INTERRUPT) }
+        state.activeJobs.map { it.id }.forEach { stopActive(it, StopKind.INTERRUPT) }
     }
 
     /** An engine change excludes every job. False while one runs or another change is in progress. */
     fun beginEngineChange(): Boolean {
-        if (state.active != null || state.changingEngine) return false
+        if (state.activeJobs.isNotEmpty() || state.changingEngine) return false
         publish(state.copy(changingEngine = true))
         return true
     }
@@ -175,47 +226,74 @@ internal class DownloadManager(
     fun endEngineChange() = publish(state.copy(changingEngine = false))
 
     private fun stopActive(id: String, kind: StopKind): Boolean {
-        val active = state.active?.takeIf { it.id == id } ?: return false
+        val active = state.activeFor(id) ?: return false
         if (active.stopping == null) {
-            publish(state.copy(active = active.copy(stopping = kind, update = null, rate = null)))
-            control?.stop(kind)
+            publish(state.copy(activeJobs = state.activeJobs.map {
+                if (it.id == id) it.copy(stopping = kind, update = null, rate = null) else it
+            }))
+            slots[id]?.control?.stop(kind)
         }
         return true
     }
 
-    /** [following] the job that just ended: the app is already marked active. */
-    private fun advance(preferred: String? = null, following: Boolean = false) {
-        if (!state.ready || state.active != null || state.changingEngine) return
-        val record = guard(null) {
-            val next = preferred?.let(queue::find)?.takeIf { it.phase == JobPhase.QUEUED }
-                ?: queue.items().firstOrNull { it.phase == JobPhase.QUEUED }
-            next?.let { queue.start(it.id) }
-        } ?: return
-        val token = ++run
-        val progress = ProgressThrottle(nanoTime)
-        rate = TransferRate(nanoTime)
-        control = null
-        state = state.copy(active = ActiveDownload(record.id, record.title))
-        refresh()
-        if (!following) onActive()
-        val started = runner.run(
-            record,
-            { update -> if (progress.admits(update)) post { if (token == run) progressed(update) } },
-            { end -> post { if (token == run) ended(record, end) } },
-        )
-        // A job that already ended must not replace the control of the one that followed it.
-        if (token == run) control = started
+    private fun setRunning(value: Boolean) {
+        if (state.running != value) state = state.copy(running = value)
     }
 
-    private fun progressed(update: DownloadUpdate) {
-        val active = state.active ?: return
-        if (active.stopping == null) publish(state.copy(active = active.copy(update = update, rate = rate.sample(update))))
+    /**
+     * Starts waiting jobs while a slot is free, [preferred] first. [following] the job that just ended: the app is
+     * already marked active. A waiting job whose file name a running job also uses is skipped; the queue never admits
+     * two of them, so this is a second line against two jobs publishing under one name.
+     */
+    private fun fill(preferred: String? = null, following: Boolean = false) {
+        var first = preferred
+        while (state.ready && !state.changingEngine && slots.size < state.limit) {
+            val record = guard(null) {
+                val busyNames = slots.values.mapTo(HashSet()) { it.record.displayName }
+                val waiting = queue.items().filter { it.phase == JobPhase.QUEUED && it.displayName !in busyNames }
+                val next = first?.let { id -> waiting.firstOrNull { it.id == id } } ?: waiting.firstOrNull()
+                next?.let { queue.start(it.id) }
+            } ?: break
+            first = null
+            launch(record, following)
+        }
+    }
+
+    private fun launch(record: DownloadRecord, following: Boolean) {
+        val token = ++tokens
+        val progress = ProgressThrottle(nanoTime) { runningCount }
+        val wasIdle = slots.isEmpty()
+        slots[record.id] = Slot(token, record, TransferRate(nanoTime))
+        runningCount = slots.size
+        state = state.copy(activeJobs = state.activeJobs + ActiveDownload(record.id, record.title))
+        refresh()
+        if (wasIdle && !following) onActive()
+        val started = runner.run(
+            record,
+            { update ->
+                if (progress.admits(update)) post { if (slots[record.id]?.token == token) progressed(record.id, update) }
+            },
+            { end -> post { if (slots[record.id]?.token == token) ended(record, end) } },
+        )
+        // A job that already ended must not give its control to the one that followed it.
+        slots[record.id]?.takeIf { it.token == token }?.control = started
+    }
+
+    private fun progressed(id: String, update: DownloadUpdate) {
+        val active = state.activeFor(id) ?: return
+        val slot = slots[id] ?: return
+        if (active.stopping == null) {
+            val rate = slot.rate.sample(update)
+            publish(state.copy(activeJobs = state.activeJobs.map {
+                if (it.id == id) it.copy(update = update, rate = rate) else it
+            }))
+        }
     }
 
     private fun ended(record: DownloadRecord, end: JobEnd) {
-        val stopping = state.active?.stopping
-        run++
-        control = null
+        val stopping = state.activeFor(record.id)?.stopping
+        slots.remove(record.id)
+        runningCount = slots.size
         val continueQueue: Boolean
         val message: String
         var saved: HistoryEntry? = null
@@ -247,8 +325,10 @@ internal class DownloadManager(
         }
         val report = JobReport(record.id, record.title, message, saved)
         reportListeners.toList().forEach { it(report) }
-        state = state.copy(active = null)
-        if (continueQueue) advance(following = true)
+        state = state.copy(activeJobs = state.activeJobs.filter { it.id != record.id })
+        // Jobs that still run carry on; what stops here is only the starting of waiting ones.
+        if (!continueQueue) setRunning(false)
+        else if (state.running) fill(following = true)
         refresh()
     }
 
@@ -283,9 +363,10 @@ internal class DownloadManager(
 
     /**
      * A large file reports progress thousands of times. Changes of stage or stream and a finished count
-     * always pass; other updates at most ten a second. Used from the job's thread only.
+     * always pass; other updates at most ten a second in all (so each of several jobs gets a share). Used from the
+     * job's thread only.
      */
-    private class ProgressThrottle(private val nanoTime: () -> Long) {
+    private class ProgressThrottle(private val nanoTime: () -> Long, private val concurrent: () -> Int) {
         private var stage: DownloadStage? = null
         private var stream: Any? = null
         private var postedAt = 0L
@@ -293,7 +374,8 @@ internal class DownloadManager(
         fun admits(update: DownloadUpdate): Boolean {
             val now = nanoTime()
             val complete = update.progress?.let { it.downloadedBytes == it.totalBytes } == true
-            if (update.stage == stage && update.stream == stream && !complete && now - postedAt < 100_000_000) {
+            val interval = 100_000_000L * concurrent().coerceAtLeast(1)
+            if (update.stage == stage && update.stream == stream && !complete && now - postedAt < interval) {
                 return false
             }
             stage = update.stage

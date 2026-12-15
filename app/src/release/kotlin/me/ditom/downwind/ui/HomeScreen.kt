@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.style.TextAlign
 import me.ditom.downwind.presentation.HomeStage
 import me.ditom.downwind.presentation.MotionLevel
+import me.ditom.downwind.presentation.addedJobWaits
 import me.ditom.downwind.presentation.animates
 import me.ditom.downwind.presentation.higherThanPreferred
 import me.ditom.downwind.presentation.homeStage
@@ -237,7 +238,7 @@ internal fun HomeScreen(
     review?.let { (listing, format) ->
         ReviewSheet(
             listing = listing, format = format,
-            queued = model.queue.active != null || model.queue.waiting > 0,
+            queued = addedJobWaits(model.queue),
             onStart = {
                 started = true
                 if (model.confirm()) {

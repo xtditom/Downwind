@@ -1,12 +1,15 @@
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
 #include <jni.h>
+#include <pthread.h>
 #include <stdio.h>
 
 typedef struct {
     JNIEnv *env;
     jobject callback;
     jmethodID method;
+    /* The thread whose JNI frame owns env and callback. Several downloads may run on different threads. */
+    pthread_t owner;
 } IsolatedTransport;
 
 /* The callable may survive the script, but its JNI references may not. */
@@ -56,6 +59,8 @@ static PyObject *poll_transfer(PyObject *self, PyObject *args) {
     if (!PyArg_ParseTuple(args, "LL", &downloaded, &total)) return NULL;
     IsolatedTransport *transport = PyCapsule_GetPointer(self, "downwind.transfer");
     if (!transport) return NULL;
+    /* A JNIEnv is valid on its own thread only. From any other thread this is a clean engine failure (3). */
+    if (!pthread_equal(transport->owner, pthread_self())) return PyLong_FromLong(3);
     JNIEnv *env = transport->env;
     jint status;
     Py_BEGIN_ALLOW_THREADS
@@ -91,7 +96,7 @@ Java_me_ditom_downwind_engine_PythonRuntime_runTransfer(
     if (!method) return NULL;
 
     PyGILState_STATE gil = PyGILState_Ensure();
-    IsolatedTransport bridge = { .env = env, .callback = callback, .method = method };
+    IsolatedTransport bridge = { .env = env, .callback = callback, .method = method, .owner = pthread_self() };
     // The fixture and downloader call synchronously. The capsule expires before JNI returns.
     PyObject *capsule = PyCapsule_New(&bridge, "downwind.transfer", NULL);
     PyObject *poll = capsule ? PyCFunction_New(&transfer_method, capsule) : NULL;
@@ -182,7 +187,7 @@ Java_me_ditom_downwind_engine_PythonRuntime_runScript(
     PyObject *path = PyUnicode_DecodeFSDefault(executable_path);
     PyObject *execution = NULL;
     jstring result = NULL;
-    IsolatedTransport transport = { .env = env, .callback = callback };
+    IsolatedTransport transport = { .env = env, .callback = callback, .owner = pthread_self() };
     IsolatedTransport *previous = active_transport;
     if (callback && scope) {
         jclass type = (*env)->GetObjectClass(env, callback);

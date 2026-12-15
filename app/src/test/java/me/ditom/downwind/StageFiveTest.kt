@@ -61,7 +61,7 @@ class StageFiveTest {
             "fail_access" to "This video is not available here. Private, age-restricted and live videos are not supported.",
             "fail_unreviewed_player" to "YouTube's player did not fit what this engine can run safely. Check for an engine update in Settings.",
             "engine_updated" to "Updated to yt-dlp %1\$s.",
-            "engine_wait_download" to "Wait for the running download, or pause it, before changing the engine.",
+            "engine_wait_download" to "Wait for running downloads to finish, or pause them, before changing the engine.",
         )
         val actual = resource("src/release/res/values/strings.xml")
         expected.forEach { (key, text) -> assertEquals(key, text, actual[key]) }

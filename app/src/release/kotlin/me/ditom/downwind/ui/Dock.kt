@@ -276,7 +276,7 @@ private fun Badge(count: Int, modifier: Modifier) {
  * the job joins two streams.
  */
 @Composable
-internal fun ActiveDownloadStrip(active: ActiveDownload, merging: Boolean, onOpen: () -> Unit) {
+internal fun ActiveDownloadStrip(active: ActiveDownload, merging: Boolean, others: Int, onOpen: () -> Unit) {
     val progress = progressFacts(active)
     val text = when (active.stopping) {
         null -> {
@@ -296,7 +296,20 @@ internal fun ActiveDownloadStrip(active: ActiveDownload, merging: Boolean, onOpe
             .heightIn(min = MinTouchTarget).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(active.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                active.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (others > 0) {
+                // The strip shows the job that has run longest; the count says that others run too.
+                val more = pluralStringResource(R.plurals.strip_more_running, others, others)
+                Text(
+                    "+$others", style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.clearAndSetSemantics { contentDescription = more },
+                )
+            }
+        }
         Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         val fraction = progress.fraction?.takeIf { active.stopping == null }
         if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())

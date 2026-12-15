@@ -11,8 +11,8 @@ import tempfile
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
-from threading import Event
-from time import monotonic
+from threading import Event, Thread
+from time import monotonic, sleep
 from unittest.mock import Mock, patch
 
 import downwind_https as https
@@ -124,14 +124,59 @@ class HttpsChecks(unittest.TestCase):
                     https.resolve("fixture.invalid", monotonic() + 0.1, lambda: None)
                 self.assertTrue(started.is_set())
                 self.assertFalse(returned.is_set())
+                # Every slot taken by a lookup that has not returned: the next one is refused, not queued.
+                for _ in range(https.DNS_SLOTS - 1):
+                    with self.assertRaisesRegex(TransferError, "DEADLINE"):
+                        https.resolve("fixture.invalid", monotonic() + 0.1, lambda: None)
                 with self.assertRaisesRegex(TransferError, "BUSY"):
                     https.resolve("fixture.invalid", monotonic() + 1, lambda: None)
             finally:
                 release.set()
                 self.assertTrue(returned.wait(1))
-                self.assertTrue(https.DNS_SLOT.acquire(timeout=1))
-                https.DNS_SLOT.release()
+                for _ in range(https.DNS_SLOTS):
+                    self.assertTrue(https.DNS_SLOT.acquire(timeout=1))
+                for _ in range(https.DNS_SLOTS):
+                    https.DNS_SLOT.release()
             dial.assert_not_called()
+
+    def test_two_downloads_and_a_hung_lookup_each_find_a_dns_slot(self):
+        # The capacity covers every download that may run at once plus one lookup that has not yet returned.
+        release, hung = Event(), Event()
+
+        def answer(host, *args, **kwargs):
+            if host == "hung.invalid":
+                hung.set()
+                release.wait(2)
+            return [PUBLIC]
+
+        with self.network() as (_, _, dns, _, _, _):
+            dns.side_effect = answer
+            try:
+                with self.assertRaisesRegex(TransferError, "DEADLINE"):
+                    https.resolve("hung.invalid", monotonic() + 0.1, lambda: None)
+                self.assertTrue(hung.is_set())
+                results = []
+                workers = [Thread(target=lambda: results.append(
+                    https.resolve("fixture.invalid", monotonic() + 1, lambda: None))) for _ in range(2)]
+                for worker in workers:
+                    worker.start()
+                for worker in workers:
+                    worker.join(2)
+                self.assertEqual(len(results), 2)
+            finally:
+                release.set()
+                sleep(0.1)
+
+    def test_dns_slot_is_released_after_a_failed_lookup(self):
+        with self.network() as (_, _, dns, _, _, _):
+            dns.side_effect = OSError("lookup failed")
+            for _ in range(https.DNS_SLOTS + 1):
+                with self.assertRaisesRegex(TransferError, "INTERRUPTED"):
+                    https.resolve("fixture.invalid", monotonic() + 1, lambda: None)
+            dns.side_effect = None
+            dns.return_value = [PUBLIC]
+            for _ in range(https.DNS_SLOTS + 1):
+                self.assertEqual(https.resolve("fixture.invalid", monotonic() + 1, lambda: None), [PUBLIC])
 
     def test_tls_honors_sni_and_verified_trust_and_closes(self):
         evidence = {}

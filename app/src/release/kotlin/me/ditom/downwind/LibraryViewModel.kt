@@ -17,6 +17,7 @@ import me.ditom.downwind.download.HistoryEntry
 import me.ditom.downwind.download.HistoryEvent
 import me.ditom.downwind.download.QueueState
 import me.ditom.downwind.presentation.QueueDrain
+import me.ditom.downwind.presentation.pauseHoldsWaitingJobs
 import me.ditom.downwind.presentation.sourceLink
 import me.ditom.downwind.storage.FileState
 import me.ditom.downwind.storage.HistoryChange
@@ -139,7 +140,15 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
 
     fun startQueue() = downloads.startQueue()
 
-    fun pause(id: String) = downloads.pause(id)
+    /** Pausing one of two running downloads leaves the other running; the waiting ones are held, and the user is told. */
+    fun pause(id: String) {
+        val holdsWaiting = pauseHoldsWaitingJobs(queue, id)
+        downloads.pause(id)
+        if (holdsWaiting) tell(R.string.queue_pause_holds)
+    }
+
+    /** The "Downloads at the same time" preference, applied now; a lower value stops nothing. */
+    fun applyLimit(limit: Int) = downloads.setLimit(limit)
 
     fun resume(id: String) = downloads.resume(id)
 

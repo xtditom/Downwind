@@ -21,13 +21,15 @@ import me.ditom.downwind.MediaKindChoice
 import me.ditom.downwind.QualityChoice
 import me.ditom.downwind.R
 import me.ditom.downwind.VideoFileChoice
+import me.ditom.downwind.download.MAX_CONCURRENT_JOBS
 import me.ditom.downwind.presentation.collapsesFormatOptions
 import me.ditom.downwind.ui.components.RowAction
 import me.ditom.downwind.ui.components.SegmentedControl
 
 /**
- * Preferences: what a new listing starts with selected, and whether a finished download is announced. Nothing here
- * starts a download, changes a queued one or removes a choice from a video.
+ * Preferences: what a new listing starts with selected, how many downloads may run at once, and whether a finished
+ * download is announced. Nothing here changes a queued download or removes a choice from a video; a lower limit stops no
+ * running download, and a higher one lets waiting downloads start when the queue is running.
  */
 @Composable
 internal fun PreferencesSettings(preferences: AppPreferences, resetOpen: Boolean, onResetClosed: () -> Unit) {
@@ -60,6 +62,8 @@ internal fun PreferencesSettings(preferences: AppPreferences, resetOpen: Boolean
         }
 
         FormatOptions(preferences, downloads)
+
+        ConcurrentOptions(preferences)
 
         NotificationOptions(preferences)
     }
@@ -123,6 +127,19 @@ private fun FormatOptions(preferences: AppPreferences, downloads: DownloadPrefer
             onSelect = { file -> preferences.changeDownloads { it.copy(audioFile = file) } },
         )
         Hint(profileText(R.string.prefs_audio_format_hint_simple, R.string.prefs_audio_format_hint))
+    }
+}
+
+/** How many downloads may run at once. In every profile; only the depth of the hint differs. */
+@Composable
+private fun ConcurrentOptions(preferences: AppPreferences) {
+    SettingsGroup(stringResource(R.string.prefs_group_concurrent)) {
+        SegmentedControl(
+            (1..MAX_CONCURRENT_JOBS).toList(), preferences.concurrentDownloads,
+            label = { it.toString() },
+            onSelect = { preferences.concurrentDownloads = it },
+        )
+        Hint(profileText(R.string.prefs_concurrent_hint_simple, R.string.prefs_concurrent_hint, R.string.prefs_concurrent_hint_full))
     }
 }
 

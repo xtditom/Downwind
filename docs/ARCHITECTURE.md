@@ -5,7 +5,7 @@ Keep one Gradle module, `:app`, with Kotlin packages inside it. Package boundari
 | Area | Responsibility |
 | --- | --- |
 | UI | Compose renders the screen and observes state from a screen ViewModel. User actions such as start and cancel go to the download coordinator. |
-| Download management | Validate requests for the supported source. Own the queue and run one job at a time, dispatch work off the UI thread, translate events into user-visible states and coordinate cancellation, file publication and cleanup. |
+| Download management | Validate requests for the supported source. Own the queue and run one job at a time by default (up to two by preference), dispatch work off the UI thread, translate events into user-visible states and coordinate cancellation, file publication and cleanup. |
 | Engine management | Initialize the bundled stack on first use. Own version and capability checks, execution, engine-specific output parsing and the stop mechanism. Expose progress, results and failures to the coordinator. |
 | Storage | Own private job directories, safe filenames, final export and cleanup. Keep Android storage APIs out of the engine integration. |
 
@@ -23,7 +23,7 @@ Components are wired with simple constructors. Background and recovery behavior 
 | Challenges run in AndroidX JavaScriptSandbox; no packaged JavaScript engine. Downloads are refused without a capable WebView | Isolated and updated with WebView. The bundled V8 build could not be kept patched or reproduced and was half the APK. | [Sandbox](JAVASCRIPT_SANDBOX.md), [release engine](RELEASE_ENGINE.md#javascript-runtime) |
 | Players are admitted by shape and origin and anything else fails closed | Removes per-revision review; the sandbox is what contains the code. | [Engine updates](ENGINE_UPDATES.md) |
 | Engine updates need the upstream signature and an offline known-answer check, and keep a rollback | A checksum alone does not authenticate, and a release can be incompatible. | [Engine updates](ENGINE_UPDATES.md) |
-| One job at a time, owned by one process-wide manager, stored in property files | Simple recovery rules; no database is needed for 50 jobs and 500 entries. | [Queue](#queue-history-and-recovery) |
+| One job at a time by default, at most two by preference, owned by one process-wide manager, stored in property files | Simple recovery rules; no database is needed for 50 jobs and 500 entries. Every job already has its own journal, staging, child processes and publication, so two can run without a new storage design. | [Queue](#queue-history-and-recovery), [Concurrent downloads](#concurrent-downloads) |
 | Nothing starts by itself after a restart; a cancel is recorded before anything stops | A download never resumes without the user, and a cancelled one cannot come back. | [Queue](#queue-history-and-recovery) |
 | Publish through a pending MediaStore entry | No partial file appears as finished, without storage permissions. | [Publication](MEDIA_PUBLICATION.md) |
 | `release` is the downloader; `internal` is it with the debug key; `debug` keeps the probes | Probes and fixtures cannot leak into the shipped build. | [Release engine](RELEASE_ENGINE.md) |
@@ -91,7 +91,7 @@ Output goes to `Download/Downwind` through `MediaStore.Downloads`. `MediaPublish
 
 ## Queue, history and recovery
 
-*Ownership (since 1.2E.28).* [DownloadManager](../app/src/main/java/me/ditom/downwind/download/DownloadManager.kt) is the process-wide owner of the queue and history. It lives on the main thread, runs one job at a time and reaches the engine through a `JobRunner`, so tests drive the real queue with fixtures. Plain property files are enough for 50 jobs and 500 history entries; no database was added.
+*Ownership (since 1.2E.28).* [DownloadManager](../app/src/main/java/me/ditom/downwind/download/DownloadManager.kt) is the process-wide owner of the queue and history. It lives on the main thread, runs up to its limit of jobs at once (one by default; [Concurrent downloads](#concurrent-downloads)) and reaches the engine through a `JobRunner`, so tests drive the real queue with fixtures. Plain property files are enough for 50 jobs and 500 history entries; no database was added.
 
 *What is stored.* Each job has a journal in `noBackupFilesDir/jobs/<id>/`: a strictly parsed `job.properties` that is replaced atomically, plus one directory per stream.
 - The journal holds the video ID, format, title, output name, queue position and time of the last state change.
@@ -154,6 +154,28 @@ It is checked when History changes, on returning to the app, and again at Open a
 *Event log.* `history/events.log` in `noBackupFilesDir` records when entries were added and why they left (times and random entry ids only), trimmed to the latest 2,000 lines. An entry that was added, never removed and is gone counts as unexplained ([DEF-01](BACKLOG.md#def--unresolved-defects)). Unreadable entry files are kept, hidden and counted. Writing the log is best effort and never blocks a removal.
 
 *Cleanup.* Kept partial data expires 7 days after the job's last state change, checked at app start; the job stays in the list. Removing a history entry never touches the saved file. [DownloadJournal](../app/src/main/java/me/ditom/downwind/download/DownloadJournal.kt) · [RetainedJob](../app/src/main/java/me/ditom/downwind/download/RetainedJob.kt)
+
+## Concurrent downloads
+
+*Decision* ([DEC-24](BACKLOG.md#closed)). Preferences > Downloads at the same time: 1 (default) or 2. The queue never runs more than the preference says; a lower value stops nothing that runs. Higher limits are deferred ([IMP-30](BACKLOG.md#imp--improvements-and-deferred-features)). Every job already had its own journal, staging directory, child processes and publication name, so concurrency needed no new storage design.
+
+*Scheduling* ([DownloadManager](../app/src/main/java/me/ditom/downwind/download/DownloadManager.kt)).
+- `QueueState.activeJobs` lists the running jobs in start order; `active` is the first of them (the Home strip and the foreground notification show it). Each job has its own slot: a token, its control, its throttle and its rate. A callback from a job that already ended finds no slot and is ignored.
+- The queue is *running* or *stopped* (`QueueState.running`). Start, Resume and adding to a queue with nothing waiting set it. A running queue starts waiting jobs while a slot is free. A pause, or a failure that would stop the next job too, clears it; jobs that already run carry on, and nothing new starts until Start. The Queue says so ("on hold") and the pause shows one notice in every profile.
+- A waiting job whose output name a running job also uses is skipped. The queue already refuses a duplicate video and format, so this is a second line against two jobs publishing under one name.
+- An engine change still needs no running job and holds the queue. Android's time limit interrupts every running job and keeps its data.
+
+*Engine and threads.*
+- Downloads run on a pool of two threads (`PythonEngine.jobs`), each in its own call into the one embedded interpreter. The interpreter lock is released during network, file and hashing work. Recovery and the probes keep their own thread, and recovery finishes before the queue admits anything. Listings and engine operations stay on one thread, so only one JavaScript sandbox exists at a time. Live measurement (December 15, 2026): each job's lookup took about 5 s and the second job's lookup ran after the first, so two downloads overlap mainly in transfer, merge and publication ([IMP-32](BACKLOG.md#imp--improvements-and-deferred-features)).
+- Nothing in the transfer scripts is shared between jobs: the module state is constants, each transfer builds its own TLS context, and the one process-wide setting (`plugin_dirs`) is written with the same empty value by every writer. The native bridge gives each call its own capsule and JNI frame; the poll callback is refused with an engine failure when it runs on any thread but its own.
+- The only shared limit in the transport was one DNS lookup slot, taken without waiting. It is now `DNS_SLOTS = MAX_CONCURRENT_JOBS + 1`: a lookup that outlives its allowance keeps its slot until the system call returns, and the next lookup of either job must not fail because of it. Video lookups use their own thread and guard and never take these slots. A JVM test keeps the two constants equal.
+- Each job has its own FFmpeg and FFprobe children, started without a shell in the job's own directory. A child that could not be confirmed gone sets one process-wide flag that refuses new jobs.
+
+*Space* ([SpaceLedger](../app/src/main/java/me/ditom/downwind/storage/SpaceLedger.kt)). A job reserves what it needs (its remaining input, twice its output and a margin in the cache; its output and a margin in Downloads) when its first stream starts. Reading the free space, comparing it with the job's need plus every other job's reservation, and recording the reservation are one step under one lock. The cache need already covers the merged file and the pending copy, so on one volume (decided with `StorageManager.getUuidForPath`) it is checked once against the stricter of the two readings; on two volumes or an unknown one, each is checked on its own. Another job's whole reservation counts although it has already used part of it, so the ledger can refuse a second large job early but never admit one into space it would not have. The reservation is released in the job's one guaranteed result, on every outcome; the coordinator turns an unexpected exception into an engine failure so that result always comes.
+
+*Notifications.* The first running job holds the foreground notification. Each other running job has its own, tagged with its id, with its own Pause and Cancel. Each action carries a job id and an intent identifier (extras do not distinguish PendingIntents), and acts on that job only while it runs; it never falls back to "the running job". When the first job ends, the next takes over the foreground notification. The service stops when nothing runs.
+
+*Known cost.* Each job's transfer allowance assumes it has the connection to itself, so two jobs on a slow link meet their deadline sooner. The data is kept and Resume works. Scaling the allowance is deferred ([IMP-31](BACKLOG.md#imp--improvements-and-deferred-features)).
 
 ## Engine packaging and updates
 

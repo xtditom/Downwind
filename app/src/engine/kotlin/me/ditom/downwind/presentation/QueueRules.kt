@@ -2,6 +2,7 @@ package me.ditom.downwind.presentation
 
 import me.ditom.downwind.download.DownloadStage
 import me.ditom.downwind.download.JobPhase
+import me.ditom.downwind.download.QueueState
 
 /** What a queue row can offer. The set per state is the one the queue has always had; only its layout changed. */
 internal enum class QueueAction { PAUSE, RESUME, RETRY, CANCEL, REMOVE, UP, DOWN }
@@ -73,3 +74,43 @@ internal fun nextStep(phase: JobPhase, reason: String?): NextStep? {
         else -> null
     }
 }
+
+/** What the Queue says about itself as a whole, above its rows. */
+internal enum class QueueSummary { LOADING, ENGINE_CHANGING, DOWNLOADING, DOWNLOADING_ON_HOLD, STOPPED, IDLE, EMPTY }
+
+/**
+ * The queue-wide state. "On hold" is a running job beside waiting ones that will not start by themselves, because a job
+ * was paused or stopped the queue: the user must be able to see why nothing new starts, and that Start restarts it.
+ */
+internal fun queueSummary(queue: QueueState): QueueSummary = when {
+    !queue.ready -> QueueSummary.LOADING
+    queue.changingEngine -> QueueSummary.ENGINE_CHANGING
+    queue.activeJobs.isNotEmpty() ->
+        if (!queue.running && queue.waiting > 0) QueueSummary.DOWNLOADING_ON_HOLD else QueueSummary.DOWNLOADING
+    queue.waiting > 0 -> QueueSummary.STOPPED
+    queue.items.isNotEmpty() -> QueueSummary.IDLE
+    else -> QueueSummary.EMPTY
+}
+
+/** Whether the Queue offers Start: jobs wait, and nothing will start them by itself. */
+internal fun offersStart(queue: QueueState): Boolean =
+    queue.ready && queue.waiting > 0 && (queue.activeJobs.isEmpty() || !queue.running)
+
+/**
+ * Whether pausing the running job [id] leaves another job running while waiting ones go on hold. The user is told
+ * so once, in every profile.
+ */
+internal fun pauseHoldsWaitingJobs(queue: QueueState, id: String): Boolean {
+    val job = queue.activeFor(id) ?: return false
+    return job.stopping == null && queue.running && queue.waiting > 0 && queue.activeJobs.any { it.id != id }
+}
+
+/**
+ * The job a notification action applies to: the one the action itself names, and only while it runs. An action never
+ * falls back to "the running job", so a late tap on a finished job's notification does nothing, and with two jobs a tap
+ * can only reach the job whose notification it was on.
+ */
+internal fun notificationTarget(jobId: String?, queue: QueueState): String? = jobId?.takeIf { queue.isActive(it) }
+
+/** Whether a download added now waits for its turn instead of starting at once. */
+internal fun addedJobWaits(queue: QueueState): Boolean = queue.waiting > 0 || queue.activeJobs.size >= queue.limit

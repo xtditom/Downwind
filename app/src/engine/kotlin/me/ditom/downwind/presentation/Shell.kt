@@ -33,9 +33,9 @@ internal class QueueDrain {
     /** True once: for the first state after a success that holds no job, whether running, waiting or stopped. */
     fun emptiedBy(queue: QueueState): Boolean {
         val id = finished ?: return false
-        if (queue.active?.id == id) return false
+        if (queue.isActive(id)) return false
         finished = null
-        return queue.active == null && queue.items.isEmpty()
+        return queue.activeJobs.isEmpty() && queue.items.isEmpty()
     }
 }
 
@@ -51,10 +51,8 @@ internal fun startsOnDownloads(start: StartScreen, lastShown: String?) = when (s
 }
 
 /** Jobs that are running or waiting their turn. Stopped and failed entries are not counted. */
-internal fun activeJobCount(queue: QueueState): Int {
-    val active = queue.active ?: return queue.waiting
-    return 1 + queue.items.count { it.record.id != active.id && it.record.phase == JobPhase.QUEUED }
-}
+internal fun activeJobCount(queue: QueueState): Int =
+    queue.activeJobs.size + queue.items.count { !queue.isActive(it.record.id) && it.record.phase == JobPhase.QUEUED }
 
 /**
  * Whether the running-download strip is shown. It points at the queue, so it is hidden while the queue itself is

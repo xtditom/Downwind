@@ -10,7 +10,7 @@ import ssl
 from contextlib import ExitStack
 from email.utils import format_datetime, parsedate_to_datetime
 from ipaddress import ip_address, ip_network
-from threading import Event, Lock, Thread
+from threading import BoundedSemaphore, Event, Thread
 from time import monotonic, sleep
 from urllib.parse import urlsplit
 
@@ -19,7 +19,11 @@ import certifi
 from downwind_transfer import TransferError
 
 
-DNS_SLOT = Lock()
+# One lookup slot for each download that may run at once, plus one: a lookup still hanging past its allowance keeps
+# its slot until getaddrinfo returns, and the next lookup of either job must not fail with BUSY because of it.
+# Must equal MAX_CONCURRENT_JOBS + 1 in DownloadManager.kt (a JVM test compares them). Video lookups never use these.
+DNS_SLOTS = 3
+DNS_SLOT = BoundedSemaphore(DNS_SLOTS)
 GLOBAL_V6 = ip_network("2000::/3")
 HEADER_LIMIT = 32768
 WHOLE_RANGE_LIMIT = 10 * 1024 * 1024

@@ -241,6 +241,7 @@ private fun ReportGroup(
             profile = profile, downloads = preferences.downloads, notifyCompleted = preferences.notifyCompleted,
             network = network, system = SystemFacts.UNREAD, queue = model.queue, installed = model.installedEngine,
             bundledEngine = model.bundledVersion, lastCheck = model.lastCheck, lookup = LastLookup.read(),
+            concurrentDownloads = preferences.concurrentDownloads,
         )
         scope.launch {
             try {
@@ -303,6 +304,7 @@ private fun ReportGroup(
 
 private fun ReportSource.copy(system: SystemFacts) = ReportSource(
     profile, downloads, notifyCompleted, network, system, queue, installed, bundledEngine, lastCheck, lookup,
+    concurrentDownloads,
 )
 
 /** Android's share sheet with the text only: no file, no permission, and the user picks where it goes. */

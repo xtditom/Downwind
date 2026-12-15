@@ -37,7 +37,7 @@ internal fun FilesSettings(preferences: AppPreferences, library: LibraryViewMode
     LaunchedEffect(thumbnails) { cacheBytes = withContext(Dispatchers.IO) { thumbnails.cacheBytes() } }
 
     val queue = library.queue
-    val unfinished = queue.items.filter { it.keptBytes > 0 && it.record.id != queue.active?.id }
+    val unfinished = queue.items.filter { it.keptBytes > 0 && !queue.isActive(it.record.id) }
     val entries = queue.history.size
 
     SettingsPage(stringResource(R.string.settings_files)) {

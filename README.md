@@ -8,7 +8,7 @@
 
 1. **Add a link.** Paste a YouTube link on Home or share it to Downwind from another Android app. Only download content you have permission to save.
 2. **Choose video or audio.** Compare quality, frame rate, format and estimated size. Simple and Advanced show a shorter list with an option to see every available download. Full shows the complete list from the start.
-3. **Review and queue.** Check the selection and save location before confirming. Downwind processes one download at a time. You can pause, resume or cancel downloads from the Queue.
+3. **Review and queue.** Check the selection and save location before confirming. Downwind processes one download at a time by default; Preferences can allow two. You can pause, resume or cancel downloads from the Queue.
 4. **Manage saved files.** Open or share a file from History. Removing a history entry keeps the file. Deleting the file lets you keep the entry for a later download.
 
 The three [experience profiles](docs/DESIGN_SYSTEM.md#experience-profile-philosophy) control how much detail you see. Essential actions, warnings and privacy information stay available in every profile. Appearance settings include light, dark and OLED black themes.

@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import me.ditom.downwind.download.MAX_CONCURRENT_JOBS
 import me.ditom.downwind.ui.theme.ColorMath
 
 /** How much detail the screens show. Every profile has the same features. */
@@ -17,6 +18,9 @@ internal enum class ExperienceProfile {
         fun parse(value: String?) = entries.firstOrNull { it.name == value }
     }
 }
+
+/** The stored limit on simultaneous downloads; anything unreadable or outside 1..[MAX_CONCURRENT_JOBS] is the default, 1. */
+internal fun parseConcurrentDownloads(stored: Int?): Int = stored?.takeIf { it in 1..MAX_CONCURRENT_JOBS } ?: 1
 
 /** How a quality is named once the preference and the profile are resolved: friendly badges or plain text. */
 internal enum class Terminology { FRIENDLY, TECHNICAL }
@@ -64,6 +68,7 @@ internal class AppPreferences(private val stored: SharedPreferences) {
     private var downloadsState by mutableStateOf(DownloadPreferences.read(Reader(stored)))
     private var navigationState by mutableStateOf(NavigationPreferences.read(Reader(stored)))
     private var notifyState by mutableStateOf(readFlag(NOTIFY_COMPLETED, true))
+    private var concurrentState by mutableStateOf(parseConcurrentDownloads(readNumber(CONCURRENT_DOWNLOADS)))
     private var keepOnDeleteState by mutableStateOf(readFlag(KEEP_ON_DELETE, false))
     private var updateCheckState by mutableStateOf(UpdateCheckChoice.parse(Reader(stored).string(UPDATE_CHECK)))
 
@@ -143,9 +148,22 @@ internal class AppPreferences(private val stored: SharedPreferences) {
             stored.edit { putBoolean(NOTIFY_COMPLETED, value) }
         }
 
+    /**
+     * How many downloads may run at once: 1 (the default) or up to [MAX_CONCURRENT_JOBS]. The queue applies it on
+     * the next change; a lower value never stops a download that is running.
+     */
+    var concurrentDownloads: Int
+        get() = concurrentState
+        set(value) {
+            val checked = parseConcurrentDownloads(value)
+            concurrentState = checked
+            stored.edit { putInt(CONCURRENT_DOWNLOADS, checked) }
+        }
+
     /** Removes only the download and notification preferences. */
     fun resetPreferences() {
         downloadsState = DownloadPreferences()
+        concurrentState = 1
         notifyState = true
         stored.edit { PREFERENCE_KEYS.forEach { remove(it) } }
     }
@@ -244,6 +262,12 @@ internal class AppPreferences(private val stored: SharedPreferences) {
 
     private fun readFlag(key: String, default: Boolean) = Reader(stored).flag(key, default)
 
+    private fun readNumber(key: String): Int? = try {
+        if (stored.contains(key)) stored.getInt(key, 0) else null
+    } catch (_: ClassCastException) {
+        null
+    }
+
     private class Reader(private val stored: SharedPreferences) : PreferenceReader {
         override fun string(key: String) = try {
             stored.getString(key, null)
@@ -269,13 +293,14 @@ internal class AppPreferences(private val stored: SharedPreferences) {
         private const val HAPTICS = "haptics"
         private const val THUMBNAILS = "thumbnails"
         private const val NOTIFY_COMPLETED = "notifyCompleted"
+        private const val CONCURRENT_DOWNLOADS = "concurrentDownloads"
         private const val KEEP_ON_DELETE = "keepOnDelete"
         private const val UPDATE_CHECK = "updateCheck"
         /** What **Reset experience** removes (each returns to its default); the profile is rewritten as Simple instead. */
         val EXPERIENCE_KEYS =
             listOf(PRESENTATION, LEGACY_TERMINOLOGY, MOTION, TIPS, HAPTICS, THUMBNAILS) + NavigationPreferences.KEYS
         /** What **Reset preferences** removes. */
-        val PREFERENCE_KEYS = DownloadPreferences.KEYS + NOTIFY_COMPLETED
+        val PREFERENCE_KEYS = DownloadPreferences.KEYS + NOTIFY_COMPLETED + CONCURRENT_DOWNLOADS
         private var instance: AppPreferences? = null
 
         fun get(context: Context) = instance ?: AppPreferences(

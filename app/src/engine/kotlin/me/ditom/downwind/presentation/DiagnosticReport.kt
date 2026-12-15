@@ -4,6 +4,7 @@ import java.time.LocalDate
 import me.ditom.downwind.DownloadPreferences
 import me.ditom.downwind.ExperienceProfile
 import me.ditom.downwind.download.JobPhase
+import me.ditom.downwind.download.MAX_CONCURRENT_JOBS
 
 /*
  * The diagnostic report. Privacy rests on where its data comes from, not on cleaning it afterwards:
@@ -57,6 +58,8 @@ internal class DiagnosticFacts(
     val queue: Map<JobPhase, Int>,
     val problems: List<ProblemEntry>,
     val lookup: LookupProblem?,
+    /** The preference, a small number: how many downloads may run at once. */
+    val concurrentDownloads: Int = 1,
 )
 
 /** The most problem lines a report carries, in every profile. */
@@ -122,6 +125,7 @@ internal fun renderReport(facts: DiagnosticFacts): String = buildString {
     line("  Files: video ${word(d.videoFile)}, audio ${word(d.audioFile)}")
     line("  Avoid unplayable presets: ${if (d.avoidUnplayable) "on" else "off"}")
     line("  Completion notifications: ${if (facts.notifyCompleted) "on" else "off"}")
+    line("  Downloads at the same time: ${facts.concurrentDownloads.coerceIn(1, MAX_CONCURRENT_JOBS)}")
     line("State")
     line("  Network: ${word(facts.network.state)}, ${word(facts.network.kind)}")
     line("  Notifications: ${yesNo(facts.system.notifications, "allowed", "blocked")}")

@@ -37,7 +37,7 @@ The proof of concept uses fixed output choices and one job at a time. The follow
 | Milestone | Acceptance criteria |
 | --- | --- |
 | **Format and resolution selection** (done, 1.2E.27) | Show available formats and resolutions from extracted metadata, and verify that the saved output matches the user's choice. |
-| **Queue, history and retry** (done, 1.2E.28) | Process queued jobs one at a time by default. Show completed downloads in local History. Keep failed jobs manageable in Queue, where users can retry them without duplicate active jobs. |
+| **Queue, history and retry** (done, 1.2E.28; "Downloads at the same time", 1 or 2, added before Alpha stabilization, [DEC-24](BACKLOG.md#closed)) | Process queued jobs one at a time by default. Show completed downloads in local History. Keep failed jobs manageable in Queue, where users can retry them without duplicate active jobs. |
 | **Android share menu** (done, 1.2E.29) | Accept a supported link shared from another app and let the user review it before a download starts. |
 | **Additional media platforms** | Only after the initial YouTube release is ready. Each platform uses the shared link input, paste and share flow, keeps its own logic behind the [platform boundary](ARCHITECTURE.md#application-layer-and-platform-boundary), reads existing queue and history records, and has its own license, security and compatibility review. |
 | **Playlists, subtitles and thumbnails** | Let users select authorized playlist items and optionally save available subtitles and thumbnails. Verify the selected items and associated files are saved, and handle unavailable assets clearly. |

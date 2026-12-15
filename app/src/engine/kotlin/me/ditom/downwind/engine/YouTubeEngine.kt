@@ -8,6 +8,7 @@ import android.os.CancellationSignal
 import android.os.Environment
 import android.os.StatFs
 import android.os.SystemClock
+import android.os.storage.StorageManager
 import android.util.Log
 import android.webkit.WebView
 import androidx.core.net.toUri
@@ -36,6 +37,9 @@ import me.ditom.downwind.media.MediaPostprocessor
 import me.ditom.downwind.media.NativeMediaTools
 import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.storage.MediaStorePublications
+import me.ditom.downwind.storage.SpaceDemand
+import me.ditom.downwind.storage.SpaceLedger
+import me.ditom.downwind.storage.SpaceReading
 import me.ditom.downwind.transfer.TransferRequest
 import me.ditom.downwind.transfer.TransferRole
 import me.ditom.downwind.transfer.TransferFailure
@@ -297,7 +301,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
     fun installUpdate(version: String, cancellation: CancellationSignal, onResult: (UpdateInstall) -> Unit) =
         python.listings.execute {
             val result = if (jobs.get() > 0) {
-                UpdateInstall.Failed("Wait for the running download before updating the engine.")
+                UpdateInstall.Failed("Wait for running downloads before updating the engine.")
             } else install(version, cancellation)
             Log.i(TAG, "engine update version=$version result=$result")
             onResult(result)
@@ -505,8 +509,11 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             history)
         val retainedTransfer = job.transfer(online, base)
         val transfer = DownloadTransfer { request, transferJob, update ->
-            // Kept bytes already occupy their share of the space the job needs.
-            if (request == sources.first() && !hasSpace(inputBytes - keptBytes(job.handle.record()), outputLimit)) {
+            // Kept bytes already occupy their share of the space the job needs. The reservation is released when the
+            // job reports, on every outcome.
+            if (request == sources.first() &&
+                !space.reserve(record.id, spaceDemand(inputBytes - keptBytes(job.handle.record()), outputLimit))
+            ) {
                 TransferResult.Failure(TransferFailure.STORAGE)
             } else {
                 retainedTransfer.stage(request, transferJob, update)
@@ -528,6 +535,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
                 val result = try {
                     job.finish(raw)
                 } finally {
+                    space.release(record.id)
                     jobs.decrementAndGet()
                 }
                 val bytes = when (val outcome = result.outcome) {
@@ -544,6 +552,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             },
         )
         if (start !is DownloadStart.Accepted) {
+            space.release(record.id)
             jobs.decrementAndGet()
             return start to null
         }
@@ -583,15 +592,34 @@ internal class YouTubeEngine private constructor(private val context: Context) {
 
     private fun keptBytes(record: DownloadRecord) = journal.keptBytes(record)
 
-    private fun hasSpace(input: Long, output: Long): Boolean = try {
-        // The kept inputs stay until the job is saved, while the merged file and its pending copy exist
-        // beside them. [input] is what is still to be downloaded.
-        StatFs(context.cacheDir.path).availableBytes >= input + 2 * output + 64 * MIB &&
-            StatFs(Environment.getExternalStorageDirectory().path).availableBytes >= output + 32 * MIB
+    /** Space promised to the running jobs. A job is admitted only if its demand fits beside theirs. */
+    private val space = SpaceLedger(::readSpace)
+
+    /**
+     * The kept inputs stay until the job is saved, while the merged file and its pending copy exist beside them.
+     * [input] is what is still to be downloaded.
+     */
+    private fun spaceDemand(input: Long, output: Long) = SpaceDemand(
+        cache = input + 2 * output + 64 * MIB, external = output + 32 * MIB,
+    )
+
+    private fun readSpace(): SpaceReading? = try {
+        val cache = context.cacheDir
+        val external = Environment.getExternalStorageDirectory()
+        SpaceReading(StatFs(cache.path).availableBytes, StatFs(external.path).availableBytes, sameVolume(cache, external))
     } catch (_: IllegalArgumentException) {
-        false
+        null
     } catch (_: SecurityException) {
-        false
+        null
+    }
+
+    private fun sameVolume(first: File, second: File): Boolean? = try {
+        val storage = context.getSystemService(StorageManager::class.java)
+        storage.getUuidForPath(first) == storage.getUuidForPath(second)
+    } catch (_: IOException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
     }
 
     private fun parseListing(videoId: String, report: JSONObject): YouTubeListing {

@@ -62,6 +62,9 @@ import java.text.NumberFormat
 import me.ditom.downwind.presentation.NextStep
 import me.ditom.downwind.presentation.QueueAction
 import me.ditom.downwind.presentation.QueueBadge
+import me.ditom.downwind.presentation.QueueSummary
+import me.ditom.downwind.presentation.offersStart
+import me.ditom.downwind.presentation.queueSummary
 import me.ditom.downwind.presentation.animates
 import me.ditom.downwind.presentation.motionMillis
 import me.ditom.downwind.presentation.nextStep
@@ -102,7 +105,7 @@ internal fun QueueScreen(model: LibraryViewModel, onHome: () -> Unit) {
             }
         }
         items(queue.items, key = { it.record.id }) { item ->
-            val active = queue.active?.takeIf { it.id == item.record.id }
+            val active = queue.activeFor(item.record.id)
             QueueEntry(
                 model, item, active, movable = queue.items.size > 1,
                 first = item === queue.items.first(), last = item === queue.items.last(),
@@ -150,20 +153,32 @@ internal fun QueueScreen(model: LibraryViewModel, onHome: () -> Unit) {
 private fun QueueHeader(model: LibraryViewModel, queue: QueueState) {
     Column(verticalArrangement = Arrangement.spacedBy(Downwind.spacing.s)) {
         val waiting = queue.waiting
-        val state = when {
-            !queue.ready -> stringResource(R.string.queue_loading)
-            queue.changingEngine -> stringResource(R.string.queue_engine_changing)
-            queue.active != null ->
-                if (waiting > 0) pluralStringResource(R.plurals.queue_downloading_waiting, waiting, waiting) else stringResource(R.string.queue_downloading)
-            waiting > 0 -> pluralStringResource(R.plurals.queue_stopped_waiting, waiting, waiting)
-            queue.items.isNotEmpty() -> stringResource(R.string.queue_idle)
-            else -> null
+        val running = queue.activeJobs.size
+        val summary = queueSummary(queue)
+        val state = when (summary) {
+            QueueSummary.LOADING -> stringResource(R.string.queue_loading)
+            QueueSummary.ENGINE_CHANGING -> stringResource(R.string.queue_engine_changing)
+            QueueSummary.DOWNLOADING -> when {
+                running > 1 && waiting > 0 ->
+                    pluralStringResource(R.plurals.queue_downloading_many_waiting, waiting, running, waiting)
+                running > 1 -> stringResource(R.string.queue_downloading_many, running)
+                waiting > 0 -> pluralStringResource(R.plurals.queue_downloading_waiting, waiting, waiting)
+                else -> stringResource(R.string.queue_downloading)
+            }
+            // The reason nothing new starts, said where the user looks for it: Start brings the queue back.
+            QueueSummary.DOWNLOADING_ON_HOLD ->
+                if (running > 1) pluralStringResource(R.plurals.queue_hold_many, waiting, running, waiting)
+                else pluralStringResource(R.plurals.queue_hold, waiting, waiting)
+            QueueSummary.STOPPED -> pluralStringResource(R.plurals.queue_stopped_waiting, waiting, waiting)
+            QueueSummary.IDLE -> stringResource(R.string.queue_idle)
+            QueueSummary.EMPTY -> null
         }
         state?.let { SectionTitle(it) }
-        if (queue.ready && queue.active == null && waiting > 0) {
+        if (summary == QueueSummary.DOWNLOADING_ON_HOLD) Hint(stringResource(R.string.queue_hold_hint))
+        if (offersStart(queue)) {
             PrimaryButton(stringResource(R.string.queue_start), model::startQueue, enabled = !queue.changingEngine)
         }
-        val kept = queue.items.filter { it.record.id != queue.active?.id }.sumOf { it.keptBytes }
+        val kept = queue.items.filter { !queue.isActive(it.record.id) }.sumOf { it.keptBytes }
         if (kept > 0) Hint(stringResource(R.string.queue_kept_note, fileSize(kept)))
     }
 }

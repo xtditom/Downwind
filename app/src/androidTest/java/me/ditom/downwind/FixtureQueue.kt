@@ -43,7 +43,7 @@ import me.ditom.downwind.transfer.TransferRole
 /**
  * The real queue, journal, history, transfer, merge and publication with offline fixtures in place of
  * YouTube. [modes] choose each job's fixture behaviour by record id: RESUMABLE, RESUMABLE_PACED (about
- * 12 s of transfer) or FAIL_ONCE.
+ * 12 s of transfer), FAIL_ONCE or THROW (an unexpected exception inside the job).
  */
 internal class FixtureQueue(private val context: Context, name: String) {
     private val resolver = context.contentResolver
@@ -54,12 +54,14 @@ internal class FixtureQueue(private val context: Context, name: String) {
     val check = MediaStorePublications(resolver, context.packageName)
     val rows: MutableSet<Uri> = Collections.synchronizedSet(mutableSetOf())
     val modes: MutableMap<String, String> = Collections.synchronizedMap(mutableMapOf())
+    private val handles = java.util.concurrent.ConcurrentHashMap<String, JobHandle>()
     private val publisher = MediaPublisher(resolver) { uri ->
         rows += uri
         resolver.openOutputStream(uri, "wt")
     }
     private val coordinator = PythonProbe.referenceDownloadCoordinator(publisher)
-    private val processor = MediaPostprocessor(context.cacheDir,
+    // One processor per job, as the engine builds it: a processor runs one stage at a time.
+    private fun newProcessor() = MediaPostprocessor(context.cacheDir,
         NativeMediaTools(File(context.applicationInfo.nativeLibraryDir)), inputRoots = listOf(journal.root))
     private val videoBytes = fixture("h264.mp4")
     private val audioBytes = fixture("aac.m4a")
@@ -71,10 +73,10 @@ internal class FixtureQueue(private val context: Context, name: String) {
         private set
 
     /** A manager over the same journal and history, as a new process would build it. */
-    fun open(onActive: () -> Unit = {}): DownloadManager {
+    fun open(onActive: () -> Unit = {}, limit: Int = 1): DownloadManager {
         onMain {
             manager = DownloadManager(DownloadQueue(journal, check), history, runner, post = { main.post(it) },
-                onActive = onActive)
+                onActive = onActive, limit = limit)
             manager.load(Executor { PythonRuntime.engine.worker.execute(it) }) {
                 recoverDownloads(journal, check, history, System.currentTimeMillis())
             }
@@ -129,11 +131,31 @@ internal class FixtureQueue(private val context: Context, name: String) {
         }
     }
 
+    /** Starts [record] on the coordinator directly, without the queue (for capacity and failure checks). */
+    fun startDirect(record: DownloadRecord, onUpdate: (DownloadUpdate) -> Unit, onEnd: (JobEnd) -> Unit): DownloadStart =
+        begin(record, onUpdate, onEnd)
+
     private fun run(record: DownloadRecord, onUpdate: (DownloadUpdate) -> Unit, onEnd: (JobEnd) -> Unit): JobControl {
+        val accepted = (begin(record, onUpdate, onEnd) as DownloadStart.Accepted).job
+        accepted.onCancel = { handles.getValue(record.id).markCancelling() }
+        accepted.onPause = { handles.getValue(record.id).markPausing() }
+        return JobControl { kind ->
+            when (kind) {
+                StopKind.PAUSE -> accepted.pause()
+                StopKind.CANCEL -> accepted.cancel()
+                StopKind.INTERRUPT -> accepted.interrupt()
+            }
+        }
+    }
+
+    private fun begin(record: DownloadRecord, onUpdate: (DownloadUpdate) -> Unit, onEnd: (JobEnd) -> Unit): DownloadStart {
         val mode = modes[record.id] ?: "RESUMABLE"
         val job = RetainedJob(journal, JobHandle(journal, record), check, history)
+        handles[record.id] = job.handle
         val base = RetainedStreamTransfer { request, directory, transferJob, update ->
-            if (mode == "FAIL_ONCE") {
+            if (mode == "THROW") {
+                throw IllegalStateException("fixture failure")
+            } else if (mode == "FAIL_ONCE") {
                 modes[record.id] = "RESUMABLE"
                 TransferResult.Failure(TransferFailure.INVALID_MEDIA)
             } else {
@@ -142,21 +164,12 @@ internal class FixtureQueue(private val context: Context, name: String) {
                     .stage(transferJob, update)
             }
         }
-        val start = coordinator.start(record.displayName, plan, job.transfer(true, base), processor, 90_000,
+        val start = coordinator.start(record.displayName, plan, job.transfer(true, base), newProcessor(), 90_000,
             job.publication, onUpdate) { raw ->
             val result = job.finish(raw)
             onEnd(JobEnd.Finished(!result.retainedForResume, result.describe(record.mimeType), history.load(record.id)))
         }
-        val accepted = (start as DownloadStart.Accepted).job
-        accepted.onCancel = { job.handle.markCancelling() }
-        accepted.onPause = { job.handle.markPausing() }
-        return JobControl { kind ->
-            when (kind) {
-                StopKind.PAUSE -> accepted.pause()
-                StopKind.CANCEL -> accepted.cancel()
-                StopKind.INTERRUPT -> accepted.interrupt()
-            }
-        }
+        return start
     }
 
     private fun fixture(name: String) =

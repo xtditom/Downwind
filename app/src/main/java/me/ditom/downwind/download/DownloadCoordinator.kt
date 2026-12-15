@@ -6,6 +6,7 @@ import java.io.IOException
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import me.ditom.downwind.media.MediaPostprocessFailure
 import me.ditom.downwind.media.MediaPostprocessRequest
 import me.ditom.downwind.media.MediaPostprocessResult
@@ -101,14 +102,33 @@ internal fun interface DownloadStager {
 /** Longest allowance for processing and publication after the transfers, for the largest accepted input. */
 internal const val MAX_FINALIZATION_MILLIS = 45 * 60 * 1000L
 
+/**
+ * Runs jobs on [worker]: at most [capacity] at once, each on its own thread, with its own staging, child processes and
+ * publication. A job that would exceed [capacity] is refused with [DownloadStart.Busy]; the queue's limit is what
+ * normally keeps it below that.
+ */
 internal class DownloadCoordinator(
     private val worker: Executor,
     private val publisher: MediaPublisher,
     private val nanoTime: () -> Long = System::nanoTime,
     private val maxTimeoutMillis: Long = 30_000,
+    private val capacity: Int = 1,
 ) {
-    private val active = AtomicBoolean()
+    private val active = AtomicInteger()
+    // One process-wide latch: an FFmpeg child whose release was not confirmed makes every new job unsafe.
     private val unreapedChild = AtomicBoolean()
+
+    init {
+        require(capacity >= 1)
+    }
+
+    private fun admit(): Boolean {
+        while (true) {
+            val running = active.get()
+            if (running >= capacity) return false
+            if (active.compareAndSet(running, running + 1)) return true
+        }
+    }
 
     /** Accepted jobs emit updates and one result on the worker. Rejections have no callbacks. */
     fun start(
@@ -283,9 +303,9 @@ internal class DownloadCoordinator(
     ): DownloadStart {
         require(timeoutMillis in 1..minOf(maxTimeoutMillis,
             2 * TransferRequest.MAX_TIMEOUT_MILLIS + MAX_FINALIZATION_MILLIS))
-        if (!active.compareAndSet(false, true)) return DownloadStart.Busy
+        if (!admit()) return DownloadStart.Busy
         if (unreapedChild.get()) {
-            active.set(false)
+            active.decrementAndGet()
             return DownloadStart.Unavailable
         }
         val job = DownloadJob(OperationDeadline(timeoutMillis, nanoTime))
@@ -307,13 +327,17 @@ internal class DownloadCoordinator(
                         if (cancelled != null && job.interrupted) result.copy(outcome = cancelled.copy(interrupted = true))
                         else result
                     }
+                } catch (_: Exception) {
+                    // Whatever went wrong, the job reports exactly once, so its slot, the engine's job count and its
+                    // space reservation are released by the caller. The data of a job that stopped like this is kept.
+                    DownloadResult(DownloadOutcome.TransferFailed(TransferFailure.ENGINE))
                 } finally {
-                    active.set(false)
+                    active.decrementAndGet()
                 }
                 onResult(result)
             }
         } catch (_: RejectedExecutionException) {
-            active.set(false)
+            active.decrementAndGet()
             return DownloadStart.Unavailable
         }
         return DownloadStart.Accepted(job)

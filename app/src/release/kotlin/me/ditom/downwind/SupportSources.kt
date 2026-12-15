@@ -102,6 +102,7 @@ internal class ReportSource(
     val bundledEngine: String?,
     val lastCheck: UpdateCheckRecord?,
     val lookup: Pair<ListingFailure, Long>?,
+    val concurrentDownloads: Int = 1,
 )
 
 private fun part(name: String) = when (name) {
@@ -156,5 +157,6 @@ internal fun diagnosticFacts(context: Context, source: ReportSource): Diagnostic
         queue = source.queue.items.groupingBy { it.record.phase }.eachCount(),
         problems = recentProblems(journalFacts(source.queue), now, REPORT_PROBLEMS),
         lookup = source.lookup?.let { LookupProblem(it.first, ageBand(it.second, now)) },
+        concurrentDownloads = source.concurrentDownloads,
     )
 }

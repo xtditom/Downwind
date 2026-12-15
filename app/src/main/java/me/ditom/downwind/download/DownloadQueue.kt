@@ -31,9 +31,9 @@ internal class DownloadQueue(
         return AddResult.ADDED
     }
 
-    /** Swaps [id] with its neighbour, passing over [activeId]. */
-    fun move(id: String, up: Boolean, activeId: String? = null) {
-        val items = items().filter { it.id != activeId }
+    /** Swaps [id] with its neighbour, passing over every running job in [activeIds]. */
+    fun move(id: String, up: Boolean, activeIds: Set<String> = emptySet()) {
+        val items = items().filter { it.id !in activeIds }
         val from = items.indexOfFirst { it.id == id }
         if (from < 0) return
         val to = from + if (up) -1 else 1

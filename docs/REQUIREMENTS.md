@@ -21,7 +21,7 @@ Downwind is a native Android app (`me.ditom.downwind`) with a Kotlin and Compose
 | --- | --- |
 | Download | Let the user submit a supported YouTube URL and start a download for content they are permitted to save. Give a clear error for invalid, unsupported or unavailable input. |
 | Input | One link field, Paste action and Android share target serve every supported platform. Nothing downloads before the user reviews it. The clipboard is read only when the user asks. |
-| Progress and control | Run one download at a time by default. Show real progress where available, provide cancellation, and show actionable failure messages. Report success only after the completed output is accessible to the user. |
+| Progress and control | Run one download at a time by default; Preferences offers "Downloads at the same time", 1 or 2 ([DEC-24](BACKLOG.md#closed)). Show real progress where available, provide cancellation, and show actionable failure messages. Report success only after the completed output is accessible to the user. |
 | Experience | Offer Simple, Advanced and Full profiles that differ in how much they show, never in what the app can do. Ask once, recommend Simple, and let the user change it at any time without affecting downloads or the selected format ([design system](DESIGN_SYSTEM.md#approved-decisions)). |
 | Local processing | Use yt-dlp with Python and a compatible JavaScript runtime and EJS components. Use FFmpeg and FFprobe for media processing and inspection. Preserve the original streams where the chosen output format allows it. |
 | Storage | Save completed files where the user can access them. Contain temporary data and clean up incomplete work after cancellation, failure or interruption according to the chosen retry policy. |
@@ -48,7 +48,7 @@ Downwind is a native Android app (`me.ditom.downwind`) with a Kotlin and Compose
 
 ## Scope limits and open decisions
 
-- The first release covers one public, authorized video per link. Playlists, batch jobs, authenticated downloads, additional platforms and configurable parallelism are deferred. Bypassing DRM or access controls is excluded.
+- The first release covers one public, authorized video per link. Playlists, batch jobs, authenticated downloads and additional platforms are deferred. Parallelism is limited to the one preference above (at most 2); higher limits are deferred until evidence supports them ([IMP-30](BACKLOG.md#imp--improvements-and-deferred-features)). Bypassing DRM or access controls is excluded.
 - The engines are bundled with the app. The runtime, output formats, retention and background behavior were settled by later milestones ([decisions](ARCHITECTURE.md#decisions-and-reasons)); modular packaging is still open.
 - Downwind Lite and Downwind Full are long-term editions. Their feature split and packaging are open decisions.
 - Distribution is planned through GitHub Releases after owner approval. The repository is public, so every push is publication. No license has been chosen; GPL-3.0 remains a proposal pending review.
