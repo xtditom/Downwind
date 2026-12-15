@@ -7,6 +7,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,6 +73,9 @@ import me.ditom.downwind.ui.theme.Downwind
 import me.ditom.downwind.ui.theme.MinTouchTarget
 import me.ditom.downwind.ui.theme.MotionTokens
 import me.ditom.downwind.ui.theme.Radii
+import me.ditom.downwind.ui.components.ControlShapes
+import me.ditom.downwind.ui.components.Feedback
+import me.ditom.downwind.ui.components.shapedClickable
 
 private val RailItemHeight = 72.dp
 private const val DESTINATIONS = 3
@@ -216,12 +220,18 @@ private fun DockItem(
         }
         seen = jobs
     }
-    val action = if (selected == null) Modifier.clickable(role = Role.Button, onClick = onClick)
-    else Modifier.selectable(selected = selected, role = Role.Tab, onClick = onClick)
+    // The press and focus feedback is the marker's own shape (its inset and corner), so the dock never shows a rectangle.
+    val source = remember { MutableInteractionSource() }
+    val feedback = Feedback(ControlShapes.large, inset = 6.dp)
+    val action = if (selected == null) {
+        Modifier.clickable(interactionSource = source, indication = feedback, role = Role.Button, onClick = onClick)
+    } else {
+        Modifier.selectable(selected = selected, interactionSource = source, indication = feedback, role = Role.Tab, onClick = onClick)
+    }
     Column(
         // The size comes first, so the touch area and the semantics bounds are the whole 56 dp cell.
         modifier.heightIn(min = 56.dp)
-            .then(if (focus != null) Modifier.focusRequester(focus).focusable() else Modifier)
+            .then(if (focus != null) Modifier.focusRequester(focus).focusable(interactionSource = source) else Modifier)
             .then(action)
             .semantics(mergeDescendants = true) { contentDescription = description }
             .padding(vertical = 8.dp),
@@ -282,7 +292,7 @@ internal fun ActiveDownloadStrip(active: ActiveDownload, merging: Boolean, onOpe
     Column(
         Modifier.padding(horizontal = 24.dp, vertical = 4.dp).widthIn(max = 420.dp).fillMaxWidth()
             .hairlineCard(RoundedCornerShape(Radii.large))
-            .clickable(onClickLabel = stringResource(R.string.strip_open), onClick = onOpen)
+            .shapedClickable(ControlShapes.large, onClickLabel = stringResource(R.string.strip_open), onClick = onOpen)
             .heightIn(min = MinTouchTarget).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

@@ -3,7 +3,6 @@ package me.ditom.downwind.ui.components
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -62,7 +61,7 @@ internal fun BranchTree(
                 .clip(shape)
                 .background(scheme.onSurface.copy(alpha = 0.07f))
                 .border(Borders.hairline, Downwind.colors.hairline, shape)
-                .clickable(role = Role.Button, onClick = onOpen)
+                .shapedClickable(shape, role = Role.Button, onClick = onOpen)
                 .semantics { contentDescription = description }
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -77,7 +76,7 @@ internal fun BranchTree(
             val last = index == children.lastIndex
             Row(
                 Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
-                    .clickable(role = Role.Button, onClick = child.onClick)
+                    .shapedClickable(ControlShapes.small, role = Role.Button, onClick = child.onClick)
                     .semantics { contentDescription = child.description }
                     .drawBehind {
                         val x = TrunkX.toPx()

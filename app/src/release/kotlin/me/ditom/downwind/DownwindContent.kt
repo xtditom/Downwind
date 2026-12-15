@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.isImeVisible
@@ -30,6 +31,7 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHost
@@ -92,6 +94,8 @@ import me.ditom.downwind.presentation.motionMillis
 import me.ditom.downwind.presentation.StatusDestination
 import me.ditom.downwind.presentation.statusReport
 import me.ditom.downwind.presentation.stripVisible
+import me.ditom.downwind.ui.components.Feedback
+import me.ditom.downwind.ui.components.FeedbackRipple
 import me.ditom.downwind.ui.AboutScreen
 import me.ditom.downwind.ui.ActiveDownloadStrip
 import me.ditom.downwind.ui.DockActions
@@ -162,6 +166,9 @@ internal fun DownwindContent(activity: ComponentActivity) {
     }
 
     CompositionLocalProvider(
+        // One interaction feedback for the whole app, see Feedback: Material's own press, hover and focus layers are off.
+        LocalIndication provides Feedback(),
+        LocalRippleConfiguration provides FeedbackRipple,
         LocalExperience provides rememberExperience(activity, preferences),
         LocalHaptics provides rememberHaptics(preferences.haptics),
         LocalThumbnailsEnabled provides preferences.thumbnails,

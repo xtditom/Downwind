@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -33,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import me.ditom.downwind.R
 import me.ditom.downwind.ui.theme.Downwind
 import me.ditom.downwind.ui.theme.MinTouchTarget
+import me.ditom.downwind.ui.components.ControlShapes
+import me.ditom.downwind.ui.components.shapedToggleable
 
 @Composable
 internal fun SectionTitle(text: String, modifier: Modifier = Modifier) {
@@ -70,7 +71,7 @@ internal fun ExpandableSection(
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth()
-                .toggleable(value = expanded, role = Role.Button, onValueChange = { onToggle() })
+                .shapedToggleable(expanded, ControlShapes.small, role = Role.Button, onValueChange = { onToggle() })
                 .heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -123,7 +124,7 @@ internal fun ConfirmDialog(
 internal fun CheckOption(label: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
-            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange),
+            .shapedToggleable(checked, ControlShapes.small, role = Role.Checkbox, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked, onCheckedChange = null)

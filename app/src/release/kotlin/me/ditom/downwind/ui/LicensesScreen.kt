@@ -24,7 +24,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.rotate
@@ -53,6 +52,8 @@ import me.ditom.downwind.presentation.Notices
 import me.ditom.downwind.ui.components.hairlineCard
 import me.ditom.downwind.ui.theme.Downwind
 import me.ditom.downwind.ui.theme.Radii
+import me.ditom.downwind.ui.components.ControlShapes
+import me.ditom.downwind.ui.components.shapedToggleable
 
 /**
  * What the project knows about the components in the app and their licenses, with the license texts the app package
@@ -137,7 +138,7 @@ private fun NoticeTextView(notice: Notice, text: NoticeText) {
     RowDivider()
     Row(
         Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
-            .toggleable(value = open, role = Role.Button, onValueChange = { open = it })
+            .shapedToggleable(open, ControlShapes.small, role = Role.Button, onValueChange = { open = it })
             .semantics { contentDescription = "$label, ${notice.name}"; stateDescription = state },
         verticalAlignment = Alignment.CenterVertically,
     ) {

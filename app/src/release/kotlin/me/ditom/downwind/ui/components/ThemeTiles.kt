@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -99,7 +98,7 @@ private fun ThemeTile(
     Column(
         modifier.heightIn(min = 48.dp).clip(shape).background(scheme.surface)
             .border(if (selected) Borders.focus + colors.selectionBoost else Borders.hairline, edge, shape)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .shapedSelectable(selected, shape, role = Role.RadioButton, onClick = onClick)
             .padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

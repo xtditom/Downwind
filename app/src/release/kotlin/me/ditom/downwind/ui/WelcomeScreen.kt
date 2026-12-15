@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +45,8 @@ import me.ditom.downwind.ui.components.SelectionMark
 import me.ditom.downwind.ui.components.choiceRow
 import me.ditom.downwind.ui.theme.Downwind
 import me.ditom.downwind.ui.theme.MotionTokens
+import me.ditom.downwind.ui.components.ControlShapes
+import me.ditom.downwind.ui.components.shapedSelectable
 
 /**
  * Asked once. A card only selects; Continue commits, so a mis-tap costs nothing. The three profiles are compared in
@@ -104,7 +105,7 @@ internal fun ProfileCard(profile: ExperienceProfile, selected: Boolean, onSelect
     Column(
         Modifier.fillMaxWidth()
             .choiceRow(selected)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .shapedSelectable(selected, ControlShapes.medium, role = Role.RadioButton, onClick = onSelect)
             .padding(spacing.l),
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {

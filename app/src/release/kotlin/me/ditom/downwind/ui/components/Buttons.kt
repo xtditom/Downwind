@@ -3,7 +3,6 @@ package me.ditom.downwind.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -26,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -80,7 +80,10 @@ internal fun PrimaryButton(
             .background(fill)
             .then(
                 if (decorative) Modifier
-                else Modifier.clickable(source, LocalIndication.current, enabled = enabled && !busy, role = Role.Button, onClick = onClick),
+                else Modifier.clickable(
+                    source, Feedback(shape, ring = scheme.onPrimary.takeIf { !quiet && enabled } ?: Color.Unspecified),
+                    enabled = enabled && !busy, role = Role.Button, onClick = onClick,
+                ),
             )
             .padding(contentPadding),
         contentAlignment = Alignment.Center,

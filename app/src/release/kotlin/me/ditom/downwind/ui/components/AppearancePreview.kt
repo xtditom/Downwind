@@ -3,7 +3,6 @@ package me.ditom.downwind.ui.components
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.rotate
@@ -71,7 +70,7 @@ internal fun AppearancePreview(expanded: Boolean, onToggle: () -> Unit, modifier
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
-                .toggleable(value = expanded, role = Role.Button, onValueChange = { onToggle() })
+                .shapedToggleable(expanded, ControlShapes.small, role = Role.Button, onValueChange = { onToggle() })
                 .semantics { stateDescription = state }
                 .padding(horizontal = spacing.m),
             verticalAlignment = Alignment.CenterVertically,

@@ -3,7 +3,6 @@ package me.ditom.downwind.ui
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +36,8 @@ import me.ditom.downwind.ui.theme.Borders
 import me.ditom.downwind.ui.theme.Downwind
 import me.ditom.downwind.ui.theme.MinTouchTarget
 import me.ditom.downwind.ui.theme.Radii
+import me.ditom.downwind.ui.components.ControlShapes
+import me.ditom.downwind.ui.components.shapedClickable
 
 /*
  * Small parts shared by the Download Engine page, About, Privacy Policy and Licenses, so they read as one family with
@@ -126,7 +127,7 @@ internal fun LinkRow(
     val spacing = Downwind.spacing
     Row(
         modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
-            .clickable(role = Role.Button, onClick = onClick)
+            .shapedClickable(ControlShapes.small, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description }
             .padding(horizontal = spacing.m, vertical = spacing.m),
         verticalAlignment = Alignment.CenterVertically,

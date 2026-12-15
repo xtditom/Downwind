@@ -2,7 +2,6 @@ package me.ditom.downwind.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -79,7 +78,7 @@ internal fun RowAction(
                 if (filled) Modifier.background(scheme.primary)
                 else Modifier.border(Borders.hairline, Downwind.colors.outline, shape),
             )
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .shapedClickable(shape, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description }
             .padding(horizontal = Downwind.spacing.l, vertical = Downwind.spacing.s)
             .alpha(if (enabled) 1f else 0.4f),

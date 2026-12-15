@@ -206,7 +206,7 @@ See [Status Center refinement](#status-center-refinement) for what the popup sho
 
 Approved by the owner after E31.0 and implemented; the popup keeps its anchor, surface, shape and motion.
 
-- **Rows.** Network, Download Engine and Downwind MD. Each whole row is clickable with a ripple only (no border or fill) and leads to Android's connectivity settings, Settings, Download Engine, and About. The component icon is monochrome on the left; the status icon is at the right edge. The Refresh button stays; **Review issues** appears only while an actionable warning or problem exists. The app row uses a small monochrome wind-and-arrow glyph; the pictorial logo stays in Extras.
+- **Rows.** Network, Download Engine and Downwind MD. Each whole row is clickable with the press feedback only (no border or fill; [interaction states](#interaction-states)) and leads to Android's connectivity settings, Settings, Download Engine, and About. The component icon is monochrome on the left; the status icon is at the right edge. The Refresh button stays; **Review issues** appears only while an actionable warning or problem exists. The app row uses a small monochrome wind-and-arrow glyph; the pictorial logo stays in Extras.
 - **Network row.** Named and drawn for what carries the traffic: Wi-Fi, Mobile data, Ethernet, VPN (also over Wi-Fi or mobile data, since Android does not say which link lies beneath) or plain Network for anything else, offline or unknown. Details: Working, Limited internet (not validated), No connection, Not known.
 - **Status shapes.** Checking (ring), Working (circle and tick), Attention (triangle), Critical (octagon with a cross) and Unknown (diamond with a question mark), in the theme's status colours.
 - **Profiles.** Advanced and Full share one layout with the short word under each name (Working, Update available, Update check failed, Changing, Limited internet, No connection, Not known, Not checked). Simple shows names and icons, and adds the word only to a network or engine row that needs a look (attention, problem or not known); healthy and checking rows and the app row stay icon only. A screen reader hears the state in every profile.
@@ -329,9 +329,30 @@ Approved by the owner as a plan on December 13, 2026 ([DEC-18](BACKLOG.md#closed
 
 **Profile differences added.** Progress notification: Simple reads stage, percentage and time left; Advanced and Full add bytes and speed. Engine components: Simple keeps the list closed; Advanced shows names and versions; Full adds licence identifiers and the Android System WebView version.
 
+## Interaction states
+
+*Implemented, checked on the Infinix and approved by the owner, December 15, 2026 ([DEF-11](BACKLOG.md#closed) closed, [VG-34](BACKLOG.md#vg--verification-gaps) open). Strictly visual: no component, layout, Settings preference or behaviour changed.*
+
+**What was wrong.** Material's ripple, the app-wide default, draws three layers (press, hover, focus) over the whole rectangle of the node it is attached to and knows nothing of a rounded shape. Hand-built rows, tiles, segments and dock items (`clickable`, `selectable`, `toggleable` on a rectangle inside a rounded frame) therefore showed a rectangle: a mouse pointer (scrcpy) lit the whole dock cell, a whole segment of a segmented control or a whole Extras entry, and a keyboard focus did the same. Reproduced on the Infinix before the change. A phone that reports a pointer as hovering after a touch (a vendor behaviour) would leave the same layer behind; that cause is a hypothesis for the owner's Realme, which was not available.
+
+**The rule, for every interactive component** (one place: `Feedback` in [Interaction.kt](../app/src/release/kotlin/me/ditom/downwind/ui/components/Interaction.kt), provided as `LocalIndication`):
+
+| State | What is drawn |
+| --- | --- |
+| Press | A soft layer of the content colour (10 %, 16 % with Enhanced contrast) in the component's own visible shape, faded in and out at the Motion setting's pace (shorter under Reduced, instant under Off and with Android's animations off). It is the only feedback a pointer gives. |
+| Hover | **Nothing.** The state is read and ignored, so a mouse, a stylus or a vendor's hover-after-touch leaves no mark. |
+| Focus | A 2 dp ring in the same shape (3 dp with Enhanced contrast), in the content colour, **only while the keyboard or a D-pad is driving** (Compose's input mode is Keyboard). A touch never leaves one. A filled accent button uses its label colour so the ring stays visible on the fill. |
+| Selection | Not part of this: the accent border, check mark, marker and neutral lift stay with each component. |
+
+**Shapes follow what the eye sees.** `shapedClickable`, `shapedSelectable` and `shapedToggleable` take the shape (`ControlShapes.small`, `.medium`, `.large`, or a custom one). A segment of a segmented control uses its marker's shape and inset (the frame's corner less 3 dp); a dock item uses the dock marker's (inset 6 dp, `Radii.large`), so neither shows a rectangle. A new interactive row must use these, not a bare `clickable`.
+
+**Material parts** (buttons, icon buttons, menu items, dialogs) clip themselves to their own shape. They get `Feedback` without a shape (the press and focus layers fill their own rounded bounds, so they match) and a ripple configuration with the press and focus alphas unchanged and the hover and drag alphas at zero.
+
+**Not under the app's control:** Android's overscroll stretch and window transitions; the pointer cursor and any cursor-style changes drawn by scrcpy or a launcher; a vendor skin that adds its own touch or focus effect outside the app's window; the on-screen keyboard. The Realme's ColorOS behaviour is unverified.
+
 ## Motion and accessibility (implemented)
 
-**Normal** looks as the Follow system column does with Android animations on, whatever Android is set to. It runs Compose's animations on Downwind's own duration scale ([AppMotionScale](../app/src/main/java/me/ditom/downwind/AppMotionScale.kt)); Android's settings are only read. What Android itself draws or moves (press ripple, overscroll stretch, window transitions, the keyboard) still follows Android.
+**Normal** looks as the Follow system column does with Android animations on, whatever Android is set to. It runs Compose's animations on Downwind's own duration scale ([AppMotionScale](../app/src/main/java/me/ditom/downwind/AppMotionScale.kt)); Android's settings are only read. What Android itself draws or moves (overscroll stretch, window transitions, the keyboard) still follows Android, and so does the press layer of the Material parts that keep one ([interaction states](#interaction-states)).
 
 | Transition | Follow system | Reduced | Off, or Android animations off (all but Normal) |
 | --- | --- | --- | --- |

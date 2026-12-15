@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -83,6 +82,8 @@ internal fun <T> SegmentedControl(
         )
     }
     val inset = 3.dp
+    // A segment's press and focus follow the marker: the same inset and the frame's corner less that inset.
+    val markerShape = RoundedCornerShape(Radii.medium - inset)
     fun DrawScope.marker(topLeft: Offset, box: Size, alpha: Float) {
         val corner = CornerRadius((Radii.medium - inset).toPx())
         // A neutral lift with a hairline of the accent: the accent marks the choice without filling it.
@@ -103,7 +104,7 @@ internal fun <T> SegmentedControl(
                             val pad = inset.toPx()
                             if (on) marker(Offset(pad, pad), Size(size.width - 2 * pad, size.height - 2 * pad), 1f)
                         }
-                        .selectable(selected = on, role = Role.RadioButton) {
+                        .shapedSelectable(on, markerShape, inset, role = Role.RadioButton) {
                             if (!on) haptics.tick()
                             onSelect(option)
                         }
@@ -137,7 +138,7 @@ internal fun <T> SegmentedControl(
             val on = option == selected
             Box(
                 Modifier.weight(1f).heightIn(min = MinTouchTarget)
-                    .selectable(selected = on, role = Role.RadioButton) {
+                    .shapedSelectable(on, markerShape, inset, role = Role.RadioButton) {
                         if (!on) haptics.tick()
                         onSelect(option)
                     }

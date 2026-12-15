@@ -49,7 +49,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
@@ -113,7 +112,7 @@ internal fun AccentPicker(
                         if (on) Borders.focus + Downwind.colors.selectionBoost else Borders.hairline,
                         if (on) scheme.onSurface else Downwind.colors.hairline, shape,
                     )
-                    .selectable(selected = on, role = Role.RadioButton) {
+                    .shapedSelectable(on, shape, role = Role.RadioButton) {
                         if (!on) haptics.tick()
                         onSelect(choice)
                     }

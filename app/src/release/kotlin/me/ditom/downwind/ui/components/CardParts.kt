@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -142,7 +141,7 @@ internal fun DetailsDisclosure(key: String, description: String, lines: List<Str
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
-                .toggleable(value = open, role = Role.Button, onValueChange = { open = it })
+                .shapedToggleable(open, ControlShapes.small, role = Role.Button, onValueChange = { open = it })
                 .semantics { contentDescription = "$label: $description" },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Downwind.spacing.xs),

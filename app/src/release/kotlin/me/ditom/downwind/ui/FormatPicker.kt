@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -70,6 +69,8 @@ import me.ditom.downwind.ui.components.choiceRow
 import me.ditom.downwind.ui.theme.Downwind
 import me.ditom.downwind.ui.theme.MinTouchTarget
 import me.ditom.downwind.ui.theme.MotionTokens
+import me.ditom.downwind.ui.components.ControlShapes
+import me.ditom.downwind.ui.components.shapedSelectable
 
 internal enum class Kind { VIDEO, AUDIO }
 
@@ -187,7 +188,7 @@ private fun FormatRow(
         Row(
             Modifier.fillMaxWidth()
                 .choiceRow(selected)
-                .selectable(selected = selected, role = Role.RadioButton, onClick = { haptics.tick(); model.select(format) })
+                .shapedSelectable(selected, ControlShapes.medium, role = Role.RadioButton, onClick = { haptics.tick(); model.select(format) })
                 .heightIn(min = MinTouchTarget)
                 .padding(horizontal = spacing.m, vertical = spacing.xs + 2.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -3,7 +3,6 @@ package me.ditom.downwind.ui
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,9 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -51,6 +48,10 @@ import me.ditom.downwind.ui.theme.Downwind
 import me.ditom.downwind.ui.theme.MinTouchTarget
 import me.ditom.downwind.ui.theme.Radii
 import me.ditom.downwind.ui.theme.typography
+import me.ditom.downwind.ui.components.ControlShapes
+import me.ditom.downwind.ui.components.shapedClickable
+import me.ditom.downwind.ui.components.shapedToggleable
+import me.ditom.downwind.ui.components.shapedSelectable
 
 /**
  * The frame of one Settings page: a scrolling column with the page margin set by the density and the groups a group gap
@@ -110,7 +111,7 @@ internal fun SettingsDirectoryRow(
     Row(
         Modifier.fillMaxWidth().heightIn(min = MinTouchTarget).clip(shape).background(scheme.surface)
             .border(Borders.hairline, Downwind.colors.hairline, shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .shapedClickable(shape, role = Role.Button, onClick = onClick)
             .padding(horizontal = spacing.m, vertical = spacing.m),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.m),
@@ -137,8 +138,8 @@ internal fun FlowSwitchRow(
     val haptics = LocalHaptics.current
     Row(
         Modifier.fillMaxWidth()
-            .toggleable(
-                value = checked, enabled = enabled, role = Role.Switch,
+            .shapedToggleable(
+                value = checked, shape = ControlShapes.medium, enabled = enabled, role = Role.Switch,
                 onValueChange = { haptics.toggle(it); onChange(it) },
             )
             .heightIn(min = MinTouchTarget),
@@ -166,7 +167,7 @@ internal fun <T> OptionRows(
             val on = option == selected
             Row(
                 Modifier.fillMaxWidth().choiceRow(on)
-                    .selectable(selected = on, role = Role.RadioButton) {
+                    .shapedSelectable(on, ControlShapes.medium, role = Role.RadioButton) {
                         if (!on) haptics.tick()
                         onSelect(option)
                     }
@@ -219,7 +220,7 @@ internal fun TypefaceRows(selected: TypographyChoice, onSelect: (TypographyChoic
             val type = typography(option.choice)
             Row(
                 Modifier.fillMaxWidth().choiceRow(on)
-                    .selectable(selected = on, role = Role.RadioButton) {
+                    .shapedSelectable(on, ControlShapes.medium, role = Role.RadioButton) {
                         if (!on) haptics.tick()
                         onSelect(option.choice)
                     }
@@ -247,7 +248,7 @@ internal fun Disclosure(title: String, expanded: Boolean, onToggle: () -> Unit) 
     val state = stringResource(if (expanded) R.string.state_expanded else R.string.state_collapsed)
     Row(
         Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
-            .toggleable(value = expanded, role = Role.Button, onValueChange = { onToggle() })
+            .shapedToggleable(expanded, ControlShapes.small, role = Role.Button, onValueChange = { onToggle() })
             .semantics { stateDescription = state },
         verticalAlignment = Alignment.CenterVertically,
     ) {

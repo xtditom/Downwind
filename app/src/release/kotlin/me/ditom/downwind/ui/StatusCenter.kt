@@ -11,7 +11,6 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -77,6 +76,8 @@ import me.ditom.downwind.ui.theme.Downwind
 import me.ditom.downwind.ui.theme.MinTouchTarget
 import me.ditom.downwind.ui.theme.MotionTokens
 import me.ditom.downwind.ui.theme.Radii
+import me.ditom.downwind.ui.components.ControlShapes
+import me.ditom.downwind.ui.components.shapedClickable
 
 private val StatusLevel.label
     get() = when (this) {
@@ -191,7 +192,7 @@ private fun StatusRowItem(row: StatusRow, detailed: Boolean, onClick: () -> Unit
     val action = stringResource(row.component.destination.action)
     Row(
         Modifier.fillMaxWidth().heightIn(min = MinTouchTarget).clip(RoundedCornerShape(Radii.medium))
-            .clickable(onClickLabel = action, role = Role.Button, onClick = onClick)
+            .shapedClickable(ControlShapes.medium, onClickLabel = action, role = Role.Button, onClick = onClick)
             .padding(horizontal = spacing.m, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.m),
