@@ -34,6 +34,7 @@ import me.ditom.downwind.download.RetainedJob
 import me.ditom.downwind.download.RetainedStreamTransfer
 import me.ditom.downwind.download.StreamRecord
 import me.ditom.downwind.download.hex
+import me.ditom.downwind.download.removePublication
 import me.ditom.downwind.download.recoverDownloads
 import me.ditom.downwind.engine.PythonRuntime
 import me.ditom.downwind.media.MediaPostprocessor
@@ -234,6 +235,33 @@ class DownloadRecoveryDeviceTest {
         journal.save(earlier.copy(phase = JobPhase.PUBLISHING, publishStartedAtSeconds = System.currentTimeMillis() / 1000 + 60))
         recover(earlier.id)
         assertEquals(1, pending(before))
+    }
+
+    /**
+     * Two jobs publishing at once whose names look like numbered variants of each other. One is cancelled in the window
+     * before its entry is recorded, so its clean-up searches by name: it removes its own row and never the other job's,
+     * whether that row is recorded in the other job's journal or not yet.
+     */
+    @Test
+    fun cleaningUpOneJobsUnrecordedEntryLeavesAnotherJobsNumberedLookalike() {
+        assumeTrue(phase == null)
+        val stem = "Downwind-Collide-${UUID.randomUUID().toString().take(8)}"
+        val started = System.currentTimeMillis() / 1000
+        val first = newRecord().copy(displayName = "$stem.mp4", phase = JobPhase.PUBLISHING, publishStartedAtSeconds = started)
+        val ownRow = insert(first.displayName, pending = true, ByteArray(10))
+        val recordedRow = insert("$stem (1).mp4", pending = true, ByteArray(10))
+        val second = newRecord().copy(displayName = "$stem (1).mp4", phase = JobPhase.PUBLISHING,
+            publishStartedAtSeconds = started, pendingUri = recordedRow.toString())
+        val unrecordedRow = insert("$stem (2).mp4", pending = true, ByteArray(10))
+        val third = newRecord().copy(displayName = "$stem (2).mp4", phase = JobPhase.PUBLISHING, publishStartedAtSeconds = started)
+        listOf(first, second, third).forEach(journal::save)
+        assertEquals("$stem.mp4", displayName(ownRow))
+
+        val cleaned = removePublication(check, first, journal.others(first))
+        assertNull("the job's own entry is removed", pending(ownRow))
+        assertEquals("a recorded entry of another job stays", 1, pending(recordedRow))
+        assertEquals("an unrecorded entry named for another job stays", 1, pending(unrecordedRow))
+        assertNull(cleaned?.publishStartedAtSeconds)
     }
 
     /** Opt-in phase 1: start a job and kill this process at the requested point. */

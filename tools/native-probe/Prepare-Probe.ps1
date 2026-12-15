@@ -107,6 +107,11 @@ if ($Production) {
         $path = Join-Path $stdlib $unused
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
     }
+    # Documentation text for help() and CPython's own build files (Makefile, Setup, makesetup, config.c). Neither is
+    # code: nothing imports them, and an engine update cannot need them. Importable modules and extension modules stay.
+    $docs = Join-Path $stdlib 'pydoc_data'
+    if (Test-Path -LiteralPath $docs) { Remove-Item -LiteralPath $docs -Recurse -Force }
+    Get-ChildItem -LiteralPath $stdlib -Directory -Filter 'config-3.14-*' | Remove-Item -Recurse -Force
     # Its extension modules for that suite, which are native code that would otherwise ship unused.
     Get-ChildItem -LiteralPath (Join-Path $stdlib 'lib-dynload') -File |
         Where-Object Name -Match '^(_test|_xxtestfuzz|_ctypes_test|xxlimited|xxsubtype)' |

@@ -47,7 +47,7 @@ class DownloadQueueTest {
     private val check = object : PublicationCheck {
         override fun state(uri: String, bytes: Long?, sha256: String?) = PublicationCheck.State.Missing
         override fun removePending(uri: String) = true
-        override fun removeOrphans(displayName: String, sinceSeconds: Long) = true
+        override fun removeOrphans(displayName: String, sinceSeconds: Long, others: Collection<DownloadRecord>) = true
     }
     private val queue by lazy { DownloadQueue(journal, check) { clock++ } }
     private val runner = FakeRunner()

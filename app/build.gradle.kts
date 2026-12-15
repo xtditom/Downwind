@@ -268,8 +268,10 @@ fun configureEngine(variant: com.android.build.api.variant.ApplicationVariant, p
     variant.packaging.jniLibs.useLegacyPackaging.set(true)
     variant.packaging.jniLibs.keepDebugSymbols.addAll(
         "**/libffmpeg.so", "**/libffprobe.so", "**/libav*.so", "**/libsw*.so", "**/libqjs.so",
-        "**/libcrypto_python.so", "**/libssl_python.so",
     )
+    // The OpenSSL libraries come unstripped from the verified archive. Debug keeps them byte for byte; the production
+    // variants let Android Gradle Plugin strip the symbol table, which the loader does not use (docs/RELEASE_ENGINE.md#size).
+    if (!production) variant.packaging.jniLibs.keepDebugSymbols.addAll("**/libcrypto_python.so", "**/libssl_python.so")
     if (!production) variant.packaging.jniLibs.keepDebugSymbols.add("**/libdownwind_quickjs.so")
     variant.sources.jniLibs?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::jniLibs)
     variant.sources.assets?.addGeneratedSourceDirectory(prepareProbe, PreparePythonProbe::assets)

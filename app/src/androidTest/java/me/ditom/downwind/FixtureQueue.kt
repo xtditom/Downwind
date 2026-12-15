@@ -35,6 +35,7 @@ import me.ditom.downwind.media.NativeMediaTools
 import me.ditom.downwind.probe.PythonProbe
 import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.storage.MediaStorePublications
+import me.ditom.downwind.storage.PublicationListener
 import me.ditom.downwind.transfer.TransferFailure
 import me.ditom.downwind.transfer.TransferRequest
 import me.ditom.downwind.transfer.TransferResult
@@ -71,6 +72,14 @@ internal class FixtureQueue(private val context: Context, name: String) {
 
     lateinit var manager: DownloadManager
         private set
+
+    /** Asked before a job's first stream; false refuses it for lack of space, as the engine's space ledger does. */
+    @Volatile
+    var admission: ((String) -> Boolean)? = null
+
+    /** Called, after the journal has recorded it, each time a job's pending Downloads entry exists. */
+    @Volatile
+    var onPendingEntry: ((Uri) -> Unit)? = null
 
     /** A manager over the same journal and history, as a new process would build it. */
     fun open(onActive: () -> Unit = {}, limit: Int = 1): DownloadManager {
@@ -153,7 +162,10 @@ internal class FixtureQueue(private val context: Context, name: String) {
         val job = RetainedJob(journal, JobHandle(journal, record), check, history)
         handles[record.id] = job.handle
         val base = RetainedStreamTransfer { request, directory, transferJob, update ->
-            if (mode == "THROW") {
+            if (request.role == TransferRole.VIDEO_ONLY && admission?.invoke(record.id) == false) {
+                // What the engine does when its space ledger refuses the job.
+                TransferResult.Failure(TransferFailure.STORAGE)
+            } else if (mode == "THROW") {
                 throw IllegalStateException("fixture failure")
             } else if (mode == "FAIL_ONCE") {
                 modes[record.id] = "RESUMABLE"
@@ -164,8 +176,14 @@ internal class FixtureQueue(private val context: Context, name: String) {
                     .stage(transferJob, update)
             }
         }
+        val publication = object : PublicationListener by job.publication {
+            override fun pending(uri: Uri) {
+                job.publication.pending(uri)
+                onPendingEntry?.invoke(uri)
+            }
+        }
         val start = coordinator.start(record.displayName, plan, job.transfer(true, base), newProcessor(), 90_000,
-            job.publication, onUpdate) { raw ->
+            publication, onUpdate) { raw ->
             val result = job.finish(raw)
             onEnd(JobEnd.Finished(!result.retainedForResume, result.describe(record.mimeType), history.load(record.id)))
         }

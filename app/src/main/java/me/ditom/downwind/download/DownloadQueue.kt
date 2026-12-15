@@ -56,7 +56,7 @@ internal class DownloadQueue(
     /** Resume or retry: a stopped job waits for its turn again. Failed and cancelled jobs start over. */
     fun requeue(id: String) = change(id, JobPhase.PAUSED, JobPhase.INTERRUPTED, JobPhase.FAILED, JobPhase.CANCELLED) {
         val ready = if (it.phase == JobPhase.FAILED || it.phase == JobPhase.CANCELLED) {
-            journal.releaseData(removePublication(publications, it) ?: it)
+            journal.releaseData(removePublication(publications, it, journal.others(it)) ?: it)
         } else it
         ready.copy(phase = JobPhase.QUEUED, reason = null)
     }
@@ -64,7 +64,8 @@ internal class DownloadQueue(
     /** Cancels a job that is not running: its data is deleted and the entry stays until removed. */
     fun cancel(id: String) = change(id, JobPhase.QUEUED, JobPhase.RUNNING, JobPhase.PAUSED, JobPhase.INTERRUPTED,
         JobPhase.CANCELLING) {
-        journal.releaseData(removePublication(publications, it) ?: it).copy(phase = JobPhase.CANCELLED, reason = null)
+        journal.releaseData(removePublication(publications, it, journal.others(it)) ?: it)
+            .copy(phase = JobPhase.CANCELLED, reason = null)
     }
 
     /**
@@ -77,7 +78,7 @@ internal class DownloadQueue(
     /** Deletes the entry and its data. A saved file is never touched. The caller excludes the running job. */
     fun remove(id: String): Boolean {
         val record = journal.load(id) ?: return false
-        removePublication(publications, record)
+        removePublication(publications, record, journal.others(record))
         return journal.delete(id)
     }
 

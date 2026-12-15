@@ -16,6 +16,7 @@ import android.provider.MediaStore.MediaColumns.OWNER_PACKAGE_NAME
 import android.provider.MediaStore.MediaColumns.RELATIVE_PATH
 import android.provider.MediaStore.MediaColumns.SIZE
 import java.security.MessageDigest
+import me.ditom.downwind.download.DownloadRecord
 import me.ditom.downwind.download.PublicationCheck
 
 /**
@@ -64,18 +65,13 @@ internal class MediaStorePublications(
         }.getOrNull() == true
     }
 
-    override fun removeOrphans(displayName: String, sinceSeconds: Long): Boolean {
-        val name = PublicationName.parse(displayName)?.displayName ?: return false
-        val stem = Regex.escape(name.substringBeforeLast('.'))
-        val extension = Regex.escape(name.substringAfterLast('.'))
-        // MediaStore may number a colliding name, for example "name (1).mp4".
-        val ownName = Regex("$stem( \\([0-9]{1,4}\\))?\\.$extension")
+    override fun removeOrphans(displayName: String, sinceSeconds: Long, others: Collection<DownloadRecord>): Boolean {
+        if (PublicationName.parse(displayName) == null) return false
         val selection = "$IS_PENDING = 1 AND $RELATIVE_PATH = ? AND $OWNER_PACKAGE_NAME = ? AND $DATE_ADDED >= ?"
         val arguments = arrayOf(MediaPublisher.DESTINATION, ownPackage, (sinceSeconds - CLOCK_SLACK_SECONDS).toString())
         val rows = runCatching { queryPending(selection, arguments) }.getOrNull() ?: return false
         var complete = true
-        for ((id, rowName) in rows) {
-            if (!ownName.matches(rowName)) continue
+        for (id in orphanRows(displayName, rows, { ContentUris.withAppendedId(downloads, it).toString() }, others)) {
             if (!removePending(ContentUris.withAppendedId(downloads, id).toString())) complete = false
         }
         return complete

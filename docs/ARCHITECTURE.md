@@ -126,7 +126,7 @@ Output goes to `Download/Downwind` through `MediaStore.Downloads`. `MediaPublish
 - The history entry is keyed by the job ID and written before the journal record is deleted, so recovery can repeat that step without duplicating anything.
 - On recovery, a committed entry goes to history and is never copied again. If MediaStore gives no answer, the publication stays recorded for the next start.
 - The job's own pending entry is deleted, guarded by `IS_PENDING=1`.
-- An entry created but not yet recorded is matched only by this app's pending rows in `Download/Downwind/` with the job's exact name, or its numbered variant, added after the job started.
+- An entry created but not yet recorded is matched only by this app's pending rows in `Download/Downwind/` with the job's exact name, or its numbered variant, added after the job started. A row that another job recorded, or whose exact name is another job's file name, is never taken (two jobs can publish "Song.mp4" and "Song (1).mp4" at once); an ambiguous name is left for Android to expire ([DEF-12](BACKLOG.md#closed), `orphanRows`).
 
 ### Saved files and History integrity
 

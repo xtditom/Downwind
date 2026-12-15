@@ -46,6 +46,8 @@ Added in E31.0 after the first restore read the first block of a file again and 
 
 `assembleRelease` and `assembleInternal` (and debug) read these from `.native-work/` through the `prepare*PythonProbe` Gradle tasks ([build script](../app/build.gradle.kts)): the CPython archive, the FFmpeg, OpenSSL, QuickJS-NG and QuickJS evaluator archives, the three wheels and the `media-fixtures` folder. Gradle needs the folder to exist; only debug packages the fixtures. The production variants verify the QuickJS and evaluator archives and then package neither ([TD-01](BACKLOG.md#td--technical-debt)).
 
+The OpenSSL libraries are verified against the archive's digests, then the production variants let Android Gradle Plugin strip their symbol table when packaging, so the hash of `libcrypto_python.so` and `libssl_python.so` inside a `release` or `internal` APK differs from the pinned one (the loaded image is identical; [RELEASE_ENGINE](RELEASE_ENGINE.md#size)). Debug packages them unchanged.
+
 Also required, and **not** under `.native-work/`: Android SDK 37, the SDK-managed NDK `28.2.13676358` (Windows toolchain), a full JDK 25 that includes `jlink`, PowerShell 7 and Python 3 for the checks. See the [testing guide](TESTING.md) and [Python probe](PYTHON_PROBE.md#build-and-run).
 
 Roles in the table below: `release` is read by every APK build; `verification` is used for manual authenticity checks only; `diagnostics` and `experimental` are used only by opt-in debug flags; `tooling` is not read by the APK build.

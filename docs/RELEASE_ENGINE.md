@@ -65,6 +65,7 @@ ARM64, same sources and assets, Infinix X6837. "Unoptimized" is the same build w
 - Before this phase the `release` build optimized only `androidx` and `kotlin` packages. With the engine added, that setting measured 20,571,872 B (before the test modules below were removed).
 - R8 does not rename (`-dontobfuscate`). Renaming saved about 0.28 MB and made logs and stack traces unreadable, in a public project with no crash reporting.
 - 14 CPython test extension modules were removed from engine builds: −297,770 B.
+- Alpha stabilization (December 15, 2026, [IMP-33](BACKLOG.md#closed)): the OpenSSL libraries are packaged without their symbol table in `release` and `internal` (debug keeps the verified bytes), and `pydoc_data` and `config-3.14-*` are not packaged. Release APK 19,511,279 B to 19,015,056 B; installed `lib/arm64` 18,920 to 17,852 KiB; first-run Python data 28.22 to 27.33 MB. The packaged OpenSSL files therefore differ in hash from the pinned input by design; their loaded image is identical (only the ELF header's section-table fields differ) and the dynamic symbols, SONAME, NEEDED, RELRO and BIND_NOW match. The importable standard library and every extension module stay in place: an engine update may import more.
 
 ## R8 and JNI
 

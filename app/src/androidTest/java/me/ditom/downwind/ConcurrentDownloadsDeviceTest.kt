@@ -3,6 +3,8 @@ package me.ditom.downwind
 import android.content.ContentValues
 import android.net.Uri
 import android.os.Debug
+import android.os.Environment
+import android.os.StatFs
 import android.os.Process
 import android.os.SystemClock
 import android.provider.MediaStore
@@ -24,6 +26,9 @@ import me.ditom.downwind.download.DownloadStage
 import me.ditom.downwind.download.DownloadStart
 import me.ditom.downwind.download.JobEnd
 import me.ditom.downwind.download.JobPhase
+import me.ditom.downwind.storage.SpaceDemand
+import me.ditom.downwind.storage.SpaceLedger
+import me.ditom.downwind.storage.SpaceReading
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,7 +42,8 @@ import org.junit.runner.RunWith
 /**
  * Two downloads at once with offline fixtures: the real queue, Python transfer, FFprobe, FFmpeg and MediaStore.
  * The process-death case is opt-in and runs in two instrumentation runs: `-e concurrentPhase kill`, then
- * `-e concurrentPhase verify`. No network is used.
+ * `-e concurrentPhase verify`. The same is true of the case with two jobs publishing: `killpub`, then `verifypub`.
+ * No network is used.
  */
 @RunWith(AndroidJUnit4::class)
 class ConcurrentDownloadsDeviceTest {
@@ -53,7 +59,7 @@ class ConcurrentDownloadsDeviceTest {
 
     @After
     fun tearDown() {
-        if (phase == null || phase == "verify") queue.delete()
+        if (phase == null || phase == "verify" || phase == "verifypub") queue.delete()
         extraRows.forEach { runCatching { resolver.delete(it, null, null) } }
     }
 
@@ -286,6 +292,107 @@ class ConcurrentDownloadsDeviceTest {
         Log.i(TAG, "Recovery of two interrupted jobs PASS")
     }
 
+    /** Opt-in phase 1: both jobs have a pending Downloads entry and neither has committed, then the process is killed. */
+    @Test
+    fun processDeathWithTwoJobsPublishing() {
+        assumeTrue(phase == "killpub")
+        queue.directory.deleteRecursively()
+        val manager = queue.open(limit = 2)
+        val arrived = java.util.concurrent.atomic.AtomicInteger()
+        queue.onPendingEntry = {
+            // The first job waits inside its publication for the second, so that both are publishing when the kill comes.
+            if (arrived.incrementAndGet() < 2) {
+                SystemClock.sleep(30_000)
+            } else {
+                Log.i(TAG, "Killing with two jobs publishing")
+                Process.killProcess(Process.myPid())
+            }
+        }
+        queue.onMain { manager.add(queue.record("RESUMABLE", "a")); manager.add(queue.record("RESUMABLE", "b")) }
+        queue.await("the process to be killed while both publish", 90_000) { false }
+    }
+
+    /**
+     * Opt-in phase 2: recovery removes both pending entries without touching anything else, both jobs are Interrupted
+     * with their data kept, nothing starts by itself, and both resume and publish exactly once.
+     */
+    @Test
+    fun recoveryOfTwoJobsInterruptedWhilePublishing() {
+        assumeTrue(phase == "verifypub")
+        val manager = queue.open(limit = 2)
+        val items = queue.onMain { manager.state.items }
+        assertEquals(2, items.size)
+        assertTrue(items.joinToString { "${it.record.phase}/${it.record.reason}/${it.record.pendingUri}" }, items.all {
+            it.record.phase == JobPhase.INTERRUPTED && it.record.reason == "PROCESS_STOPPED" &&
+                it.record.pendingUri == null && it.keptBytes > 0
+        })
+        val left = pendingRows(items.map { it.record.displayName.substringBeforeLast('.') })
+        assertTrue("pending entries left after recovery: $left", left.isEmpty())
+        assertTrue(queue.history.list().isEmpty())
+        assertTrue(queue.onMain { manager.state.activeJobs.isEmpty() })
+        SystemClock.sleep(1_500)
+        assertTrue("nothing may start by itself", queue.onMain { manager.state.activeJobs.isEmpty() })
+
+        items.forEach { queue.modes[it.record.id] = "RESUMABLE" }
+        queue.onMain { items.forEach { manager.resume(it.record.id) } }
+        queue.await("both saved", 90_000) { manager.state.activeJobs.isEmpty() && manager.state.history.size == 2 }
+        val entries = queue.history.list()
+        assertEquals(items.map { it.record.id }.toSet(), entries.map { it.id }.toSet())
+        assertEquals(2, entries.map { name(Uri.parse(it.uri)) }.toSet().size)
+        assertEquals(1, entries.map { sha(Uri.parse(it.uri)) }.toSet().size)
+        entries.forEach { assertEquals(0, pending(Uri.parse(it.uri))) }
+        assertTrue("pending entries left: " + pendingRows(items.map { it.record.displayName.substringBeforeLast('.') }),
+            pendingRows(items.map { it.record.displayName.substringBeforeLast('.') }).isEmpty())
+        assertTrue(queue.journal.entries().isEmpty())
+        Log.i(TAG, "Recovery of two jobs interrupted while publishing PASS")
+    }
+
+    /**
+     * The real space ledger with this device's real free-space figures. Nothing is filled and nothing large is written:
+     * the demand is simply a little more than what is free. The refused job writes nothing, keeps nothing and holds no
+     * reservation; once the demand fits (the same figures, a small demand) it runs and is saved exactly once.
+     */
+    @Test
+    fun jobRefusedForLackOfSpaceWritesNothingAndRunsOnceSpaceFits() {
+        assumeTrue(phase == null)
+        val cache = StatFs(context.cacheDir.path).availableBytes
+        val external = StatFs(Environment.getExternalStorageDirectory().path).availableBytes
+        assertTrue("free space unreadable", cache > 0 && external > 0)
+        val ledger = SpaceLedger { SpaceReading(cache, external, null) }
+        var demand = SpaceDemand(maxOf(cache, external) + MIB, MIB)
+        val manager = queue.open(limit = 2)
+        queue.admission = { id -> ledger.reserve(id, demand) }
+        val job = queue.record("RESUMABLE", "storage")
+        queue.onMain { manager.add(job) }
+        queue.await("refused", 40_000) {
+            manager.state.activeJobs.isEmpty() && manager.state.items.singleOrNull()?.record?.phase == JobPhase.INTERRUPTED
+        }
+        val kept = queue.onMain { manager.state.items.single() }
+        assertEquals("TRANSFER_STORAGE", kept.record.reason)
+        assertEquals(0, kept.keptBytes)
+        assertEquals(0, ledger.reservations())
+        assertTrue(queue.history.list().isEmpty())
+        assertEquals(0, queue.rows.size)
+        assertEquals(initialStaging, staging())
+
+        demand = SpaceDemand(MIB, MIB)
+        queue.onMain { manager.resume(job.id) }
+        queue.await("saved", 60_000) { manager.state.activeJobs.isEmpty() && manager.state.history.size == 1 }
+        ledger.release(job.id)
+        val entry = queue.history.list().single()
+        assertEquals(0, pending(Uri.parse(entry.uri)))
+        assertTrue(queue.journal.entries().isEmpty())
+        assertEquals(initialStaging, staging())
+        Log.i(TAG, "Refusal for lack of space PASS free=${cache / MIB} MiB")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pendingRows(stems: List<String>): List<String> = stems.flatMap { stem ->
+        resolver.query(MediaStore.setIncludePending(MediaStore.Downloads.EXTERNAL_CONTENT_URI), arrayOf(DISPLAY_NAME),
+            "$IS_PENDING = 1 AND $DISPLAY_NAME LIKE ?", arrayOf("$stem%"), null)
+            ?.use { buildList { while (it.moveToNext()) add(it.getString(0)) } }.orEmpty()
+    }
+
     private fun bytes(id: String): Long =
         queue.onMain { queue.manager.state.activeJobs.firstOrNull { it.id == id }?.update?.streamProgress?.downloadedBytes } ?: 0L
 
@@ -399,5 +506,6 @@ class ConcurrentDownloadsDeviceTest {
 
     private companion object {
         const val TAG = "DownwindConcurrent"
+        const val MIB = 1024L * 1024
     }
 }

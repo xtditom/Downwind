@@ -57,6 +57,18 @@ class DownloadJournalTest {
     )
 
     @Test
+    fun recoveryTellsTheOrphanCleanUpWhichOtherJobsExist() {
+        val check = FakeCheck()
+        val first = record().copy(phase = JobPhase.PUBLISHING, publishStartedAtSeconds = 1_799_999_500)
+        val second = record().copy(phase = JobPhase.PUBLISHING, publishStartedAtSeconds = 1_799_999_501,
+            displayName = "Downwind-aqz-KE-bpKQ-720p-aac-lc (1).mp4")
+        journal.save(first)
+        journal.save(second)
+        recoverDownloads(journal, check, history, now)
+        assertEquals(setOf(setOf(second.id), setOf(first.id)), check.orphansOthers.toSet())
+    }
+
+    @Test
     fun largeWebmAndOpusRecordsRoundTrip() {
         val large = record().copy(
             format = "2160p60-vp9-opus.webm", displayName = "Downwind-aqz-KE-bpKQ-2160p60-vp9-opus.webm",
@@ -299,6 +311,7 @@ class DownloadJournalTest {
         recoverDownloads(journal, check, history, now)
         kept = checkNotNull(journal.load(unrecorded.id))
         assertEquals(listOf(unrecorded.displayName to 1_799_999_500L), check.orphans)
+        assertEquals(listOf(emptySet<String>()), check.orphansOthers)
         assertEquals(JobPhase.INTERRUPTED, kept.phase)
 
         // An unconfirmed removal keeps the record so a later recovery tries again.
@@ -335,6 +348,7 @@ class DownloadJournalTest {
         val states = mutableMapOf<String, PublicationCheck.State>()
         val removed = mutableListOf<String>()
         val orphans = mutableListOf<Pair<String, Long>>()
+        val orphansOthers = mutableListOf<Set<String>>()
         var removable = true
         var failing: String? = null
 
@@ -349,8 +363,9 @@ class DownloadJournalTest {
             return removable
         }
 
-        override fun removeOrphans(displayName: String, sinceSeconds: Long): Boolean {
+        override fun removeOrphans(displayName: String, sinceSeconds: Long, others: Collection<DownloadRecord>): Boolean {
             orphans += displayName to sinceSeconds
+            orphansOthers += others.mapTo(HashSet()) { it.id }
             return removable
         }
     }

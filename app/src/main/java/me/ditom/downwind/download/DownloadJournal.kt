@@ -96,6 +96,10 @@ internal class DownloadJournal(val root: File) {
     fun entries(): List<Pair<String, DownloadRecord?>> =
         root.listFiles().orEmpty().filter { it.isDirectory }.map { it.name to load(it.name) }
 
+    /** The other jobs' records: the entries a job's publication clean-up must not mistake for its own. */
+    fun others(record: DownloadRecord): List<DownloadRecord> =
+        entries().mapNotNull { it.second }.filter { it.id != record.id }
+
     /** Bytes of this job's streams that are on the device. */
     fun keptBytes(record: DownloadRecord) = record.streams.sumOf { stream ->
         val name = if (stream.completed != null) RetainedJob.MEDIA else RetainedJob.MEDIA + ".part"
@@ -346,16 +350,21 @@ internal interface PublicationCheck {
 
     /**
      * Removes this app's pending entries named for [displayName] (or MediaStore's numbered variant of it)
-     * created since [sinceSeconds]: a publication that died before its entry was recorded.
+     * created since [sinceSeconds]: a publication that died before its entry was recorded. An entry that
+     * [others] (the other jobs) own or are named for is never removed: two jobs publishing at once can have names
+     * that look like numbered variants of each other ("Song.mp4" and "Song (1).mp4"). If the name is ambiguous the
+     * entry stays; Android removes an abandoned pending entry itself.
      */
-    fun removeOrphans(displayName: String, sinceSeconds: Long): Boolean
+    fun removeOrphans(displayName: String, sinceSeconds: Long, others: Collection<DownloadRecord>): Boolean
 }
 
 /**
  * Removes the job's pending Downloads entry, if it recorded or named one. Committed entries are never
  * touched. Returns the record without publication state, or null when removal could not be confirmed.
  */
-internal fun removePublication(check: PublicationCheck, record: DownloadRecord): DownloadRecord? {
+internal fun removePublication(
+    check: PublicationCheck, record: DownloadRecord, others: Collection<DownloadRecord> = emptyList(),
+): DownloadRecord? {
     val uri = record.pendingUri
     val removed = when {
         uri != null -> when (check.state(uri, record.outputBytes, record.outputSha256)) {
@@ -363,7 +372,7 @@ internal fun removePublication(check: PublicationCheck, record: DownloadRecord):
             PublicationCheck.State.Unknown -> false
             else -> true
         }
-        record.publishStartedAtSeconds != null -> check.removeOrphans(record.displayName, record.publishStartedAtSeconds)
+        record.publishStartedAtSeconds != null -> check.removeOrphans(record.displayName, record.publishStartedAtSeconds, others)
         else -> true
     }
     return if (removed) record.withoutPublication() else null
@@ -401,7 +410,7 @@ internal fun recoverDownloads(
             if (state != PublicationCheck.State.Unknown &&
                 (record.pendingUri != null || record.publishStartedAtSeconds != null)
             ) {
-                next = removePublication(check, record) ?: next
+                next = removePublication(check, record, journal.others(record)) ?: next
             }
             next = when (next.phase) {
                 JobPhase.CANCELLING -> journal.releaseData(next).copy(phase = JobPhase.CANCELLED, reason = null,

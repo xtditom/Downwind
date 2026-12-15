@@ -122,7 +122,7 @@ internal class RetainedJob(
         }
         val record = handle.record()
         val cancelled = handle.isCancelling() || outcome is DownloadOutcome.Cancelled
-        val released = journal.releaseData(removePublication(check, record) ?: record.withoutEntry())
+        val released = journal.releaseData(removePublication(check, record, journal.others(record)) ?: record.withoutEntry())
         try {
             handle.settle {
                 released.copy(phase = if (cancelled) JobPhase.CANCELLED else JobPhase.FAILED,
