@@ -93,7 +93,6 @@ internal fun LicensesScreen(activity: ComponentActivity) {
         SettingsGroup(stringResource(R.string.licenses_unreviewed_title)) {
             Hint(stringResource(R.string.licenses_unreviewed_intro))
             InfoPanel(gap = Downwind.spacing.m) {
-                Unreviewed(R.string.licenses_unreviewed_androidx_name, R.string.licenses_unreviewed_androidx)
                 Unreviewed(R.string.licenses_unreviewed_logo_name, R.string.licenses_unreviewed_logo)
             }
         }
@@ -101,7 +100,7 @@ internal fun LicensesScreen(activity: ComponentActivity) {
 }
 
 /** The number of areas listed under "Not yet reviewed". */
-private const val UNREVIEWED = 2
+private const val UNREVIEWED = 1
 
 @Composable
 private fun Unreviewed(name: Int, text: Int) {

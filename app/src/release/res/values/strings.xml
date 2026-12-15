@@ -574,17 +574,24 @@
     <string name="engine_recovery_not_needed">Not available now. The bundled engine is in use, so there is no installed update to go back from.</string>
 
     <!-- About -->
-    <string name="about_status">Unpublished prototype.</string>
+    <string name="about_status">Alpha release.</string>
+    <string name="about_released">Released %1$s</string>
+    <string name="alpha_title">Downwind is in Alpha</string>
+    <string name="alpha_intro">It already downloads videos, but expect bugs, rough edges and missing features. Problems can be reported on the project page, which you can open from About.</string>
+    <string name="alpha_data">Downloading and processing happen on your phone. Downwind has no account, ads or analytics. It contacts YouTube and Google\'s video servers to find and fetch the videos you choose and their pictures, and GitHub only when you check for or install an engine update.</string>
+    <string name="alpha_rights">Download only videos you are allowed to.</string>
+    <string name="alpha_more">The details are under Privacy Policy and Licenses in About.</string>
+    <string name="alpha_accept">I understand</string>
     <string name="about_summary">Downloads and processes media on this device. Download only videos you are allowed to.</string>
     <string name="about_group_transparency">Transparency</string>
     <string name="about_group_project">Project</string>
-    <string name="about_privacy_status">Provisional</string>
+    <string name="about_privacy_status">Alpha</string>
     <string name="about_licenses_status">Review in progress</string>
-    <string name="about_license_status">Not selected</string>
+    <string name="about_license_status">GPL-3.0-or-later</string>
     <string name="about_source_description">%1$s, %2$s, opens in your browser</string>
     <string name="about_privacy">Privacy Policy</string>
     <string name="about_license">Licenses</string>
-    <string name="about_license_text">No final project license has been selected. GPL-3.0 remains proposed, pending a review of the dependencies. Third-party notices are not complete.</string>
+    <string name="about_license_text">Downwind is free software under the GNU General Public License, version 3 or later, and comes with no warranty. The components it bundles keep their own licenses, listed on the Licenses page. The Downwind name and logo are project branding, separate from the software license.</string>
     <string name="about_source">Source code</string>
     <string name="about_no_browser">No app could open the link.</string>
 
@@ -749,13 +756,13 @@
     <string name="about_license_heading">Project license</string>
     <string name="about_privacy_hint">What the app does with data.</string>
     <string name="about_licenses_hint">The components bundled with the app and their licenses.</string>
-    <string name="privacy_banner">This is a provisional summary of what the app does with data. No formal privacy policy has been published yet.</string>
+    <string name="privacy_banner">This page summarizes what the app does with data. The full Privacy Policy is in the project repository. Both describe this Alpha version.</string>
     <string name="privacy_device_title">On this device</string>
     <string name="privacy_device_text">Downloading and processing happen on this device. There is no account, advertising, analytics or Downwind server. A diagnostic report is made only when you ask, is shown to you in full, and goes nowhere unless you copy or share it.</string>
     <string name="privacy_network_title">Network connections</string>
-    <string name="privacy_network_intro">The app connects only for what you ask. These are the places it contacts:</string>
-    <string name="document_in_development">In development</string>
-    <string name="document_provisional">Provisional summary</string>
+    <string name="privacy_network_intro">The app connects only for what you ask, and only to these services and the servers they use. Your phone\'s network sees the connections, and each service sees your IP address.</string>
+    <string name="document_in_development">Alpha</string>
+    <string name="document_provisional">Version-specific</string>
     <string name="privacy_dest_youtube">YouTube</string>
     <string name="privacy_dest_images">i.ytimg.com</string>
     <string name="privacy_dest_github">GitHub</string>
@@ -768,9 +775,10 @@
     <string name="privacy_control_images_text">Turn off video pictures (Show thumbnails) in Settings, under Experience, and no picture is requested.</string>
     <string name="privacy_control_engine">Engine updates</string>
     <string name="privacy_control_engine_text">The app contacts GitHub for an engine update when you tap Check or Install and, only if you turn it on in Settings, under Engine, at most once a day when you open Downwind. It never installs an update by itself.</string>
-    <string name="privacy_net_youtube">To read a video\'s information and download its media. YouTube sees these requests.</string>
-    <string name="privacy_net_images">YouTube\'s image server, to show a video\'s picture.</string>
-    <string name="privacy_net_github">When you check for or download an engine update, or on opening the app if you turned that check on.</string>
+    <string name="privacy_net_youtube">youtube.com and Google\'s video servers (googlevideo.com), to read a video\'s information, run YouTube\'s player script and download the media. YouTube and Google see which video you ask for. No account is used and no cookies are imported.</string>
+
+    <string name="privacy_net_images">YouTube\'s image server, to show a video\'s picture. The Show thumbnails switch turns this off.</string>
+    <string name="privacy_net_github">github.com and GitHub\'s release-file servers, only when you check for or download an engine update, or on opening the app if you turned that check on.</string>
     <string name="privacy_stored_title">Storage and backups</string>
     <string name="privacy_stored_settings">Your settings, which Android may include in its backups.</string>
     <string name="privacy_stored_queue">The queue, the history and data kept for a paused download, on this device only. They are not backed up.</string>
@@ -778,13 +786,12 @@
     <string name="privacy_stored_files">Downloaded files, in %1$s. Removing a history record does not delete the file.</string>
     <string name="privacy_document_missing">A formal privacy policy document has not been published yet.</string>
     <string name="privacy_open_document">Read the full document</string>
-    <string name="licenses_banner">This records what the project knows today. The review of notices is not finished.</string>
+    <string name="licenses_banner">Every bundled component is listed with its license. The comparison of each text with its upstream source is still being completed.</string>
     <string name="licenses_review_status">Review in progress</string>
     <string name="licenses_summary">Bundled components: %1$d. With the license text included in the app: %2$d. Areas not yet reviewed: %3$d.</string>
     <string name="licenses_text_included">License text included</string>
     <string name="licenses_text_missing">Text not bundled</string>
     <string name="licenses_unreviewed_intro">These are not yet reviewed, so no license or notice is claimed for them.</string>
-    <string name="licenses_unreviewed_androidx_name">AndroidX and Jetpack Compose</string>
     <string name="licenses_unreviewed_logo_name">Downwind logo</string>
     <string name="licenses_unresolved">Unresolved</string>
     <string name="licenses_components_title">Bundled components</string>
@@ -793,8 +800,7 @@
     <string name="licenses_loading">Reading the text…</string>
     <string name="licenses_read_failed">The text could not be read.</string>
     <string name="licenses_unreviewed_title">Not yet reviewed</string>
-    <string name="licenses_unreviewed_androidx">The libraries are bundled, but their licenses and notices have not been reviewed or listed here.</string>
-    <string name="licenses_unreviewed_logo">Its authorship and license are not recorded.</string>
+    <string name="licenses_unreviewed_logo">Generated by an AI tool from the project owner\'s own concept. It may not be protected by copyright, so no license is claimed for it, and it is not covered by the software license.</string>
     <string name="licenses_open_document">Read the full document</string>
 
     <!-- Home and engine messages -->

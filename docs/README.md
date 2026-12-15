@@ -14,7 +14,8 @@ These describe the project as it is. Update them as milestones change the facts.
 | [DESIGN_SYSTEM](DESIGN_SYSTEM.md) | Profiles, navigation and screen behaviour; what is approved, provisional, deferred and undecided |
 | [ROADMAP](ROADMAP.md) | Milestones, their state and acceptance criteria |
 | [TESTING](TESTING.md) | Build, test and device procedures |
-| [RELEASE_ENGINE](RELEASE_ENGINE.md) | Release build, open blockers and owner decisions, component pins |
+| [RELEASE_ENGINE](RELEASE_ENGINE.md) | Release build, open blockers and owner decisions, component pins, versioning |
+| [RELEASE_SIGNING](RELEASE_SIGNING.md) | Release key scheme, custody and the signing script procedure |
 | [AGENTS](../AGENTS.md) | Working rules and what needs owner approval |
 
 ## Subsystem references

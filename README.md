@@ -2,7 +2,14 @@
 
 **Downwind** is a native Android app by **xtditom** for saving individual public YouTube videos as video or audio. It processes media on your device and saves the finished files to `Download/Downwind`. The project is non-commercial, with no ads, accounts, Downwind backend, analytics or hidden telemetry.
 
-> **In development.** There is no public APK yet. The downloader is available in the internal test build. See the [current checkpoint](docs/STATUS.md) for what has been tested and the [release blockers](docs/BACKLOG.md#rb--release-blockers) for what remains.
+> **Alpha.** The first public Alpha is being prepared and is **not published yet**. It works, but expect bugs, rough edges and missing features. See the [current checkpoint](docs/STATUS.md), the [known gaps](docs/BACKLOG.md#vg--verification-gaps) and the [release blockers](docs/BACKLOG.md#rb--release-blockers).
+
+## Install (when the Alpha is published)
+
+1. Download the `arm64-v8a` APK and `SHA256SUMS.txt` from the GitHub release marked **Pre-release**. Check the APK against the checksum and compare the signing certificate fingerprint shown in the release notes.
+2. Allow your browser or file manager to install apps, open the APK and confirm.
+3. **Builds signed with the development key cannot be updated to the release-signed app.** If you installed an earlier test build, Android asks you to uninstall it first, and its settings and History are lost. Files already saved in `Download/Downwind` stay.
+4. Updates are installed by hand from the releases page. The app does not check for its own updates; its download-engine updates are a separate, optional feature.
 
 ## Using Downwind
 
@@ -15,7 +22,7 @@ The three [experience profiles](docs/DESIGN_SYSTEM.md#experience-profile-philoso
 
 ## Android support
 
-Downwind targets **Android 10 and later (API 29+)** on **64-bit ARM (`arm64-v8a`)**. Device testing so far covers Android 13 on 4 KB memory pages. Running the download engine on Android 10 and testing on a device with 16 KB pages remain open.
+Downwind targets **Android 10 and later (API 29+)** on **64-bit ARM (`arm64-v8a`)** only. **Verified:** one Android 13 phone with 4 KB memory pages. **Not verified, so not claimed as supported:** Android 10 to 12, Android 14 and later (including the foreground-service limits and Android 17's native-library rule), devices with 16 KB memory pages (the packaging passes the static check only), TalkBack and other vendors' phones. Other known gaps: YouTube's `sig` challenge, very long downloads and expired media links have not been exercised ([list](docs/BACKLOG.md#vg--verification-gaps)).
 
 ## Building locally
 
@@ -46,4 +53,4 @@ The Android app label is **Downwind**. The [longer public name](docs/REQUIREMENT
 
 The project owner directs development and approves milestones. AI assists with planning, coding and documentation under the [project instructions](AGENTS.md).
 
-No project license has been selected. GPL-3.0 is proposed pending review of dependency licenses and distribution obligations.
+Downwind is licensed under the **GNU General Public License, version 3 or later** ([LICENSE](LICENSE)), which grants the right to modify, build and redistribute the software and its source. Third-party components keep their own licenses ([notices, desk review and source references](THIRD_PARTY_NOTICES.md)). The Downwind name and logo are project branding; the logo is AI-generated from the owner's own concept, the project claims no copyright or license over it, and this never restricts the GPL: a modified version may replace it. See the [Privacy Policy](PRIVACY.md) and the [changelog](CHANGELOG.md). Version names follow `YY.MM.DD-stage.revision` with a hexadecimal month and day ([rules](docs/RELEASE_ENGINE.md#versioning)).

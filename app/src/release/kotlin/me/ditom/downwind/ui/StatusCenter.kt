@@ -59,6 +59,7 @@ import me.ditom.downwind.R
 import me.ditom.downwind.presentation.CheckOutcome
 import me.ditom.downwind.presentation.IssueKind
 import me.ditom.downwind.presentation.MotionLevel
+import me.ditom.downwind.presentation.ReleaseVersion
 import me.ditom.downwind.presentation.NetworkKind
 import me.ditom.downwind.presentation.StatusComponent
 import me.ditom.downwind.presentation.StatusDestination
@@ -325,6 +326,13 @@ private val StatusRow.icon
 @Composable
 internal fun rememberVersion(activity: ComponentActivity): String = androidx.compose.runtime.remember(activity) {
     activity.packageManager.getPackageInfo(activity.packageName, 0).let { "${it.versionName} (${it.longVersionCode})" }
+}
+
+/** The release date written in the version name, in the person's own date format; null when the name has none. */
+@Composable
+internal fun rememberReleaseDate(activity: ComponentActivity): String? = androidx.compose.runtime.remember(activity) {
+    ReleaseVersion.parse(activity.packageManager.getPackageInfo(activity.packageName, 0).versionName)
+        ?.date?.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG))
 }
 
 internal fun openConnectivity(activity: ComponentActivity) {

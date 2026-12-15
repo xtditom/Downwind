@@ -27,8 +27,9 @@ android {
         applicationId = "me.ditom.downwind"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        // One source for both values: gradle.properties (rules in docs/RELEASE_ENGINE.md#versioning).
+        versionCode = providers.gradleProperty("downwindVersionCode").get().toInt()
+        versionName = providers.gradleProperty("downwindVersionName").get()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -10,6 +10,14 @@
 .DS_Store
 /build
 /.native-work/
+
+# Signing material must never be committed (docs/RELEASE_SIGNING.md)
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.pem
+*.key
 /captures
 .externalNativeBuild
 .cxx

@@ -7,6 +7,7 @@ package me.ditom.downwind.ui
  */
 internal object DocumentLinks {
     const val REPOSITORY = "https://github.com/xtditom/Downwind"
-    val privacyPolicy: String? = null
+    /** The Privacy Policy in the repository (`PRIVACY.md`); it exists from the first public Alpha. */
+    val privacyPolicy: String? = "$REPOSITORY/blob/main/PRIVACY.md"
     val licenses: String? = null
 }

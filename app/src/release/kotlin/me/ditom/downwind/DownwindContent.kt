@@ -116,6 +116,8 @@ import me.ditom.downwind.ui.StatusButton
 import me.ditom.downwind.ui.IssuesDialog
 import me.ditom.downwind.ui.StatusDialog
 import me.ditom.downwind.ui.openConnectivity
+import me.ditom.downwind.presentation.AlphaNotice
+import me.ditom.downwind.ui.AlphaNoticeScreen
 import me.ditom.downwind.ui.WelcomeScreen
 import me.ditom.downwind.ui.components.LocalHaptics
 import me.ditom.downwind.ui.components.LocalThumbnailsEnabled
@@ -173,7 +175,9 @@ internal fun DownwindContent(activity: ComponentActivity) {
         LocalHaptics provides rememberHaptics(preferences.haptics),
         LocalThumbnailsEnabled provides preferences.thumbnails,
     ) {
-        if (preferences.profile == null) WelcomeScreen { preferences.profile = it }
+        // The Alpha acknowledgement comes first and only once; the profile choice follows on a fresh installation.
+        if (AlphaNotice.due(preferences.alphaNoticeAccepted)) AlphaNoticeScreen { preferences.alphaNoticeAccepted = AlphaNotice.CURRENT }
+        else if (preferences.profile == null) WelcomeScreen { preferences.profile = it }
         else Shell(activity, shell, home, library, preferences)
     }
 }

@@ -1,11 +1,26 @@
 # Changelog
 
-Nothing has been released. Release notes start with the first release; until then the [status history](docs/STATUS_HISTORY.md) records what was built.
+Version names follow `YY.MM.DD-stage.revision` (month and day in hexadecimal; [rules](docs/RELEASE_ENGINE.md#versioning)). Android orders releases by version code, not by name. Earlier development history is in the [status history](docs/STATUS_HISTORY.md).
 
-## Unreleased
+## Unreleased: first public Alpha (candidate 26.0c.0f-alpha.1, version code 2)
 
-### 2026-12-03 · Phase 1.1 project foundation
+Not published. The version date and revision are set on the day of release.
+
+### What the app does
+
+- Saves a single public YouTube video as video or audio on your phone, from a pasted or shared link, to `Download/Downwind`. Everything is processed on the device; there is no account, advertising, analytics or Downwind server.
+- A download queue with pause, resume and cancel, one download at a time or two by preference, a History, and notifications that keep downloads running in the background.
+- Quality, frame rate and format choices, with three experience profiles (Simple, Advanced, Full), light, dark and OLED themes, accent colours and an optional daily engine update check.
+- Support & Diagnostics with a report you review before sharing; in-app Privacy Policy and Licenses.
+
+### Alpha notes
+
+- A one-time Alpha acknowledgement appears before first use.
+- Licensed under GPL-3.0-or-later; see [PRIVACY.md](PRIVACY.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Stabilization: another job's pending file can no longer be removed by a clean-up after a restart; smaller packaging (about 2.5 %).
+- **Known limits:** verified on one Android 13 phone only; Android 10 to 12, 14 and later, 16 KB-page devices, TalkBack and other vendors are unverified; YouTube's `sig` challenge, very long downloads and expired media links were not exercised. The first release-signed build cannot update a development-signed install (uninstall first).
+
+## 2026-12-03 · Phase 1.1 project foundation
 
 - Added project documentation covering phase boundaries, requirements, proposed architecture, acceptance criteria, verification and development instructions.
-- Inspected the existing Gradle configuration, application template, manifest, tests and debug APK at the foundation checkpoint. Recorded the owner's prior build, install and launch verification for baseline commit `34a7256`.
-- Engine integration, downloader functionality, custom themes, app updates and licensing decisions are tracked as future work.
+- Engine integration, downloader functionality, custom themes, app updates and licensing decisions were tracked as future work.

@@ -58,12 +58,27 @@ internal object Notices {
         ),
         Notice(
             "certifi", "2026.11.20", "MPL-2.0", "MPL-2.0, as declared in the bundled package",
-            listOf(NoticeText("LICENSE", NoticeSource.Wheel("certifi-2026.11.20.dist-info/licenses/LICENSE"))),
+            listOf(
+                NoticeText("LICENSE", NoticeSource.Wheel("certifi-2026.11.20.dist-info/licenses/LICENSE")),
+                NoticeText("MPL-2.0", NoticeSource.Asset("licenses/MPL-2.0.txt")),
+            ),
         ),
         Notice(
             "Manrope (font, Latin subset)", null, "OFL-1.1", "SIL Open Font License 1.1",
             listOf(NoticeText("OFL.txt", NoticeSource.Asset("licenses/Manrope-OFL.txt"))),
         ),
-        Notice("Material Symbols (four icons)", null, "Apache-2.0", "Apache License 2.0, Copyright Google LLC. The license text is not bundled yet."),
+        Notice(
+            "AndroidX, Jetpack Compose, Kotlin and Guava", null, "Apache-2.0",
+            "Apache License 2.0, as declared in each library's package description; the AndroidX libraries carry the same text in their archives",
+            listOf(NoticeText("Apache-2.0", NoticeSource.Asset("licenses/Apache-2.0.txt"))),
+        ),
+        Notice(
+            "Checker Framework annotations", null, "MIT", "MIT License, as carried in the library archive (annotations only)",
+            listOf(NoticeText("LICENSE", NoticeSource.Asset("licenses/CheckerFramework-MIT.txt"))),
+        ),
+        Notice(
+            "Material Symbols (four icons)", null, "Apache-2.0", "Apache License 2.0, Copyright Google LLC",
+            listOf(NoticeText("Apache-2.0", NoticeSource.Asset("licenses/Apache-2.0.txt"))),
+        ),
     )
 }

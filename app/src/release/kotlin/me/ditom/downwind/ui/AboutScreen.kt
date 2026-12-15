@@ -92,6 +92,7 @@ internal fun AboutScreen(
     DocumentPage(stringResource(R.string.nav_about), scroll) {
         IdentityHeader(
             version = rememberVersion(activity),
+            released = rememberReleaseDate(activity),
             modifier = Modifier.onGloballyPositioned { headerY = it.positionInWindow().y },
         )
         SettingsGroup(stringResource(R.string.about_group_transparency)) {
@@ -149,7 +150,7 @@ internal fun AboutScreen(
  * faint enough that the text keeps its contrast over them.
  */
 @Composable
-private fun IdentityHeader(version: String, modifier: Modifier = Modifier) {
+private fun IdentityHeader(version: String, released: String?, modifier: Modifier = Modifier) {
     val spacing = Downwind.spacing
     val brand = stringResource(R.string.brand_wordmark)
     val product = stringResource(R.string.product_name)
@@ -176,6 +177,7 @@ private fun IdentityHeader(version: String, modifier: Modifier = Modifier) {
             PillRow {
                 TextPill(stringResource(R.string.extras_version, version))
                 TextPill(stringResource(R.string.about_status).trimEnd('.'))
+                if (released != null) TextPill(stringResource(R.string.about_released, released))
             }
             Text(stringResource(R.string.about_summary), style = MaterialTheme.typography.bodyMedium)
         }

@@ -3,6 +3,7 @@ package me.ditom.downwind
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
@@ -58,6 +59,7 @@ internal enum class MotionChoice {
 internal class AppPreferences(private val stored: SharedPreferences) {
     private var appearanceState by mutableStateOf(Appearance.read(Reader(stored)))
     private var profileState by mutableStateOf(ExperienceProfile.parse(stored.getString(PROFILE, null)))
+    private var alphaNoticeState by mutableIntStateOf(stored.getInt(ALPHA_NOTICE, 0))
     private var presentationState by mutableStateOf(
         Reader(stored).let { QualityPresentation.parse(it.string(PRESENTATION), it.string(LEGACY_TERMINOLOGY)) },
     )
@@ -208,6 +210,17 @@ internal class AppPreferences(private val stored: SharedPreferences) {
         get() = appearanceState.theme
         set(value) = changeAppearance { it.copy(theme = value) }
 
+    /**
+     * The number of the Alpha notice wording the person accepted, 0 before any. No reset clears it: it is a record of
+     * what was acknowledged, not a setting ([me.ditom.downwind.presentation.AlphaNotice]).
+     */
+    var alphaNoticeAccepted: Int
+        get() = alphaNoticeState
+        set(value) {
+            alphaNoticeState = value
+            stored.edit { putInt(ALPHA_NOTICE, value) }
+        }
+
     /** Null until the user picks one on the welcome screen. */
     var profile: ExperienceProfile?
         get() = profileState
@@ -285,6 +298,7 @@ internal class AppPreferences(private val stored: SharedPreferences) {
     companion object {
         const val FILE = "preferences"
         private const val PROFILE = "profile"
+        private const val ALPHA_NOTICE = "alphaNoticeAccepted"
         private const val PRESENTATION = "quality_presentation"
         /** The earlier Quality names setting, only read to migrate it. */
         private const val LEGACY_TERMINOLOGY = "terminology"
