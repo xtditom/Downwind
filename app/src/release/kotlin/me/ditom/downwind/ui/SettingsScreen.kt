@@ -1,6 +1,7 @@
 package me.ditom.downwind.ui
 
 import android.os.Build
+import androidx.activity.ComponentActivity
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -35,7 +36,9 @@ import me.ditom.downwind.MediaKindChoice
 import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.MotionChoice
 import me.ditom.downwind.R
+import me.ditom.downwind.presentation.NetworkSnapshot
 import me.ditom.downwind.presentation.SettingsCategory
+import me.ditom.downwind.presentation.StatusReport
 import me.ditom.downwind.ThemeChoice
 import me.ditom.downwind.presentation.DirectoryLine
 import me.ditom.downwind.presentation.animates
@@ -109,6 +112,7 @@ internal fun SettingsScreen(
     model: EngineViewModel, preferences: AppPreferences, page: SettingsCategory?, onOpen: (SettingsCategory) -> Unit,
     resetFor: SettingsCategory?, onResetClosed: () -> Unit,
     library: LibraryViewModel, onOpenQueue: () -> Unit, onTextSizeChanged: () -> Unit,
+    activity: ComponentActivity, status: StatusReport, network: NetworkSnapshot,
 ) {
     // Reads the engine's local files only; nothing here checks for an update or touches the network.
     LaunchedEffect(model) { model.refresh() }
@@ -129,7 +133,7 @@ internal fun SettingsScreen(
                 ExperienceSettings(preferences, resetFor == SettingsCategory.EXPERIENCE, onResetClosed)
             SettingsCategory.FILES -> FilesSettings(preferences, library, onOpenQueue)
             SettingsCategory.ENGINE -> EngineSettings(model, preferences)
-            SettingsCategory.SUPPORT -> SupportSettings()
+            SettingsCategory.SUPPORT -> SupportSettings(activity, model, preferences, status, network, onOpen, onOpenQueue)
         }
     }
 }
@@ -209,7 +213,7 @@ private fun summary(category: SettingsCategory, model: EngineViewModel, preferen
             }
         }
         SettingsCategory.FILES -> MediaPublisher.FOLDER
-        SettingsCategory.SUPPORT -> stringResource(R.string.support_in_development)
+        SettingsCategory.SUPPORT -> stringResource(R.string.support_summary)
     }
 
 internal fun ThemeChoice.nameRes() = when (this) {

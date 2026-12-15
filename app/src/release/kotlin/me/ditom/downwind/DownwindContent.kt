@@ -458,6 +458,7 @@ private fun Shell(
                                             onOpenQueue = openQueue,
                                             // The activity reads the size as it is built, so it is built again.
                                             onTextSizeChanged = activity::recreate,
+                                            activity = activity, status = report, network = connectivity.snapshot,
                                         )
                                     Overlay.ABOUT.name -> AboutScreen(
                                         activity, shell.section, shell::sectionShown,

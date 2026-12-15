@@ -72,6 +72,13 @@ A preference decides only what is selected when a listing arrives ([`preferredCh
 - **Then frame rate, then file format**, within that height: the highest rate, or with Standard the one at 30 or lower, else the lowest; a file format only among the variants of that height and rate. The tie-break is playable, Recommended, codec, audio, so a playable variant wins even with the switch off and the result never depends on the engine's order ([tests](../app/src/test/java/me/ditom/downwind/FormatPreferenceTest.kt), including a seeded property test over random listings).
 - Audio only: M4A means AAC-LC then HE-AAC, OGG means Opus, otherwise the earlier default. The audio preference never changes the audio paired with a video.
 
+## Support and diagnostics
+
+Settings > Support & Diagnostics reads local state on request and sends nothing ([design](DESIGN_SYSTEM.md#support--diagnostics)). Three boundaries keep it from touching the download path:
+- **The report has no access to personal content.** `renderReport` takes a `DiagnosticFacts` of enums, booleans, bounded numbers and four version strings. The only place a stored job is read for support is `journalFacts`, which keeps its phase, failure code and time; `parseReason` recognises the code against the failure enums and anything else becomes `OTHER`. The presentation files import no download, history, storage or Android type. Privacy therefore rests on where the data comes from; the alphabet filter and the size cap are a second line.
+- **Look-up failures are not persisted.** `LastLookup` holds the last `ListingFailure` category and a time in one `@Volatile` field, set when Home shows a failed check and cleared by a successful one. It is lost with the process and never holds a link, title or message. A saved history needs a retention design and approval ([IMP-25](BACKLOG.md#imp--improvements-and-deferred-features)).
+- **Android's answers are asked, never changed.** Notifications, battery optimisation, background restriction, the app's standby bucket and free space are read with calls that need no permission; the actions open Android's screens. The app never asks for a battery-optimisation exemption (a restricted permission) and cannot see vendor freezers.
+
 ## Download flow and files
 
 The UI sends a request to the coordinator. The coordinator claims the active job and gives the engine a private working directory. The engine reports progress and writes its result locally. The coordinator asks storage to publish the finished file and then reports success. Use an unknown-progress state when the engine cannot provide a reliable percentage. Keep cancellation and failure distinct, and define cancellation behavior at the point where the finished file becomes visible.

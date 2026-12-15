@@ -194,8 +194,13 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
     private fun show(result: ListingResult) {
         lookup = when (result) {
             ListingResult.Cancelled -> Lookup.Idle
-            is ListingResult.Failed -> Lookup.Failed(result.reason.message(app), canRetryLookup(result.reason))
+            is ListingResult.Failed -> {
+                // The category only, in memory, for Support & Diagnostics; never the link or the message.
+                LastLookup.failed(result.reason)
+                Lookup.Failed(result.reason.message(app), canRetryLookup(result.reason))
+            }
             is ListingResult.Found -> {
+                LastLookup.succeeded()
                 // Chosen once, when the listing arrives. A profile change never reselects.
                 lastVideo = null
                 lastAudio = null

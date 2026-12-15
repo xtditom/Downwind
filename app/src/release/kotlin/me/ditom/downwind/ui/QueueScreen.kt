@@ -327,7 +327,7 @@ private val QueueAction.label
         QueueAction.DOWN -> R.string.action_down
     }
 
-private val NextStep.text
+internal val NextStep.text
     get() = when (this) {
         NextStep.RESUME -> R.string.next_resume
         NextStep.FREE_SPACE_RESUME -> R.string.next_free_space_resume
