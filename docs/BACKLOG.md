@@ -35,19 +35,19 @@ Priority columns count the rows still in the register (not the closed ones). A "
 
 | Category | Registered | Closed | Open or partly addressed | Proposed | Deferred | P0 | P1 | P2 | P3 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| RB release blockers | 10 | 2 | 8 | 0 | 0 | 4 | 3 | 1 | 0 |
+| RB release blockers | 10 | 3 | 7 | 0 | 0 | 3 | 3 | 1 | 0 |
 | DEF unresolved defects | 13 | 8 | 5 | 0 | 0 | 0 | 1 | 2 | 2 |
 | VG verification gaps | 38 | 2 | 36 | 0 | 0 | 0 | 3 | 17 | 16 |
 | IMP improvements and deferred features | 33 | 3 | 1 | 2 | 27 | 0 | 0 | 3 | 27 |
 | TD technical debt | 11 | 1 | 10 | 0 | 0 | 0 | 0 | 4 | 6 |
 | DEC pending owner decisions | 25 | 16 | 1 | 8 | 0 | 0 | 3 | 4 | 2 |
-| **All** | **130** | **32** | **61** | **10** | **27** | **4** | **10** | **31** | **53** |
+| **All** | **130** | **33** | **60** | **10** | **27** | **3** | **10** | **31** | **53** |
 
 ## Important items that deserve earlier attention
 
 1. **RB-04 to RB-07, pre-Beta device runs.** The Alpha rests on a translated emulator for Android 17 and on static checks for Android 10 and 16 KB pages ([DEC-25](#closed)). Real ARM64 devices are needed before Beta.
 2. **The logo licence (RB-03, DEC-03)** is closed: the owner approved the wording on December 18, 2026.
-3. **RB-01, the first signing run.** The key exists since December 18, 2026; no APK has been signed with it. `internal` is signed with the debug key, so a release-signed build cannot update a test install in place.
+3. **RB-01, release signing,** is closed: the first release APK was signed and verified on December 18, 2026. `internal` is signed with the debug key, so a release-signed build cannot update a test install in place.
 4. **RB-09 and VG-25, preservation of the build inputs.** The four CI archives exist nowhere else (the CI artifacts expired after 3 days). The owner reports that the three archives are synchronized to Google Drive ([BUILD_INPUTS](BUILD_INPUTS.md#backup-to-google-drive)). Until one of them has been restored from Drive on a clean location (VG-25), the cloud copy is unproven, and the fresh-clone build is still not run.
 5. **DEF-01, the vanished History entry.** It is possible data loss with no cause found. A local, private event log now records additions and removals; if it recurs, restart the app and read the `history` lines in logcat before anything else.
 6. **VG-09, the instrumented device suite.** The publication, queue, recovery, saved-file, postprocessing, multistream and coordinator tests ran on December 13, 2026 in a separate fixture app, without touching the owner's installation. The engine, transfer and background tests have still not run since 1.2E.28.
@@ -71,7 +71,6 @@ Detail and wording of each blocker: [release engine](RELEASE_ENGINE.md#open-bloc
 
 | ID | Title | Pri | State | Target | Dependencies and approvals | Evidence | Closure |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| RB-01 | Release signing. The procedure, custody rules and `tools/release/Release-Alpha.ps1` are written ([RELEASE_SIGNING](RELEASE_SIGNING.md)) and were rehearsed with the debug key. *December 18, 2026:* the owner created the permanent key, made two encrypted backups and verified a recovery (one backup is not offline, [VG-38](#vg--verification-gaps)). **Still open:** the first signing run and the record of the certificate fingerprint | P0 | **Partly addressed** | Release prep | DEC-01. The signing run needs owner approval | [RELEASE_SIGNING](RELEASE_SIGNING.md), [STATUS](STATUS.md) | |
 | RB-04 | Real engine never run on Android 10 (API 29); only the refusal path ran, on x86_64. *December 18, 2026:* no ARM64 Android 10 device and the x86_64 host cannot run one. **Static** check only: all 67 native files ask for nothing newer than API 29. Accepted as an Alpha limitation ([DEC-25](#closed)) | P0 | **Partly addressed** (static only) | **Before Beta** | An ARM64 Android 10 device (DEC-13) | [release engine](RELEASE_ENGINE.md#alpha-compatibility-verification-december-18-2026) | |
 | RB-05 | 16 KB page size. *December 18, 2026:* static check passes, and the release build ran on a **translated ARM64 emulator** (Android 17) with compatibility mode set to `fatal`. That image presents 16 KB pages over a 4 KB x86_64 kernel, so it is **not** a genuine 16 KB runtime run. Accepted as an Alpha limitation ([DEC-25](#closed)). Required for release ([AGENTS](../AGENTS.md#engineering)) | P0 | **Partly addressed** (static and emulated) | **Before Beta** | A 16 KB ARM64 device (DEC-13) | [release engine](RELEASE_ENGINE.md#alpha-compatibility-verification-december-18-2026) | |
 | RB-06 | Android 14 and later: background downloads and foreground-service limits, including the Android 15 limit. *December 18, 2026:* **passed for the Alpha** on a translated ARM64 emulator, Android 17: background service tests and the time-limit path (interrupted, data kept, service stopped without a crash, resume completes). Not run: Android 14 to 16, any physical Android 14+ device, the screen-off case, and byte reuse on resume (the offline fixture restarts the stream) | P1 | **Partly addressed** (emulator) | Before Beta | A physical Android 14+ device (DEC-13) | [release engine](RELEASE_ENGINE.md#alpha-compatibility-verification-december-18-2026), [downloads](DOWNLOAD_CAPABILITIES.md#not-verified) | |
@@ -223,6 +222,7 @@ Items that appear as open in an earlier checkpoint and were closed or superseded
 
 | ID | Title | Closed | Evidence and reason |
 | --- | --- | --- | --- |
+| RB-01 | Release signing | Alpha release preparation (December 18, 2026) | The owner ran the signing script with the permanent key; the APK's checksum, certificate, v2 and v3 signatures and contents were verified, and that exact file was checked on a physical phone ([RELEASE_SIGNING](RELEASE_SIGNING.md), [STATUS](STATUS.md)). Custody gap stays open as VG-38 |
 | RB-02 | Licence and notice review | Alpha release preparation (December 18, 2026), owner-approved | Desk review of every bundled component and its source obligations, approved by the owner with the FFmpeg source as a release asset and the Licenses page wording; the full GPL-3.0 text is bundled in the APK and attached to the release, with exact source references ([THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md)). Not legal advice; re-run after any dependency or pin change |
 | RB-03 | Logo authorship and licence | Alpha release preparation (December 18, 2026), owner-approved | The owner approved the final wording: the name and logo are project branding, no copyright or license claim is made, and the GPL is not restricted ([provenance](RELEASE_ENGINE.md#bundled-icons), [release notes](releases/26.0c.12-alpha.1.md)). Rules for forks using the name and logo are a later, separate matter |
 | DEC-03 | Who made the logo and under what licence | Alpha release preparation (December 18, 2026), owner decision | AI-generated from the owner's own concept; no license claimed, kept separate from the software license ([provenance](RELEASE_ENGINE.md#bundled-icons)) |

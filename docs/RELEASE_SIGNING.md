@@ -1,6 +1,13 @@
 # Release signing and key custody
 
-Status: **the permanent key exists; no release has been signed with it yet.** The owner approved permanent local release signing and GitHub pre-release distribution in principle on December 15, 2026 ([DEC-01](BACKLOG.md#dec--decisions)), created the key on **December 18, 2026**, made two encrypted backups and verified a recovery from backup (all reported by the owner; not checked by anyone else, by design). The certificate fingerprint will be recorded here from the first signed APK. The first signing run and publication each still need approval. Claude never creates, reads or stores the key or its passwords: the owner runs the key command and types the passphrase.
+Status: **the permanent key exists and signed the first release APK on December 18, 2026; nothing is published yet.** The owner approved permanent local release signing and GitHub pre-release distribution in principle on December 15, 2026 ([DEC-01](BACKLOG.md#dec--decisions)), created the key on **December 18, 2026**, made two encrypted backups and verified a recovery from backup (all reported by the owner; not checked by anyone else, by design). Publication still needs approval.
+
+**Public certificate** (`CN=Downwind, O=xtditom`, RSA 4096), SHA-256, read from the signed APK with `apksigner`:
+
+`9c11f56ceb3554d3852d26fa0faf1d5838ae8216d8b48bf6b574acb2fd7f0a42`
+
+**First signed APK:** `Downwind-26.0c.12-alpha.1-arm64-v8a.apk`, 19,072,189 B, built from commit `ea79025`, SHA-256 `c02ff3dd2414c55a94fcc2bece34121bcb02780917fa058a7e5eece2b8e8b60b`.
+ Claude never creates, reads or stores the key or its passwords: the owner runs the key command and types the passphrase.
 
 **Interim deviation from the custody rule** (accepted by the owner, December 18, 2026): the two backups are not both offline, so rule 2 below is not yet met. Making the second one offline is tracked as [VG-38](BACKLOG.md#vg--verification-gaps), to be closed before Beta.
 

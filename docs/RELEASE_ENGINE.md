@@ -14,7 +14,7 @@ Status, priority and target of each row are tracked in the [BACKLOG](BACKLOG.md#
 
 | Blocker | State |
 | --- | --- |
-| Release signing | The permanent key exists (created by the owner, December 18, 2026; [RELEASE_SIGNING](RELEASE_SIGNING.md)). No APK has been signed with it (RB-01). |
+| Release signing | The permanent key exists (created by the owner, December 18, 2026; [RELEASE_SIGNING](RELEASE_SIGNING.md)). The first release APK was signed and verified on December 18, 2026 ([closed](BACKLOG.md#closed): RB-01). |
 | Licenses and notices | GPL-3.0-or-later chosen, `LICENSE` added, notices bundled (the libraries built into CPython added December 18, 2026) and a desk review written ([THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md)); it is not legal advice. FFmpeg source ships as a release asset and the full GPL-3.0 text ships in the APK and beside it. The owner approved the review, this arrangement, the Licenses page wording and the logo wording on December 18, 2026 ([closed](BACKLOG.md#closed): RB-02, RB-03). Re-run the review after any dependency or pin change. |
 | Android 10 with the real engine | Static API-29 check only; never run on an ARM64 Android 10 device. Accepted for the Alpha, required before Beta (RB-04). |
 | 16 KB page size | Static check and a translated emulator with emulated 16 KB pages; no real 16 KB run. Accepted for the Alpha, required before Beta (RB-05, [December 18 results](#alpha-compatibility-verification-december-18-2026)). |
@@ -179,5 +179,5 @@ The XT-VM build #10 `libnode.so` is not shipped: Node trusts the code it runs, i
 
 ## Open decisions for the owner
 
-1. The first signing run, the tag and the publication, each on its own approval ([RELEASE_SIGNING](RELEASE_SIGNING.md#release-procedure)).
+1. The tag and the publication, each on its own approval ([RELEASE_SIGNING](RELEASE_SIGNING.md#release-procedure)).
 2. When to pick up CPython 3.14.11 once published.
