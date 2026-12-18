@@ -110,6 +110,38 @@ class BackgroundDownloadDeviceTest {
         assertEquals(initial, staging())
     }
 
+    /**
+     * Android 15 and later limit how long a data-sync foreground service may run. Opt in with
+     * `-e backgroundTimeLimit true` after shortening the limit with
+     * `adb shell device_config put activity_manager data_sync_fgs_timeout_duration 5000`.
+     */
+    @Test
+    fun timeLimitInterruptsKeepsDataAndResumesFromTheForeground() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("backgroundTimeLimit") == "true")
+        val record = start("a")
+        assertTrue(foreground())
+        // Data must have arrived, or there would be nothing to keep. The visible app is not limited meanwhile.
+        awaitProgressNotification()
+        shell("input keyevent KEYCODE_HOME")
+        queue.await("the time limit", 30_000) { manager.state.activeJobs.isEmpty() }
+        assertEquals(JobPhase.INTERRUPTED, queue.phase(record))
+        assertTrue(queue.journal.keptBytes(queue.journal.load(record.id)!!) > 0)
+        awaitServiceStopped()
+        // A service that had not stopped would crash the app a few seconds after the limit.
+        SystemClock.sleep(10_000)
+
+        // The user returns to the app, which resets the limit, and resumes.
+        shell("am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER " +
+            "-n ${context.packageName}/me.ditom.downwind.MainActivity")
+        SystemClock.sleep(2_000)
+        queue.onMain { manager.resume(record.id) }
+        assertTrue(foreground())
+        queue.await("result", 90_000) { manager.state.history.size == 1 }
+        awaitServiceStopped()
+        assertEquals(initial, staging())
+        Log.i(TAG, "Time limit PASS")
+    }
+
     @Test
     fun serviceStaysForTheWholeQueueAndPauseAndCancelWorkFromTheNotification() {
         val first = start("a")
@@ -164,7 +196,7 @@ class BackgroundDownloadDeviceTest {
         val lead = awaitProgressNotification(null)
         val second = awaitProgressNotification(b.id)
         assertTrue(lead.extras.getCharSequence(Notification.EXTRA_TITLE).toString().endsWith("fixture a"))
-        assertTrue(notifications.activeNotifications.count { it.id == DownloadService.PROGRESS_ID } == 2)
+        assertTrue(progressNotifications().size == 2)
 
         // Pause from the second job's own notification: only that job stops.
         val stale = second.actions.single { it.title.toString() == "Pause" }.actionIntent
@@ -211,11 +243,19 @@ class BackgroundDownloadDeviceTest {
         return record
     }
 
+    /**
+     * Android 16 and later add their own summary to an app's notifications, with an id that can equal
+     * [DownloadService.PROGRESS_ID]; only the app's progress notifications count.
+     */
+    private fun progressNotifications() = notifications.activeNotifications.filter {
+        it.id == DownloadService.PROGRESS_ID && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+    }
+
     /** The notification refreshes at most once a second; wait for one that offers the actions. */
     private fun awaitProgressNotification(): Notification {
-        val deadline = SystemClock.elapsedRealtime() + 10_000
+        val deadline = SystemClock.elapsedRealtime() + NOTIFICATION_MILLIS
         while (SystemClock.elapsedRealtime() < deadline) {
-            notifications.activeNotifications.firstOrNull { it.id == DownloadService.PROGRESS_ID }?.notification
+            progressNotifications().firstOrNull()?.notification
                 ?.takeIf { (it.actions?.size ?: 0) == 2 && it.extras.getInt(Notification.EXTRA_PROGRESS) > 0 }
                 ?.let { return it }
             SystemClock.sleep(100)
@@ -225,9 +265,9 @@ class BackgroundDownloadDeviceTest {
 
     /** The progress notification of one job: the foreground one (no tag) or the one tagged with the job's id. */
     private fun awaitProgressNotification(tag: String?): Notification {
-        val deadline = SystemClock.elapsedRealtime() + 10_000
+        val deadline = SystemClock.elapsedRealtime() + NOTIFICATION_MILLIS
         while (SystemClock.elapsedRealtime() < deadline) {
-            notifications.activeNotifications.firstOrNull { it.id == DownloadService.PROGRESS_ID && it.tag == tag }
+            progressNotifications().firstOrNull { it.tag == tag }
                 ?.notification?.takeIf { (it.actions?.size ?: 0) == 2 && it.extras.getInt(Notification.EXTRA_PROGRESS) > 0 }
                 ?.let { return it }
             SystemClock.sleep(100)
@@ -278,5 +318,10 @@ class BackgroundDownloadDeviceTest {
         it.name.startsWith("transfer-") || it.name.startsWith("postprocess-")
     }.toSet()
 
-    companion object { private const val TAG = "DownwindBackground" }
+    companion object {
+        private const val TAG = "DownwindBackground"
+
+        // Long enough for a first engine start on a translating emulator, which takes about ten seconds.
+        private const val NOTIFICATION_MILLIS = 60_000L
+    }
 }

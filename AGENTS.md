@@ -25,7 +25,7 @@ Ask before: starting a milestone or widening one; any significant product, archi
 - Other media platforms come after the initial YouTube release is ready; each needs owner approval. All platforms share one link input, paste and share flow. Keep platform-specific logic out of the reusable UI, queue and history. [Boundaries](docs/ARCHITECTURE.md#application-layer-and-platform-boundary)
 - Experience profiles follow the permanent [profile philosophy](docs/DESIGN_SYSTEM.md#experience-profile-philosophy): Simple, Advanced and Full differ in depth of reading, never in essential functions, warnings, errors or privacy information, and `ExperienceRules.kt` is the one source of that behaviour.
 - The current UI is a functional foundation, not the final design. A later redesign must be able to replace screens without substantial changes to the engine or download management.
-- The repository is public, so treat every commit and push as publication. GPL-3.0 is a proposal pending a review of the exact dependencies and distribution method.
+- The repository is public, so treat every commit and push as publication. The license is GPL-3.0-or-later ([DEC-02](docs/BACKLOG.md#dec--pending-owner-decisions)); the dependency and distribution review is a desk review, and adding or changing a dependency means re-running it.
 
 ## Usage and context efficiency
 

@@ -14,15 +14,15 @@ Status, priority and target of each row are tracked in the [BACKLOG](BACKLOG.md#
 
 | Blocker | State |
 | --- | --- |
-| Release signing | No key or signing configuration. Key custody and signature schemes are an owner decision. |
-| Licenses and notices | Not reviewed. The APK carries the CPython, FFmpeg, OpenSSL, yt-dlp, EJS and certifi license files, and since 1.2E.30C Stage 4 the in-app Licenses page lists these components with their versions and opens the texts the APK carries (the Manrope text too); the page says the review is unfinished. The review itself is not done: no notice was checked for AndroidX, Compose or Guava, and the exact FFmpeg, OpenSSL and wheel texts were read from the bundled files, not compared with upstream again. GPL-3.0 is still a proposal. Four [icons](#bundled-icons) also need their notice. The pictorial logo's licence is **unconfirmed and stays open until the owner confirms it**. |
-| Android 10 with the real engine | Not run. Only the refusal path ran on API 29, on x86_64 ([below](#android-compatibility-phase-12e26)). |
-| 16 KB page size | Static check only. No 16 KB device or emulator ran the app. |
-| Android 14 and later | Foreground-service time limits are untested. The test device is API 33. |
-| Android 17 (the target SDK) | Its [read-only rule for native libraries](https://developer.android.com/about/versions/17/behavior-changes-17) names `System.load()`. CPython loads its extension modules with `dlopen` from private writable storage. Whether that is affected was not tested. |
+| Release signing | The permanent key exists (created by the owner, December 18, 2026; [RELEASE_SIGNING](RELEASE_SIGNING.md)). No APK has been signed with it (RB-01). |
+| Licenses and notices | GPL-3.0-or-later chosen, `LICENSE` added, notices bundled and a desk review written ([THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md)); it is not legal advice. Open: the release tag in the notes, the owner's read-through (RB-02) and the owner's confirmation of the logo wording at release (RB-03). |
+| Android 10 with the real engine | Static API-29 check only; never run on an ARM64 Android 10 device. Accepted for the Alpha, required before Beta (RB-04). |
+| 16 KB page size | Static check and a translated emulator with emulated 16 KB pages; no real 16 KB run. Accepted for the Alpha, required before Beta (RB-05, [December 18 results](#alpha-compatibility-verification-december-18-2026)). |
+| Android 14 and later | Passed on a translated Android 17 emulator. Android 14 to 16 and physical devices not run (RB-06). |
+| Android 17 (the target SDK) | CPython's writable extension modules loaded on a translated Android 17 emulator. A physical ARM64 device not run (RB-07). Android's [read-only rule](https://developer.android.com/about/versions/17/behavior-changes-17) names only `System.load()`. |
 | Product UI | The experience structure with system, light and dark themes (1.2E.30A, [design system](DESIGN_SYSTEM.md)). 1.2E.30C added the AeroFlow identity, OLED and accessibility basics as the **UI/UX foundation**; it is not a final visual design. Open: owner-led visual refinement, a TalkBack pass, the Realme run and the rest of the accessibility pass (roadmap 1.4). |
 | Reproducibility | Two clean release builds were not compared. [Scheduled](ROADMAP.md) before public release. Rebuilds of the four CI archives are not proven byte-identical either. |
-| Build inputs | The pinned archives, wheels and fixtures under `.native-work/` are untracked. Since 1.2E.31.0 they are inventoried with digests and provenance ([build inputs](BUILD_INPUTS.md)), checked and restored by a tool, and prepared as local archives. **Still open:** no copy exists off this machine, the four CI archives cannot be rebuilt identically, public builders have no path to them yet, and CI does not build the APK. [Scheduled](ROADMAP.md) before public release. |
+| Build inputs | The pinned archives, wheels and fixtures under `.native-work/` are untracked, inventoried with digests and provenance ([build inputs](BUILD_INPUTS.md)) and checked and restored by a tool. The owner reports a copy in Google Drive. **Still open:** a restore from that copy has not been checked (VG-25), no fresh-clone build has run, the four CI archives cannot be rebuilt identically, public builders have no path to them yet, and CI does not build the APK. [Scheduled](ROADMAP.md) before public release. |
 
 Smaller known items:
 - The Python files are copied over the earlier copy on first use, and nothing is deleted. Files removed by an app update stay, and a CPython version change would leave the old directory behind.
@@ -131,6 +131,30 @@ The emulator test shows the Java and Kotlin code, the manifest and the WebView c
 
 Audio-only saving was not run in this phase. Phase 1.2E.27 ran it, and repeated the live checks on a Realme C25s ([results](DOWNLOAD_CAPABILITIES.md#realme-c25s-qualification)). The sizes above predate that phase's 11 KB increase.
 
+## Alpha compatibility verification (December 18, 2026)
+
+Owner-approved plan. Three levels of evidence, never interchangeable: **static** (the files were inspected), **translated ARM64 emulator** (an x86_64 host runs the ARM64 code through Google's translation layer) and **physical ARM64 device**. **This round ran nothing on a physical device.** The results below are for one Android version and one emulator; they say nothing about other versions, devices or vendors.
+
+**Builds.** Release candidate: the debug-signed rehearsal APK `26.0c.0f-alpha.1` (SHA-256 `443cefc9…26ff`, R8; app sources unchanged since commit `0517388`). Device tests: the debug build of the same sources.
+
+**Emulator.** Android 17 (API 37.0) Google APIs x86_64 image with 16 KB page size, revision 8 (`userdebug`), emulator 37.3.10, WebView 145.0.7632.218, 3 GB RAM, 4 cores, `libndk_translation`.
+
+**16 KB setting.** Google's [Android 17 procedure](https://developer.android.com/guide/practices/page-sizes) to force compatibility mode off: `bionic.linker.16kb.app_compat.enabled fatal` and `pm.16kb.app_compat.disabled true`; the app was installed after setting them. The engine process was told 16384 (`AT_PAGESZ`), and every app mapping started on a 16 KB boundary, but every mapping reported `KernelPageSize: 4 kB` and the kernel command line has `page_shift=14`: the image **emulates** 16 KB over a 4 KB x86_64 kernel. This exercises alignment and page-size assumptions; it is not a genuine 16 KB run.
+
+| Check | Level | Result |
+| --- | --- | --- |
+| [`check_native_api_level.py`](../tools/diagnostics/check_native_api_level.py) on the release APK | Static | 67 ELF files: no library, symbol or symbol version newer than API 29, no `DT_RELR`, ident notes at most 29. Five weak symbols are absent at 29 and resolve to null (four `ZSTD_trace_*`, `memfd_create`). The same check at API 24 fails, as it should |
+| Offline lookup, release candidate | Translated, Android 17 | Engine started, sandbox connected, ordinary `network_error`; no linker error or abort |
+| `MediaPostprocessingDeviceTest`, `MultistreamDownloadDeviceTest`, `DownloadCoordinatorDeviceTest` | Translated, Android 17 | 5 (one opt-in demo skipped), 6 and 1 passed; no crash or tombstone |
+| `BackgroundDownloadDeviceTest` | Translated, Android 17 | Both notification cases passed after the test corrections below; screen-off case not run |
+| Android 15 time limit, shortened to 5 s | Translated, Android 17, debug build | Passed: job **interrupted**, data kept, service stopped with no crash, resume from the visible app completed. The resumed stream restarted from zero because the offline fixture reuses only 10 MB checkpoints |
+| Live lookup and 144p download of `jNQXAC9IVRw`, release candidate | Translated, Android 17 | Listed, saved 505,929 B; FFprobe decoded every frame (H.264 284, AAC 821, 19.1 s). Playback in a player was not checked |
+| CPython extension modules | Translated, Android 17 | Loaded from private storage while writable (`-rw-------`) by the translator's `/system/bin/arm64/linker64`; no warning logged |
+
+**Test corrections.** As first run, `BackgroundDownloadDeviceTest` failed two cases for reasons in the test, shown by recording the notifications: the translated engine takes about 10 s to start, which was the whole wait, and Android adds its own group summary with ID 1, which the test counted ([DEF-13](BACKLOG.md#def--unresolved-defects) records the related app behaviour). The test now ignores group summaries, waits up to 60 s, and has an opt-in time-limit case that waits for data before leaving the app. No production code changed.
+
+**Not run:** the engine on Android 10 to 12, anything on Android 14 to 16, native ARM64 execution on Android 17, a real 16 KB kernel, the screen-off case, the release build's time-limit path, and the V8 tests.
+
 ## Component currency
 
 Upstream status was checked on December 11, 2026 (Phase 1.2E.25). No pin changed in 1.2E.26.
@@ -155,6 +179,6 @@ The XT-VM build #10 `libnode.so` is not shipped: Node trusts the code it runs, i
 
 ## Open decisions for the owner
 
-1. Release key custody and signing.
-2. The license and notice work above.
+1. The first signing run, the tag and the publication, each on its own approval ([RELEASE_SIGNING](RELEASE_SIGNING.md#release-procedure)).
+2. The read-through of the license desk review and the logo wording (RB-02, RB-03).
 3. When to pick up CPython 3.14.11 once published.

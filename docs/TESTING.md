@@ -179,6 +179,17 @@ Live run (second approval, December 15, 2026; the approved sample `jNQXAC9IVRw` 
 
 A further live run with a large video (minutes of transfer) is not part of this checkpoint ([VG-36](BACKLOG.md#vg--verification-gaps)).
 
+### Emulator on the development PC (translated ARM64)
+
+The x86_64 host runs the ARM64 app only through the translation layer of a Google APIs x86_64 image (Android 11 or later). Label such results **translated ARM64 emulator**; they are not device evidence ([what was run](RELEASE_ENGINE.md#alpha-compatibility-verification-december-18-2026)). API 29 x86_64 images have no translation.
+
+- **Where it lives** (nothing on C:): SDK root `D:\Android\sdk` (emulator, system image, a copy of `platform-tools`, and an empty `platforms` folder the emulator insists on), AVD `dw_api37_16k` in `D:\Android\avd`. Set `ANDROID_SDK_ROOT`, `ANDROID_HOME` and `ANDROID_AVD_HOME` in the shell that starts it. The image ZIP was downloaded directly and checked against the digest in Google's repository index; `sdkmanager.bat` splits package names at `;` and sends metrics unless given `--no-metrics`.
+- **Start**, with a window so the run can be watched: `emulator -avd dw_api37_16k -no-snapshot -no-audio -no-boot-anim -no-metrics -qemu -m 3072`. Without the `-qemu -m` override the emulator raises the guest to 4 GB, which left under 1 GB free on the 14 GB host. One emulator at a time, no Gradle build while a test runs.
+- **Target it explicitly** (`adb -s emulator-5554`): the owner's phone may be connected.
+- **16 KB:** `adb root`, then `setprop bionic.linker.16kb.app_compat.enabled fatal` and `setprop pm.16kb.app_compat.disabled true`, then install. Neither survives a reboot. The page size the engine gets is `AT_PAGESZ` in `/proc/<pid>/auxv`; `KernelPageSize` in `smaps` shows what the kernel really uses (4 kB on this image).
+- **Android 15 time limit:** `device_config set_sync_disabled_for_tests persistent`, `device_config put activity_manager data_sync_fgs_timeout_duration 5000`, then `am instrument … -e backgroundTimeLimit true -e class me.ditom.downwind.BackgroundDownloadDeviceTest#timeLimitInterruptsKeepsDataAndResumesFromTheForeground`. Afterwards `device_config delete` the value and `set_sync_disabled_for_tests none`.
+- A first engine start under translation takes about 10 s. Allow for it in any wait.
+
 ## Alpha stabilization checks
 
 December 15, 2026, Infinix X6837, fixture copies (`me.ditom.downwind.fixture`) beside the owner's app, which was not touched (SHA-256 of its APK and of the seven files in `Download/Downwind` compared before and after). Method notes for the next contributor:

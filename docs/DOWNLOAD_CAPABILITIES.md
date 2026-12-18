@@ -96,7 +96,7 @@ The screen-off copy of the 2160p60 file had the same size as the first but anoth
 ## Not verified
 
 - A live signature challenge: every admitted player this phase carried `n` only. The log now records the challenge kinds.
-- A download over 1.5 GB or one running longer than 8 minutes, an expired media URL during a long job, and the Android 15 time limit.
+- A download over 1.5 GB or one running longer than 8 minutes, an expired media URL during a long job, and the Android 15 time limit on a physical device (it passed on a [translated emulator](RELEASE_ENGINE.md#alpha-compatibility-verification-december-18-2026), December 18, 2026).
 - The low-storage refusal on a device.
 - Playback of 2160p and Opus files, and AV1 above 720p, in a player on the phone.
 - Downloading AV1 above 720p, offline Resume of an Opus audio job, and a 2160p download on the Infinix.

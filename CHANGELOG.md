@@ -18,7 +18,7 @@ Not published. The version date and revision are set on the day of release.
 - A one-time Alpha acknowledgement appears before first use.
 - Licensed under GPL-3.0-or-later; see [PRIVACY.md](PRIVACY.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - Stabilization: another job's pending file can no longer be removed by a clean-up after a restart; smaller packaging (about 2.5 %).
-- **Known limits:** verified on one Android 13 phone only; Android 10 to 12, 14 and later, 16 KB-page devices, TalkBack and other vendors are unverified; YouTube's `sig` challenge, very long downloads and expired media links were not exercised. The first release-signed build cannot update a development-signed install (uninstall first).
+- **Known limits:** verified on one Android 13 phone only. Android 17 passed on an emulator with translated ARM64 code, not on a real phone. Android 10 to 12 (static check only for 10), 14 to 16, real 16 KB-page devices, TalkBack and other vendors are unverified; YouTube's `sig` challenge, very long downloads and expired media links were not exercised. The first release-signed build cannot update a development-signed install (uninstall first).
 
 ## 2026-12-03 · Phase 1.1 project foundation
 

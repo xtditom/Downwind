@@ -1,6 +1,8 @@
 # Release signing and key custody
 
-Status: **procedure written, no key exists.** The owner approved permanent local release signing and GitHub pre-release distribution in principle on December 15, 2026 ([DEC-01](BACKLOG.md#dec--decisions)); creating the key and publishing each need separate approval. Claude never creates, reads or stores the key or its passwords: the owner runs the key command and types the passphrase.
+Status: **the permanent key exists; no release has been signed with it yet.** The owner approved permanent local release signing and GitHub pre-release distribution in principle on December 15, 2026 ([DEC-01](BACKLOG.md#dec--decisions)), created the key on **December 18, 2026**, made two encrypted backups and verified a recovery from backup (all reported by the owner; not checked by anyone else, by design). The certificate fingerprint will be recorded here from the first signed APK. The first signing run and publication each still need approval. Claude never creates, reads or stores the key or its passwords: the owner runs the key command and types the passphrase.
+
+**Interim deviation from the custody rule** (accepted by the owner, December 18, 2026): the two backups are not both offline, so rule 2 below is not yet met. Making the second one offline is tracked as [VG-38](BACKLOG.md#vg--verification-gaps), to be closed before Beta.
 
 ## Why this matters
 

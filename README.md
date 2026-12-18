@@ -27,15 +27,17 @@ There are three [experience profiles](docs/DESIGN_SYSTEM.md#experience-profile-p
 Downwind targets **Android 10 and later (API 29+)**, on **64-bit ARM (`arm64-v8a`)** only.
  
 **What's been verified:** one Android 13 phone with 4 KB memory pages.
- 
+
+An emulator has also passed: Android 17, with the app's ARM64 code translated on a PC (offline engine tests, the background time limit, and one live download). That isn't the same as a real phone.
+
 **What hasn't, so I don't claim support for it:**
- 
-- Android 10 to 12
-- Android 14 and later, including the foreground-service limits and Android 17's native-library rule
-- Devices with 16 KB memory pages (the packaging only passes the static check)
+
+- Android 10 to 12 (only a static check of the native code for Android 10)
+- Android 14 to 16, and any real phone on Android 14 or later
+- Real devices with 16 KB memory pages (a static check and an emulated run only)
 - TalkBack
 - Phones from other vendors
- 
+
 YouTube's `sig` challenge, very long downloads and expired media links haven't been exercised either. See the [full list of gaps](docs/BACKLOG.md#vg--verification-gaps).
  
 ## Building locally
