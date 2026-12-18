@@ -179,5 +179,5 @@ The XT-VM build #10 `libnode.so` is not shipped: Node trusts the code it runs, i
 
 ## Open decisions for the owner
 
-1. The tag and the publication, each on its own approval ([RELEASE_SIGNING](RELEASE_SIGNING.md#release-procedure)).
+1. Any further release: signing, tag and publication, each on its own approval ([RELEASE_SIGNING](RELEASE_SIGNING.md#release-procedure)).
 2. When to pick up CPython 3.14.11 once published.

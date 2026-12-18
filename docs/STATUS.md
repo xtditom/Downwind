@@ -1,17 +1,14 @@
 # Development status
 
-**Current checkpoint: final Alpha release preparation** (December 18, 2026; owner-requested and approved; **signed and checked on a device; nothing tagged or published**). The previous checkpoint (Alpha compatibility verification, `a3f8566`) is in the [status history](STATUS_HISTORY.md).
+**Current checkpoint: first public Alpha published** (December 18, 2026; owner-approved). [`26.0c.12-alpha.1`](https://github.com/xtditom/Downwind/releases/tag/v26.0c.12-alpha.1), version code 2, is a public GitHub **pre-release**. The previous checkpoint (release preparation, signing and the device check) is in the [status history](STATUS_HISTORY.md).
 
-- **Version:** `26.0c.12-alpha.1`, code 2 ([release notes](releases/26.0c.12-alpha.1.md), [changelog](../CHANGELOG.md)). If publication moves to another day, the name, notes and changelog move with it.
-- **Approved by the owner:** the license and source-distribution review, the FFmpeg source as a release asset, the Licenses page wording and the logo wording (RB-02, RB-03, DEC-03 closed).
-- **Added with the approval:** the full GPL-3.0 text in the APK (About, Licenses) and as a release asset, and exact source links and digests in the [release notes](releases/26.0c.12-alpha.1.md) and [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md#source-distribution-requirements).
-- **Signed release (the owner's run, December 18):** `ea79025`, APK 19,072,189 B, SHA-256 `c02ff3dd2414c55a94fcc2bece34121bcb02780917fa058a7e5eece2b8e8b60b`; certificate SHA-256 `9c11f56c…0a42` ([RELEASE_SIGNING](RELEASE_SIGNING.md)). Every file in `build/release/26.0c.12-alpha.1/` matches `SHA256SUMS.txt`; the manifest matches the APK; signature v2 and v3, one signer; `check_release_apk.py`, the 16 KB check (67 ELF files) and the API-29 check pass on the signed file. RB-01 closed.
-- **Physical device check (owner-approved, physical ARM64):** Realme C25s (RMX3195), Android 13, 4 KB pages, no earlier Downwind install. The installed `base.apk` had the same SHA-256. Passed: first launch and Alpha acknowledgement; profile choice (Advanced), kept after a forced restart with no repeated notice; version, code and date on About and Extras; Privacy page; Licenses page (GPL text identical to `LICENSE`; certifi, yt-dlp and libffi texts opened); live lookup and one 144p download of `jNQXAC9IVRw` (505,929 B, merged); all frames decode on the PC; the file played in the system player (picture seen, audio track running, sound not heard). No crash in logcat.
-- **Not covered:** update, pause, cancel, queue, background and share on this build; audio-only; Simple and Full screens; the in-app links to the full documents (they point to the release tag, which does not exist yet).
-- **Device left as:** the release APK installed, notifications allowed, one History entry and one new file in `Download/Downwind`.
-- **Before this run:** 403 JVM tests, `assembleRelease` and `lintRelease` passed on this source.
-- **Next, awaiting the owner's final approval:** commit and push these records; tag `v26.0c.12-alpha.1` on `ea79025`; push the tag; publish the GitHub pre-release.
+- **Source:** tag `v26.0c.12-alpha.1` on `ea79025`, the commit the signed APK was built from. The APK was not rebuilt or re-signed.
+- **Assets:** the APK, `SHA256SUMS.txt`, `release-manifest.json`, the two engine ZIPs, the FFmpeg source and `LICENSE`. APK SHA-256 `c02ff3dd2414c55a94fcc2bece34121bcb02780917fa058a7e5eece2b8e8b60b`; certificate SHA-256 in [RELEASE_SIGNING](RELEASE_SIGNING.md).
+- **Verified after publication, without signing in:** the page and the source archive load; all seven assets download; the five files in `SHA256SUMS.txt` match; `SHA256SUMS.txt` and the manifest are byte-identical to the local ones; the downloaded APK carries the release certificate; the tag resolves to `ea79025`; every link in the release text returns 200, and so do the repository's `main` Privacy Policy (the in-app link) and third-party notices.
+- **Device evidence for this exact APK:** one physical phone, Android 13 (see the history entry for what ran and what did not).
+- **Known limits of the Alpha:** RB-04 and RB-05 device runs, and physical Android 14+ and 17 runs, are pre-Beta requirements ([DEC-25](BACKLOG.md#closed)); the second offline key copy is VG-38.
+- **Next:** nothing is approved. Collect reports from Alpha users, then plan the pre-Beta work from the [BACKLOG](BACKLOG.md).
 
 ---
 
-**The app today** — `arm64-v8a`, Android 10+. Unpublished; the signed `26.0c.12-alpha.1` APK is in `build/release/`. Up to two downloads can run at once by preference (one by default). Earlier behaviour is otherwise unchanged.
+**The app today** — `arm64-v8a`, Android 10+. The public Alpha is [`26.0c.12-alpha.1`](https://github.com/xtditom/Downwind/releases/tag/v26.0c.12-alpha.1). Up to two downloads can run at once by preference (one by default). Earlier behaviour is otherwise unchanged.

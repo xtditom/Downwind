@@ -40,8 +40,8 @@ Priority columns count the rows still in the register (not the closed ones). A "
 | VG verification gaps | 38 | 2 | 36 | 0 | 0 | 0 | 3 | 17 | 16 |
 | IMP improvements and deferred features | 33 | 3 | 1 | 2 | 27 | 0 | 0 | 3 | 27 |
 | TD technical debt | 11 | 1 | 10 | 0 | 0 | 0 | 0 | 4 | 6 |
-| DEC pending owner decisions | 25 | 16 | 1 | 8 | 0 | 0 | 3 | 4 | 2 |
-| **All** | **130** | **33** | **60** | **10** | **27** | **3** | **10** | **31** | **53** |
+| DEC pending owner decisions | 25 | 17 | 1 | 7 | 0 | 0 | 2 | 4 | 2 |
+| **All** | **130** | **34** | **60** | **9** | **27** | **3** | **9** | **31** | **53** |
 
 ## Important items that deserve earlier attention
 
@@ -190,7 +190,6 @@ Decisions recorded in the repository go to [release engine](RELEASE_ENGINE.md#op
 
 | ID | Title | Pri | State | Target | Dependencies and approvals | Evidence | Closure |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| DEC-01 | **Owner decision, December 15, 2026: permanent local release signing and GitHub pre-release distribution approved in principle;** key creation, custody details and publication still need separate approval. *December 18, 2026:* the owner created the key and tested a backup recovery; publication still needs approval. Release key custody and signature scheme. Includes the cost of switching signer after test installs | P1 | Proposed | Release prep, decide **earlier** | Part of RB-01 | [RELEASE_ENGINE](RELEASE_ENGINE.md#open-decisions-for-the-owner) | |
 | DEC-02 | Licence and notice work, and the project licence. **Owner decision, December 15, 2026: GPL-3.0-or-later**, subject to the compatibility and source-obligation review in [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md); the notice work stays open (RB-02) | P1 | Decided | Release prep | Blocks RB-02 | [RELEASE_ENGINE](RELEASE_ENGINE.md#open-decisions-for-the-owner), [requirements](REQUIREMENTS.md#scope-limits-and-open-decisions) | |
 | DEC-04 | When to pick up CPython 3.14.11 once published | P3 | Proposed | Build prep | A pin change needs the verification AGENTS.md requires | [RELEASE_ENGINE](RELEASE_ENGINE.md#open-decisions-for-the-owner) | |
 | DEC-05 | Distribution channel and access: GitHub Releases only, or also Google Play, which restricts downloading executable code | P1 | Proposed | Release prep | | [engine updates](ENGINE_UPDATES.md#limitations), [requirements](REQUIREMENTS.md#scope-limits-and-open-decisions) | |
@@ -222,6 +221,7 @@ Items that appear as open in an earlier checkpoint and were closed or superseded
 
 | ID | Title | Closed | Evidence and reason |
 | --- | --- | --- | --- |
+| DEC-01 | Release signing custody and GitHub pre-release distribution | First public Alpha (December 18, 2026), owner decision | Permanent local key created by the owner; signed with v2 and v3; [published](https://github.com/xtditom/Downwind/releases/tag/v26.0c.12-alpha.1) as a pre-release with the owner's approval. The custody gap is VG-38 |
 | RB-01 | Release signing | Alpha release preparation (December 18, 2026) | The owner ran the signing script with the permanent key; the APK's checksum, certificate, v2 and v3 signatures and contents were verified, and that exact file was checked on a physical phone ([RELEASE_SIGNING](RELEASE_SIGNING.md), [STATUS](STATUS.md)). Custody gap stays open as VG-38 |
 | RB-02 | Licence and notice review | Alpha release preparation (December 18, 2026), owner-approved | Desk review of every bundled component and its source obligations, approved by the owner with the FFmpeg source as a release asset and the Licenses page wording; the full GPL-3.0 text is bundled in the APK and attached to the release, with exact source references ([THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md)). Not legal advice; re-run after any dependency or pin change |
 | RB-03 | Logo authorship and licence | Alpha release preparation (December 18, 2026), owner-approved | The owner approved the final wording: the name and logo are project branding, no copyright or license claim is made, and the GPL is not restricted ([provenance](RELEASE_ENGINE.md#bundled-icons), [release notes](releases/26.0c.12-alpha.1.md)). Rules for forks using the name and logo are a later, separate matter |

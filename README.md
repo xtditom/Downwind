@@ -4,7 +4,7 @@
  
 Everything is processed on your phone, and your files land in `Download/Downwind`. It's a non-commercial project: no ads, no accounts, no Downwind server, no analytics and no hidden telemetry.
  
-> **Heads up: this is Alpha software.** The first public Alpha is `26.0c.12-alpha.1`, offered as a GitHub pre-release ([notes](docs/releases/26.0c.12-alpha.1.md)); if the releases page lists none yet, it has not been published. The app works, but expect bugs, rough edges and missing features. You can check the [current checkpoint](docs/STATUS.md), the [known gaps](docs/BACKLOG.md#vg--verification-gaps) and the [release blockers](docs/BACKLOG.md#rb--release-blockers).
+> **Heads up: this is Alpha software.** The first public Alpha, [`26.0c.12-alpha.1`](https://github.com/xtditom/Downwind/releases/tag/v26.0c.12-alpha.1), is out as a GitHub pre-release. The app works, but expect bugs, rough edges and missing features. You can check the [current checkpoint](docs/STATUS.md), the [known gaps](docs/BACKLOG.md#vg--verification-gaps) and the [release blockers](docs/BACKLOG.md#rb--release-blockers).
  
 ## Install
  
