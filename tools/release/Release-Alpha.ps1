@@ -107,7 +107,7 @@ if (-not $Execute) {
     Step 'Dry run: what -Execute would do'
     @("1. $(if ($SkipBuild) { 'reuse the existing unsigned release APK' } else { 'gradlew :app:testDebugUnitTest :app:assembleRelease :app:lintRelease (--no-daemon --no-configuration-cache)' })",
       '2. zipalign -P 16 -f, then apksigner sign (v2 and v3; v1 and v4 off)',
-      '   (also copies the FFmpeg and OpenSSL engine ZIPs and the FFmpeg source from the build inputs, after checking their digests against tools/build-inputs/manifest.json)',
+      '   (also copies the FFmpeg and OpenSSL engine ZIPs and the FFmpeg source from the build inputs, after checking their digests against tools/build-inputs/manifest.json, and LICENSE)',
       '3. apksigner verify --print-certs and a check that the signer is not the debug key',
       '4. tools/diagnostics/check_release_apk.py and tools/native-build/Test-ApkAlignment.ps1 on the signed APK',
       "5. write Downwind-$name-arm64-v8a.apk, SHA256SUMS.txt and release-manifest.json to $outDir",
