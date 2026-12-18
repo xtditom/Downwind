@@ -16,7 +16,7 @@ Offered as a GitHub pre-release ([release notes](docs/releases/26.0c.12-alpha.1.
 ### Alpha notes
 
 - A one-time Alpha acknowledgement appears before first use.
-- The Licenses page now includes the notices for the libraries built into Python (libffi, bzip2, XZ Utils, Zstandard, HACL*, SQLite and the code CPython incorporates).
+- The Licenses page now includes the notices for the libraries built into Python (libffi, bzip2, XZ Utils, Zstandard, HACL*, SQLite and the code CPython incorporates), and the full GPL-3.0 text.
 - Licensed under GPL-3.0-or-later; see [PRIVACY.md](PRIVACY.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - Stabilization: another job's pending file can no longer be removed by a clean-up after a restart; smaller packaging (about 2.5 %).
 - **Known limits:** verified on one Android 13 phone only. Android 17 passed on an emulator with translated ARM64 code, not on a real phone. Android 10 to 12 (static check only for 10), 14 to 16, real 16 KB-page devices, TalkBack and other vendors are unverified; YouTube's `sig` challenge, very long downloads and expired media links were not exercised. The first release-signed build cannot update a development-signed install (uninstall first).
