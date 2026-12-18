@@ -6,6 +6,7 @@ import java.time.ZonedDateTime
 import me.ditom.downwind.download.JobPhase
 import me.ditom.downwind.presentation.HistoryGroup
 import me.ditom.downwind.presentation.NextStep
+import me.ditom.downwind.presentation.NoticeSource
 import me.ditom.downwind.presentation.Notices
 import me.ditom.downwind.presentation.QueueAction
 import me.ditom.downwind.presentation.QueueBadge
@@ -120,6 +121,15 @@ class StageFourTest {
         }
         val versions = Notices.bundled.mapNotNull { it.version }.toSet()
         assertEquals(setOf("3.14.10", "8.1.4", "3.5.10", "2026.11.23", "0.8.0", "2026.11.20"), versions)
+    }
+
+    /** The other asset texts are staged from the engine archives at build time, so only these are in the tree. */
+    @Test
+    fun everyLicenseTextKeptInTheRepositoryExists() {
+        val paths = Notices.bundled.flatMap { it.texts }.mapNotNull { (it.source as? NoticeSource.Asset)?.path }
+            .filter { it.startsWith("licenses/") }
+        assertTrue(paths.size >= 10)
+        paths.forEach { assertTrue("$it is missing", File("src/main/assets/$it").length() > 0) }
     }
 
     @Test

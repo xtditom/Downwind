@@ -14,7 +14,7 @@ internal class NoticeText(val label: String, val source: NoticeSource)
 /**
  * One bundled component, with the license as the project's own records or the component's bundled files state it. A
  * component with no [texts] has no license text in the app package. This is a record of what is known, not a legal
- * review: that review is still open ([docs/RELEASE_ENGINE.md]).
+ * review ([THIRD_PARTY_NOTICES.md]).
  */
 internal class Notice(
     val name: String,
@@ -32,6 +32,21 @@ internal object Notices {
         Notice(
             "Python (CPython)", "3.14.10", "PSF-2.0", "Python Software Foundation License",
             listOf(NoticeText("License", NoticeSource.Asset("python-probe/lib/python3.14/LICENSE.txt"))),
+        ),
+        Notice(
+            "Libraries built into Python", null, "MIT, BSD, bzip2, public domain",
+            "libffi (MIT), bzip2 (bzip2 license), liblzma from XZ Utils (public domain), Zstandard (BSD-3-Clause), " +
+                "HACL* (MIT), SQLite (public domain), and the code CPython includes, such as Expat and libmpdec, " +
+                "as CPython's own license document lists it",
+            listOf(
+                NoticeText("CPython incorporated software", NoticeSource.Asset("licenses/CPython-incorporated.txt")),
+                NoticeText("libffi", NoticeSource.Asset("licenses/libffi-MIT.txt")),
+                NoticeText("bzip2", NoticeSource.Asset("licenses/bzip2-LICENSE.txt")),
+                NoticeText("XZ Utils", NoticeSource.Asset("licenses/xz-COPYING.txt")),
+                NoticeText("Zstandard", NoticeSource.Asset("licenses/zstd-BSD.txt")),
+                NoticeText("HACL*", NoticeSource.Asset("licenses/HACL-MIT.txt")),
+                NoticeText("SQLite", NoticeSource.Asset("licenses/SQLite.txt")),
+            ),
         ),
         Notice(
             "FFmpeg and FFprobe", "8.1.4", "LGPL-2.1-or-later", "LGPL 2.1 or later (the build configuration disables GPL, version 3 and nonfree parts)",

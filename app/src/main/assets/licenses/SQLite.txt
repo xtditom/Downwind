@@ -1,0 +1,4 @@
+SQLite is in the public domain: its authors have disclaimed copyright to the source code.
+https://www.sqlite.org/copyright.html
+
+Downwind carries SQLite 3.53.4 as built into the official CPython 3.14.10 Android package.

@@ -2,9 +2,9 @@
 
 Version names follow `YY.MM.DD-stage.revision` (month and day in hexadecimal; [rules](docs/RELEASE_ENGINE.md#versioning)). Android orders releases by version code, not by name. Earlier development history is in the [status history](docs/STATUS_HISTORY.md).
 
-## Unreleased: first public Alpha (candidate 26.0c.0f-alpha.1, version code 2)
+## 26.0c.12-alpha.1 (December 18, 2026): first public Alpha, version code 2
 
-Not published. The version date and revision are set on the day of release.
+Offered as a GitHub pre-release ([release notes](docs/releases/26.0c.12-alpha.1.md)).
 
 ### What the app does
 
@@ -16,6 +16,7 @@ Not published. The version date and revision are set on the day of release.
 ### Alpha notes
 
 - A one-time Alpha acknowledgement appears before first use.
+- The Licenses page now includes the notices for the libraries built into Python (libffi, bzip2, XZ Utils, Zstandard, HACL*, SQLite and the code CPython incorporates).
 - Licensed under GPL-3.0-or-later; see [PRIVACY.md](PRIVACY.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - Stabilization: another job's pending file can no longer be removed by a clean-up after a restart; smaller packaging (about 2.5 %).
 - **Known limits:** verified on one Android 13 phone only. Android 17 passed on an emulator with translated ARM64 code, not on a real phone. Android 10 to 12 (static check only for 10), 14 to 16, real 16 KB-page devices, TalkBack and other vendors are unverified; YouTube's `sig` challenge, very long downloads and expired media links were not exercised. The first release-signed build cannot update a development-signed install (uninstall first).

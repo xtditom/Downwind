@@ -54,12 +54,13 @@ Roles in the table below: `release` is read by every APK build; `verification` i
 
 ## Inventory
 
-195 files are under the manifest in tiers A and B; tier D entries are listed for completeness. Each digest was measured on December 12, 2026 and compared with the digests the project documents already recorded: where a document records one, it matched. The earlier audit counted 13 of 17 input files with a recorded digest and four fixtures missing; the correct figures are **12 of 17 with five fixtures missing** (`aac.mp4`, `av1.mp4`, `combined.mp4`, `opus.webm`, `vp9.webm`), and the manifest now records all of them.
+196 files are under the manifest in tiers A and B (195 recorded then, plus `ffmpeg-source`, added December 18, 2026 and not yet in any backup); tier D entries are listed for completeness. Each digest was measured on December 12, 2026 and compared with the digests the project documents already recorded: where a document records one, it matched. The earlier audit counted 13 of 17 input files with a recorded digest and four fixtures missing; the correct figures are **12 of 17 with five fixtures missing** (`aac.mp4`, `av1.mp4`, `combined.mp4`, `opus.webm`, `vp9.webm`), and the manifest now records all of them.
 
 | ID | Path under `.native-work/` | What | Size | SHA-256 | Tier | Role | Recoverability |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `cpython-android` | `inputs/python-3.14.10-aarch64-linux-android.tar.gz` | CPython 3.14.10 for Android arm64, the embedded interpreter and its native support libraries (3.14.10) | 1 file, 23,027,305 B | `423c80b957330cf0ebb92b9b20f2294c292144a441bdb0ceb8c69d14928e569b` | A | release | Redownloadable |
 | `cpython-android-sigstore` | `inputs/python-3.14.10-aarch64-linux-android.tar.gz.sigstore` | Sigstore bundle that authenticates the CPython archive (checked with Cosign, not by Gradle) (3.14.10) | 1 file, 7,259 B | `bbd27cdf1fe4e91707b3bdadaf31b831ec27c7df03dd1e588c32bafd5780e732` | A | verification | Redownloadable |
+| `ffmpeg-source` | `inputs/ffmpeg-8.1.4.tar.xz` | Unmodified upstream FFmpeg source (8.1.4), attached to the GitHub release; no build needs it | 1 file, 11,782,376 B | `8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac` | A | release | Download from ffmpeg.org |
 | `ffmpeg-android-zip` | `downloads/ffmpeg-8.1.4-android-arm64-api29.zip` | FFmpeg and FFprobe 8.1.4 for Android arm64 (libffmpeg.so, libffprobe.so, shared libraries, notices) (8.1.4) | 1 file, 2,224,911 B | `f9cbdeae849a3288e4ea8f1967122dde2e15d89d2f5167399ac9fb9503fd9555` | A | release | Preserved copy only; Rebuildable, not proven byte-identical |
 | `openssl-android-zip` | `downloads/openssl-3.5.10-android-arm64-api29.zip` | OpenSSL 3.5.10 libcrypto and libssl for Android arm64, used by the embedded Python (3.5.10) | 1 file, 3,742,066 B | `4ab71c7f442b54a0b5a73f029a84bf676936464901a602da5653c7d6ecc5b309` | A | release | Preserved copy only; Rebuildable, not proven byte-identical |
 | `quickjs-ng-zip` | `downloads/quickjs-ng-0.18.0-android-arm64-api29.zip` | QuickJS-NG 0.18.0 command-line build; verified by the release build, packaged only in debug (0.18.0) | 1 file, 451,107 B | `1c6000f4bb5b9b70ce5ae9d2da927018a85f1115313ed3dbb8dcb90604ce2735` | A | release | Preserved copy only; Rebuildable, not proven byte-identical |
@@ -139,7 +140,7 @@ Restricted material sits outside the tiers.
 
 ### Tier A
 
-Twelve entries, 26 files, 34,489,160 B before compression. See the inventory. Everything in it is either an upstream artifact or a build of public upstream source.
+Thirteen entries, 27 files, 46,271,536 B before compression (the thirteenth, `ffmpeg-source`, is not in the existing backup). See the inventory. Everything in it is either an upstream artifact or a build of public upstream source.
 
 ### Tier B
 

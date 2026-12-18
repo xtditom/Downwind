@@ -107,7 +107,7 @@ if (-not $Execute) {
     Step 'Dry run: what -Execute would do'
     @("1. $(if ($SkipBuild) { 'reuse the existing unsigned release APK' } else { 'gradlew :app:testDebugUnitTest :app:assembleRelease :app:lintRelease (--no-daemon --no-configuration-cache)' })",
       '2. zipalign -P 16 -f, then apksigner sign (v2 and v3; v1 and v4 off)',
-      '   (also copies the FFmpeg and OpenSSL engine ZIPs from the build inputs, after checking their digests against tools/build-inputs/manifest.json)',
+      '   (also copies the FFmpeg and OpenSSL engine ZIPs and the FFmpeg source from the build inputs, after checking their digests against tools/build-inputs/manifest.json)',
       '3. apksigner verify --print-certs and a check that the signer is not the debug key',
       '4. tools/diagnostics/check_release_apk.py and tools/native-build/Test-ApkAlignment.ps1 on the signed APK',
       "5. write Downwind-$name-arm64-v8a.apk, SHA256SUMS.txt and release-manifest.json to $outDir",
@@ -153,9 +153,9 @@ try {
     $apkSha = (Get-FileHash $final -Algorithm SHA256).Hash.ToLowerInvariant()
     $apkName = Split-Path $final -Leaf
     $sums = @("$apkSha  $apkName")
-    # The exact engine archives the APK was built from ship as separate release assets (LGPL/GPL source and replacement route).
+    # The exact engine archives the APK was built from, and FFmpeg's source, ship as separate release assets.
     $manifest = Get-Content (Join-Path $root 'tools/build-inputs/manifest.json') -Raw | ConvertFrom-Json
-    foreach ($id in 'ffmpeg-android-zip', 'openssl-android-zip') {
+    foreach ($id in 'ffmpeg-android-zip', 'openssl-android-zip', 'ffmpeg-source') {
         $entry = $manifest.inputs | Where-Object { $_.id -eq $id }
         $src = Join-Path $root ".native-work/$($entry.path)"
         $h = (Get-FileHash $src -Algorithm SHA256).Hash.ToLowerInvariant()

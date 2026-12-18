@@ -4,9 +4,9 @@
  
 Everything is processed on your phone, and your files land in `Download/Downwind`. It's a non-commercial project: no ads, no accounts, no Downwind server, no analytics and no hidden telemetry.
  
-> **Heads up: this is Alpha software.** The first public Alpha is still being prepared and is **not published yet**. The app works, but expect bugs, rough edges and missing features. You can check the [current checkpoint](docs/STATUS.md), the [known gaps](docs/BACKLOG.md#vg--verification-gaps) and the [release blockers](docs/BACKLOG.md#rb--release-blockers).
+> **Heads up: this is Alpha software.** The first public Alpha is `26.0c.12-alpha.1`, offered as a GitHub pre-release ([notes](docs/releases/26.0c.12-alpha.1.md)); if the releases page lists none yet, it has not been published. The app works, but expect bugs, rough edges and missing features. You can check the [current checkpoint](docs/STATUS.md), the [known gaps](docs/BACKLOG.md#vg--verification-gaps) and the [release blockers](docs/BACKLOG.md#rb--release-blockers).
  
-## Install (when the Alpha is published)
+## Install
  
 1. From the GitHub release marked **Pre-release**, download the `arm64-v8a` APK and `SHA256SUMS.txt`. Check the APK against the checksum, and compare the signing certificate fingerprint with the one in the release notes.
 2. Let your browser or file manager install apps, then open the APK and confirm.

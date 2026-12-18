@@ -114,6 +114,29 @@
    ]
   },
   {
+   "id": "ffmpeg-source",
+   "kind": "file",
+   "path": "inputs/ffmpeg-8.1.4.tar.xz",
+   "tier": "A",
+   "role": "release",
+   "purpose": "Unmodified upstream source of the bundled FFmpeg, published next to the APK as its corresponding source",
+   "requiredBy": [
+    "Release-Alpha.ps1"
+   ],
+   "version": "8.1.4",
+   "sourceRevision": "FFmpeg release 8.1.4",
+   "provenance": "https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz; the digest equals the one recorded after its detached signature passed (docs/NATIVE_BUILD.md)",
+   "availability": [
+    "redownloadable"
+   ],
+   "restore": "Download from ffmpeg.org, then compare the digest.",
+   "size": 11782376,
+   "sha256": "8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac",
+   "documentedIn": [
+    "NATIVE_BUILD.md"
+   ]
+  },
+  {
    "id": "ffmpeg-android-zip",
    "kind": "file",
    "path": "downloads/ffmpeg-8.1.4-android-arm64-api29.zip",

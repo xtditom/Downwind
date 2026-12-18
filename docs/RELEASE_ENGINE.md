@@ -15,7 +15,7 @@ Status, priority and target of each row are tracked in the [BACKLOG](BACKLOG.md#
 | Blocker | State |
 | --- | --- |
 | Release signing | The permanent key exists (created by the owner, December 18, 2026; [RELEASE_SIGNING](RELEASE_SIGNING.md)). No APK has been signed with it (RB-01). |
-| Licenses and notices | GPL-3.0-or-later chosen, `LICENSE` added, notices bundled and a desk review written ([THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md)); it is not legal advice. Open: the release tag in the notes, the owner's read-through (RB-02) and the owner's confirmation of the logo wording at release (RB-03). |
+| Licenses and notices | GPL-3.0-or-later chosen, `LICENSE` added, notices bundled (the libraries built into CPython added December 18, 2026) and a desk review written ([THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md)); it is not legal advice. FFmpeg source ships as a release asset. Open: the owner's confirmation of the review (RB-02) and of the logo wording (RB-03). |
 | Android 10 with the real engine | Static API-29 check only; never run on an ARM64 Android 10 device. Accepted for the Alpha, required before Beta (RB-04). |
 | 16 KB page size | Static check and a translated emulator with emulated 16 KB pages; no real 16 KB run. Accepted for the Alpha, required before Beta (RB-05, [December 18 results](#alpha-compatibility-verification-december-18-2026)). |
 | Android 14 and later | Passed on a translated Android 17 emulator. Android 14 to 16 and physical devices not run (RB-06). |

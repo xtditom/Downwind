@@ -57,7 +57,7 @@ import me.ditom.downwind.ui.components.shapedToggleable
 
 /**
  * What the project knows about the components in the app and their licenses, with the license texts the app package
- * itself carries. It says plainly that the review is not finished and keeps what is recorded apart from what is open.
+ * itself carries. It says plainly that this is the project's own review and keeps the project name and logo apart from the licensed software.
  * Nothing here is a legal conclusion. The page is the same in every experience profile.
  */
 @Composable
@@ -72,7 +72,7 @@ internal fun LicensesScreen(activity: ComponentActivity) {
                 TextPill(stringResource(R.string.licenses_review_status))
             }
             Text(stringResource(R.string.licenses_banner))
-            Hint(stringResource(R.string.licenses_summary, components.size, withText, UNREVIEWED))
+            Hint(stringResource(R.string.licenses_summary, components.size, withText))
         }
         SettingsGroup(stringResource(R.string.about_license_heading)) {
             InfoPanel {
@@ -90,24 +90,12 @@ internal fun LicensesScreen(activity: ComponentActivity) {
         SettingsGroup(stringResource(R.string.licenses_components_title)) {
             components.forEach { NoticeEntry(it) }
         }
-        SettingsGroup(stringResource(R.string.licenses_unreviewed_title)) {
-            Hint(stringResource(R.string.licenses_unreviewed_intro))
-            InfoPanel(gap = Downwind.spacing.m) {
-                Unreviewed(R.string.licenses_unreviewed_logo_name, R.string.licenses_unreviewed_logo)
+        SettingsGroup(stringResource(R.string.licenses_branding_title)) {
+            InfoPanel(gap = Downwind.spacing.xs) {
+                Text(stringResource(R.string.licenses_branding_name), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.licenses_branding_logo))
             }
         }
-    }
-}
-
-/** The number of areas listed under "Not yet reviewed". */
-private const val UNREVIEWED = 1
-
-@Composable
-private fun Unreviewed(name: Int, text: Int) {
-    Column(verticalArrangement = Arrangement.spacedBy(Downwind.spacing.xs)) {
-        Text(stringResource(name), style = MaterialTheme.typography.titleSmall)
-        TextPill(stringResource(R.string.licenses_unresolved))
-        Text(stringResource(text))
     }
 }
 
