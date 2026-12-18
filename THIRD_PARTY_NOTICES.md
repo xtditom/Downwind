@@ -57,17 +57,17 @@ Not found: separate `NOTICE` files in the dependency archives (searched for `NOT
 
 The release attaches the FFmpeg source next to the APK, because LGPL 2.1 section 4 is met by offering the source from the same place as the binary; a link to ffmpeg.org alone would not clearly meet it.
 
-Anyone who receives the APK is entitled to the **corresponding source** of the GPL-covered code and, for the LGPL FFmpeg, to the FFmpeg source and the means to replace its libraries. Recommended approach for the Alpha, all from public material:
+Anyone who receives the APK is entitled to the **corresponding source** of the GPL-covered code and, for the LGPL FFmpeg, to the FFmpeg source and the means to replace its libraries. The Alpha provides it as follows, all from public material. The owner approved this review and arrangement on December 18, 2026.
 
 1. **App source:** this repository at the release tag `v<version name>`. The tag is created at release time (it needs approval) and the release notes link to it. Keep the repository public for as long as any release is distributed (GPLv3 section 6: at least as long as the binary is offered).
 2. **Native engine source:** the exact upstream sources, with the build scripts in this repository (`tools/native-build/`) and the reviewed CI workflow that built the archives. References to give in the release notes:
 
 | Component | Version | Upstream source (verified at build by the scripts) | Built by |
 | --- | --- | --- | --- |
-| FFmpeg | 8.1.4 | `https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz`, signature checked against the FFmpeg release key (fingerprint `FCF986EA…58D8`) | `build-ffmpeg.sh`, NDK r28c (28.2.13676358), unmodified source |
-| OpenSSL | 3.5.10 | `https://github.com/openssl/openssl/releases/download/openssl-3.5.10/`, signature checked against the OpenSSL keys; Android recipe from `beeware/cpython-android-source-deps` commit `5521f2c1…` | `build-openssl.sh`, NDK r28c |
-| CPython | 3.14.10 | `python-3.14.10-aarch64-linux-android.tar.gz` from python.org with its Sigstore bundle | Not rebuilt; the official Android build is used |
-| yt-dlp, yt-dlp-ejs, certifi | 2026.11.23, 0.8.0, 2026.11.20 | PyPI wheels (pure Python, shipped unmodified), with PEP 740 attestations checked | Not rebuilt |
+| FFmpeg | 8.1.4 | `https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz`, SHA-256 `8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac` (attached to the release), signature checked against the FFmpeg release key (fingerprint `FCF986EA…58D8`) | `build-ffmpeg.sh`, NDK r28c (28.2.13676358), unmodified source |
+| OpenSSL | 3.5.10 | `https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz`, SHA-256 `809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03`, signature checked against the OpenSSL keys; Android recipe from `beeware/cpython-android-source-deps` commit `5521f2c1…` | `build-openssl.sh`, NDK r28c |
+| CPython | 3.14.10 | `https://www.python.org/ftp/python/3.14.10/python-3.14.10-aarch64-linux-android.tar.gz`, SHA-256 `423c80b957330cf0ebb92b9b20f2294c292144a441bdb0ceb8c69d14928e569b`, with its Sigstore bundle | Not rebuilt; the official Android build is used |
+| yt-dlp, yt-dlp-ejs, certifi | 2026.11.23, 0.8.0, 2026.11.20 | PyPI wheels (pure Python, shipped unmodified), with PEP 740 attestations checked: `https://pypi.org/project/<name>/<version>/`. certifi (MPL-2.0) wheel, its source form, SHA-256 `7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f` | Not rebuilt |
 
    Digests of the built archives are in [`tools/build-inputs/manifest.json`](tools/build-inputs/manifest.json) and the CI run that produced each is recorded there.
 3. **Replacing FFmpeg:** the libraries ship as separate files (`libffmpeg.so`, `libffprobe.so`) run as child processes and are unmodified; the notice text explains that a modified build from the same source can replace them.
@@ -81,7 +81,7 @@ Anyone who receives the APK is entitled to the **corresponding source** of the G
 | `ffmpeg-8.1.4.tar.xz` (11,782,376 B) | `8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac` | Unmodified FFmpeg source from ffmpeg.org; the digest recorded after its signature passed |
 | `openssl-3.5.10-android-arm64-api29.zip` (3,742,066 B) | `4ab71c7f442b54a0b5a73f029a84bf676936464901a602da5653c7d6ecc5b309` | OpenSSL 3.5.10 from the signed upstream tarball, `tools/native-build/build-openssl.sh`, CI run recorded in the manifest |
 
-The release carries these files, their entries in `SHA256SUMS.txt` (the script copies them from the verified build inputs and refuses a digest that differs from [`manifest.json`](tools/build-inputs/manifest.json)), and the release notes repeat the source references above and link [NATIVE_BUILD](docs/NATIVE_BUILD.md) for the build instructions. The ZIPs contain the built libraries, the upstream license texts and build records, **not source**. The source is the attached FFmpeg tarball, the upstream OpenSSL release (Apache-2.0 requires no source offer) and the public repository tag with the build scripts; the byte-identity of a rebuild is **not** claimed ([RB-08](docs/BACKLOG.md#rb--release-blockers)).
+The release also carries `LICENSE`, the full GPL-3.0 text, which the app shows on the Licenses page too. The release carries these files, their entries in `SHA256SUMS.txt` (the script copies them from the verified build inputs and refuses a digest that differs from [`manifest.json`](tools/build-inputs/manifest.json)), and the release notes repeat the source references above and link [NATIVE_BUILD](docs/NATIVE_BUILD.md) for the build instructions. The ZIPs contain the built libraries, the upstream license texts and build records, **not source**. The source is the attached FFmpeg tarball, the upstream OpenSSL release (Apache-2.0 requires no source offer) and the public repository tag with the build scripts; the byte-identity of a rebuild is **not** claimed ([RB-08](docs/BACKLOG.md#rb--release-blockers)).
 
 ## Not covered by the software license
 

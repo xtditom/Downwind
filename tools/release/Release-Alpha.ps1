@@ -163,6 +163,9 @@ try {
         Copy-Item $src $outDir -Force
         $sums += "$h  $(Split-Path $src -Leaf)"
     }
+    # The license text travels with the binary.
+    Copy-Item (Join-Path $root 'LICENSE') $outDir -Force
+    $sums += "$((Get-FileHash (Join-Path $outDir 'LICENSE') -Algorithm SHA256).Hash.ToLowerInvariant())  LICENSE"
     $sums | Set-Content (Join-Path $outDir 'SHA256SUMS.txt') -Encoding ascii
     [ordered]@{
         versionName = $name; versionCode = $code; releasedAt = $date.ToString('yyyy-MM-dd'); stage = $m.Groups[4].Value

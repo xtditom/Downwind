@@ -78,6 +78,7 @@ internal fun LicensesScreen(activity: ComponentActivity) {
             InfoPanel {
                 TextPill(stringResource(R.string.about_license_status))
                 Text(stringResource(R.string.about_license_text))
+                Notices.project.texts.forEach { NoticeTextView(Notices.project, it) }
                 val document = DocumentLinks.licenses
                 if (document != null) {
                     OutlinedButton(onClick = { failed = !open(activity, document) }) {

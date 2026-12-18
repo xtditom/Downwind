@@ -126,10 +126,19 @@ class StageFourTest {
     /** The other asset texts are staged from the engine archives at build time, so only these are in the tree. */
     @Test
     fun everyLicenseTextKeptInTheRepositoryExists() {
-        val paths = Notices.bundled.flatMap { it.texts }.mapNotNull { (it.source as? NoticeSource.Asset)?.path }
+        val paths = (Notices.bundled + Notices.project).flatMap { it.texts }.mapNotNull { (it.source as? NoticeSource.Asset)?.path }
             .filter { it.startsWith("licenses/") }
         assertTrue(paths.size >= 10)
         paths.forEach { assertTrue("$it is missing", File("src/main/assets/$it").length() > 0) }
+    }
+
+    /** Recipients of the APK get the whole GPL, the same text as the repository's LICENSE. */
+    @Test
+    fun theAppCarriesTheWholeProjectLicense() {
+        val source = Notices.project.texts.single().source as NoticeSource.Asset
+        val bundled = File("src/main/assets/${source.path}").readText()
+        assertEquals(File("../LICENSE").readText(), bundled)
+        assertTrue("END OF TERMS AND CONDITIONS" in bundled)
     }
 
     @Test

@@ -28,6 +28,12 @@ internal class Notice(
 
 /** The facts behind the in-app Licenses page. Versions are the project's pins, checked against the build file by a test. */
 internal object Notices {
+    /** Downwind's own license, with the full text in the app package. Not counted among the bundled components. */
+    val project = Notice(
+        "Downwind", null, "GPL-3.0-or-later", "GNU General Public License, version 3 or later",
+        listOf(NoticeText("GNU GPL version 3", NoticeSource.Asset("licenses/GPL-3.0.txt"))),
+    )
+
     val bundled: List<Notice> = listOf(
         Notice(
             "Python (CPython)", "3.14.10", "PSF-2.0", "Python Software Foundation License",

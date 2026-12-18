@@ -1,4 +1,7 @@
 *.sh text eol=lf
+# The GPL text and its copy in the app keep the upstream bytes.
+LICENSE text eol=lf
+app/src/main/assets/licenses/GPL-3.0.txt text eol=lf
 .github/workflows/*.yml text eol=lf
 .github/workflows/*.yaml text eol=lf
 # Signed bytes: never convert line endings.
