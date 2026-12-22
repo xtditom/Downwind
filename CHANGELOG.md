@@ -2,6 +2,12 @@
 
 Version names follow `YY.MM.DD-stage.revision` (month and day in hexadecimal; [rules](docs/RELEASE_ENGINE.md#versioning)). Android orders releases by version code, not by name. Earlier development history is in the [status history](docs/STATUS_HISTORY.md).
 
+## Unreleased
+
+### Fixed
+
+- Videos with several audio tracks, such as an original with dubs, showed "This video has no formats supported by this build." They now offer their choices with the original audio (or YouTube's default when no track is marked original). Choosing another language is not possible yet.
+
 ## 26.0c.12-alpha.1 (December 18, 2026): first public Alpha, version code 2
 
 Offered as a GitHub pre-release ([release notes](docs/releases/26.0c.12-alpha.1.md)).

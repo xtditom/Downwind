@@ -1,13 +1,14 @@
 # Development status
 
-**Current checkpoint: first public Alpha published** (December 18, 2026; owner-approved). [`26.0c.12-alpha.1`](https://github.com/xtditom/Downwind/releases/tag/v26.0c.12-alpha.1), version code 2, is a public GitHub **pre-release**. The previous checkpoint (release preparation, signing and the device check) is in the [status history](STATUS_HISTORY.md).
+**Current checkpoint: post-Alpha engine compatibility, complete** (December 22, 2026; owner-approved investigation and fix; **verified on the Infinix, committed and pushed; not released**). The previous checkpoint (first public Alpha) is in the [status history](STATUS_HISTORY.md).
 
-- **Source:** tag `v26.0c.12-alpha.1` on `ea79025`, the commit the signed APK was built from. The APK was not rebuilt or re-signed.
-- **Assets:** the APK, `SHA256SUMS.txt`, `release-manifest.json`, the two engine ZIPs, the FFmpeg source and `LICENSE`. APK SHA-256 `c02ff3dd2414c55a94fcc2bece34121bcb02780917fa058a7e5eece2b8e8b60b`; certificate SHA-256 in [RELEASE_SIGNING](RELEASE_SIGNING.md).
-- **Verified after publication, without signing in:** the page and the source archive load; all seven assets download; the five files in `SHA256SUMS.txt` match; `SHA256SUMS.txt` and the manifest are byte-identical to the local ones; the downloaded APK carries the release certificate; the tag resolves to `ea79025`; every link in the release text returns 200, and so do the repository's `main` Privacy Policy (the in-app link) and third-party notices.
-- **Device evidence for this exact APK:** one physical phone, Android 13 (see the history entry for what ran and what did not).
-- **Known limits of the Alpha:** RB-04 and RB-05 device runs, and physical Android 14+ and 17 runs, are pre-Beta requirements ([DEC-25](BACKLOG.md#closed)); the second offline key copy is VG-38.
-- **Next:** nothing is approved. Collect reports from Alpha users, then plan the pre-Beta work from the [BACKLOG](BACKLOG.md).
+- **Reported:** three videos offered "no formats supported by this build". Videos with dubbed audio tracks lost all audio in Downwind's own filter; all three have several tracks ([DEF-14](BACKLOG.md#def--unresolved-defects), [evidence](LIVE_YOUTUBE_COMPATIBILITY.md#post-alpha-videos-with-several-audio-tracks)).
+- **Fix:** one audio track per listing, the original, else the default ([DEC-26](BACKLOG.md#closed)). An engine update cannot deliver it; Alpha users need a new APK.
+- **Checks on the PC:** `check_listing_rules.py` passes its 13 shapes, all of which failed before the change; 403 JVM tests, 0 failures; debug and release builds and lint (0 errors, 15 warnings each); `check_release_apk.py` passes.
+- **Checks on the Infinix (December 22):** the offline preflight passed; in a separate `internal` copy the three videos listed with the original track (2, 20 and 9 tracks) and the control `aqz-KE-bpKQ` still gave 42 choices. The owner's installation and files were unchanged and the copy was removed.
+- **Saved audio:** a 144p download of a Creative Commons video with 21 audio tracks holds the original track, all 6,193 reference packets identical ([evidence](LIVE_YOUTUBE_COMPATIBILITY.md#post-alpha-videos-with-several-audio-tracks)). Limits: [VG-41](BACKLOG.md#vg--verification-gaps).
+- **Open:** the Short needed three attempts, the first refused for a redirect ([VG-39](BACKLOG.md#vg--verification-gaps)); a possible false playback warning on vertical video ([VG-40](BACKLOG.md#vg--verification-gaps)).
+- **Next:** no milestone is approved. By owner decision (December 22) no new Alpha is published yet; users of `26.0c.12-alpha.1` keep the defect until a release carries the fix.
 
 ---
 

@@ -21,7 +21,7 @@ APK builds also need pinned, untracked inputs under `.native-work/` and the NDK 
 
 ## Build and unit checks
 
-From the repository root in PowerShell, with the configured SDK and Gradle daemon JDK available:
+From the repository root in PowerShell, with the configured SDK and Gradle daemon JDK available. If Gradle reports a missing `jlink.exe` from a removed JDK, set `$env:JAVA_HOME` to Android Studio's `jbr` and add `--no-daemon --no-configuration-cache`:
 
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
@@ -33,6 +33,10 @@ Before building on a new machine, restore and check the untracked inputs: `pytho
 The offline transport checks (`downwind_https_checks.py`, including redirects) run on the device through `HttpsTransferDeviceTest#offlineTransportPolicy`. `BackgroundDownloadDeviceTest` exercises the foreground service with paced offline fixtures and keeps its activity visible, because the Infinix freezer can hang a hidden instrumented process; its screen-off case is opt-in with `-e backgroundScreenOff true` because the Infinix freezer hangs instrumented processes with the screen off. Verify background behavior of a real job through the internal build.
 
 **Queue and history.** `DownloadQueueTest` (JVM) covers queue order, the manager's start and stop rules and the speed estimate. `DownloadQueueDeviceTest` runs the real queue, merge, publication and history with offline fixtures from [FixtureQueue](../app/src/androidTest/java/me/ditom/downwind/FixtureQueue.kt). Its process-death case is opt-in: run `#processDeath` with `-e queuePhase kill` (reports "Process crashed"), then `#recoveryAfterProcessDeath` with `-e queuePhase verify`.
+
+**Which sources a listing offers.** `python -I -B tools/diagnostics/check_listing_rules.py` runs the production listing script and the pinned yt-dlp on made-up responses with networking blocked, on any Python 3.11 or later (the development PC has 3.14 under `uv`; its `python` is 3.10). Run it after a change to `youtube_metadata.py` or a yt-dlp pin. It covers the choice of audio track.
+
+**Which audio track a saved file holds.** Use a video whose licence allows downloading. On the PC, fetch the original and a few dubs as references with `yt-dlp --no-js-runtimes --extractor-args youtube:player_client=visionos,android_vr -f 234-<n> --fixup never`, remove their ADTS headers (`ffmpeg -c copy -bsf:a aac_adtstoasc`), and compare per-packet hashes with the pulled file (`ffprobe -show_packets -show_data_hash md5`): every packet of the matching track is present, and a dub shares only a few. Delete the downloaded media afterwards.
 
 **Listing choices.** `ListingChoicesTest` (JVM) covers how a listing's sources become choices (frame rates, recommendation, size limit) and that a saved choice is found again only by its own name. It takes sources as plain values; reading the engine's JSON report needs Android and has no JVM test.
 

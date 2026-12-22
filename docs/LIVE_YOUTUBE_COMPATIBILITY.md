@@ -1,5 +1,57 @@
 # Controlled live YouTube compatibility
 
+## Post-Alpha videos with several audio tracks
+
+December 22, 2026; owner-approved. The owner reported that three videos which work in standard yt-dlp showed "This video has no formats supported by this build." in `26.0c.12-alpha.1`.
+
+**Cause.** yt-dlp's extractor returns one row per audio track under the same itag. Standard yt-dlp tells them apart in a later step that Downwind skips, and `reference_pair` refused any itag that did not occur exactly once. Every audio row was dropped, and every choice needs audio. The pinned engine was not at fault.
+
+**Live look-ups**, metadata only, from the development PC with the production script and pinned yt-dlp 2026.11.23, anonymous; no media, cookies or player JavaScript (the `n` value was removed from the unused addresses before extraction):
+
+| Video | Audio tracks | Formats extracted | Video / audio streams accepted before the fix |
+| --- | --- | --- | --- |
+| `79u1ZBY8wQo` | Bangla (original), English | 45 | 22 / 0 |
+| `J-DrOcZfI0U` | English (original) and 19 others | 127 | 22 / 0 |
+| `QdL3iA5MfMA` (Short) | not seen | none | the watch page redirected; later refused by the playability check |
+
+Every stream of the first two had an exact size and a direct address. In `79u1ZBY8wQo` both clients listed the original and the rows were not merged, so one track can appear twice; the reason is unknown. A second round was stopped after two requests because YouTube refused playability even for a video that had just listed, as [seen before](DOWNLOAD_CAPABILITIES.md#realme-c25s-qualification) after quick repeats.
+
+**Fix** ([behaviour](DOWNLOAD_CAPABILITIES.md#what-can-be-downloaded)): one language per listing, chosen before the audio itags are matched; the first valid row of a track listed twice. Video rules, size, address and codec checks are unchanged. The listing log line now gives the number of languages and `original`, `default` or `none`.
+
+**Verified on the PC**, offline: `tools/diagnostics/check_listing_rules.py` (13 shapes; all failed before the change).
+
+**Verified on the Infinix X6837** (API 33), December 22, 2026, owner-approved, from the uncommitted tree in copies with their own application ID (`me.ditom.downwind.fixture`):
+- Debug copy: `HttpsTransferDeviceTest#offlineMetadataPolicyAndQualifiedFormats` passed, including the new multi-track case.
+- `internal` copy, bundled engine 2026.11.23, each link shared into the app and looked up with Check URL; no download was started:
+
+| Video | Formats extracted | Audio tracks / mark | Choices offered | Time |
+| --- | --- | --- | --- | --- |
+| `79u1ZBY8wQo` | 45 | 2 / original | 39 | 13.3 s |
+| `J-DrOcZfI0U` | 127 | 20 / original | 39 | 20.6 s |
+| `QdL3iA5MfMA` (Short), third attempt | 68 | 9 / original | 30 | 12.3 s |
+| `aqz-KE-bpKQ` (control) | 40 | 1 / none | 42, as before | 12.6 s |
+
+The Short's first attempt ended `redirect_denied` after 5.2 s and its second `network_error` after 10.2 s ([VG-39](BACKLOG.md#vg--verification-gaps)). Its nine tracks put it under the same defect; the old build was not run on it here. On it, 1080p H.264 and VP9 were marked as maybe not playable while AV1 was not ([VG-40](BACKLOG.md#vg--verification-gaps)).
+
+The phone's Downwind and test packages, the three files in `Download/Downwind` (SHA-256) and the stay-awake setting matched their earlier state afterwards; the test copies were uninstalled.
+
+**Saved audio verified** (same day, owner-approved). Video: [`2jb6D2yhdis`](https://www.youtube.com/watch?v=2jb6D2yhdis), "How to evaluate your WebMCP tools", Chrome for Developers, 2:24. Permission: YouTube shows it as "Creative Commons Attribution license (reuse allowed)". In a fresh `internal` copy it listed 128 formats, 21 audio tracks and `original`; **144p · MP4** was downloaded through the app (`144p-aac-lc.mp4`, 2,825,289 B; H.264 256×144 and AAC-LC, 143.8 s; full decode on the PC passed).
+
+The file's audio was compared with reference tracks fetched on the PC (itag 234, AAC-LC, from HLS; ADTS headers removed):
+
+| Reference track | Identical audio packets | Decoded waveform correlation |
+| --- | --- | --- |
+| English (US), marked original | 6193 of 6193 | 1.0000 |
+| Arabic | 2 of 6193 | 0.007 |
+| German | 2 of 6193 | -0.001 |
+| Spanish (US) | 2 of 6193 | 0.019 |
+
+The saved file therefore holds the original track. The export and the copy were removed afterwards, the phone matched its earlier state again, and the downloaded media was deleted from the PC.
+
+**Limits** ([VG-41](BACKLOG.md#vg--verification-gaps)): one video, one audio format (AAC-LC, itag 140). Its original is also YouTube's default, so this download does not tell the two marks apart; the offline check does. HE-AAC and Opus were not downloaded, and nobody listened to the file.
+
+Also seen: standard yt-dlp 2026.12.12 on the PC got HTTP 403 for this video's direct audio addresses from its `visionos` client, so the references came from HLS. The app's own download succeeded. The cause was not investigated.
+
 ## Phase 1.2E.24 persistent download recovery
 
 Started at `5449ca0`. Device: Infinix X6837, Android 13 / API 33, ARM64, 4 KiB pages, December 11, 2026. Not committed. The design is described in [Architecture](ARCHITECTURE.md#download-flow-and-files) and the release assessment in [Release engine](RELEASE_ENGINE.md).

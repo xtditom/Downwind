@@ -21,7 +21,9 @@ Streams are copied, never transcoded. A choice appears only when the listing nam
 - **This device may not play it** appears when Android lists no decoder for the picture's size and frame rate. It is advice only; the download still works.
 - H.264 and AAC file names are unchanged, so downloads kept by the earlier build still resume.
 
-Not offered: HDR and 10-bit video, 4320p, H.264 above 1080p, the premium-bitrate 1080p variants, Opus itags 249 and 250, and videos whose audio itags are split by language track.
+Not offered: HDR and 10-bit video, 4320p, H.264 above 1080p, the premium-bitrate 1080p variants, Opus itags 249 and 250, and dubbed audio tracks.
+
+**Several audio tracks** (owner decision [DEC-26](BACKLOG.md#closed), December 22, 2026). YouTube lists the original and each dub under the same itags. Downwind takes one language for every audio choice: the track marked original, else the default. If neither is marked it offers nothing rather than guess. An audio itag that only another language has is left out. The mark comes from yt-dlp, which reads "original" from the track's English name, so a change in that wording would fall back to the default, which can be a dub. `26.0c.12-alpha.1` offers nothing for such videos ([DEF-14](BACKLOG.md#def--unresolved-defects)).
 
 ## Limits
 

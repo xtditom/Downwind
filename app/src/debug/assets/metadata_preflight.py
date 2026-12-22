@@ -392,6 +392,14 @@ def verify_reference_options():
     check([source["height"] for source in reference_pair([{**hd, "height": 546}, audio], qualified_only=True)]
           == [720, None], "widescreen_reference_video")
     check(not reference_pair([video, video], qualified_only=True), "ambiguous_reference_video")
+    # Several audio tracks share an itag: take the original, even listed twice, and never a dub by position.
+    dub = {**audio, "language": "es", "language_preference": -1, "url": audio["url"] + "&lmt=2"}
+    original = {**audio, "language": "en", "language_preference": 10, "url": audio["url"] + "&lmt=3"}
+    check([source["url"] for source in reference_pair([video, dub, original, dict(original)], qualified_only=True)]
+          == [video["url"], original["url"]], "original_audio_track")
+    unmarked = {**original, "language_preference": -1}
+    check([source["itag"] for source in reference_pair([video, dub, unmarked], qualified_only=True)] == ["160"],
+          "unmarked_audio_tracks")
     check("googlevideo.com" not in json.dumps(format_summary([video, audio])), "reference_projection_redaction")
 
 

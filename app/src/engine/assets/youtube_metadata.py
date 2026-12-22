@@ -585,6 +585,25 @@ def format_summary(formats):
     }
 
 
+def audio_track(formats):
+    """The audio-only rows of one language, the number of languages listed and the mark that chose it.
+
+    YouTube lists the original and each dub under the same itags. With several languages, take the one that
+    yt-dlp ranks original (10), else default (5). With neither, take none rather than guess.
+    """
+    def rank(row):
+        value = row.get("language_preference")
+        return value if type(value) is int else -1
+
+    rows = [row for row in formats if isinstance(row, dict) and row.get("vcodec") == "none"]
+    languages = {row.get("language") for row in rows} - {None}
+    top = max(rows, key=rank, default=None)
+    marked = {10: "original", 5: "default"}.get(rank(top) if top else -1, "none")
+    if len(languages) > 1:
+        rows = [] if marked == "none" else [row for row in rows if row.get("language") == top.get("language")]
+    return rows, len(languages), marked
+
+
 def reference_pair(formats, *, qualified_only=False):
     from downwind_transfer import TransferError
     from downwind_media import RANGE_AUDIO_CODECS, RANGE_VIDEO, authorize_reference
@@ -601,34 +620,38 @@ def reference_pair(formats, *, qualified_only=False):
                  for itag, codec in RANGE_AUDIO_CODECS.items()]
     if not qualified_only:
         profiles = [entry for entry in profiles if entry[0] in ("160", "140")]
+    spoken = audio_track(formats)[0] if qualified_only else formats
     for itag, ext, video, audio, codec, height in profiles:
-        matches = [row for row in formats if row.get("format_id") == itag and not row.get("has_drm")
+        matches = [row for row in (formats if height else spoken)
+                   if row.get("format_id") == itag and not row.get("has_drm")
                    and not row.get("fragments") and row.get("protocol") in (None, "https")
                    and row.get("ext") == ext and label(row.get("vcodec"), video) and label(row.get("acodec"), audio)]
-        if qualified_only and len(matches) != 1:
+        # Two sources for one picture are ambiguous. The two clients can each list the chosen audio track.
+        if qualified_only and height and len(matches) != 1:
             continue
-        check(len(matches) == 1, "reference_format_unavailable")
-        row = matches[0]
-        size = positive_number(row.get("filesize"), size_limit, integer=True)
-        if qualified_only and size is None:
-            continue
-        check(size is not None, "reference_format_size_denied")
-        try:
-            authorize_reference(row.get("url"), itag)
-        except TransferError:
-            if qualified_only:
+        check(qualified_only or len(matches) == 1, "reference_format_unavailable")
+        for row in matches:
+            size = positive_number(row.get("filesize"), size_limit, integer=True)
+            if qualified_only and size is None:
                 continue
-            raise Stop("reference_media_destination_denied") from None
-        entry = {"itag": itag, "bytes": size, "url": row["url"]}
-        if qualified_only:
-            # The itag fixes the quality tier. Widescreen and vertical pictures have other pixel sizes,
-            # which only the device's decoder check uses.
-            entry.update(height=height, video_codec=codec if height else None,
-                         audio_codec=None if height else codec,
-                         fps=positive_number(row.get("fps"), 1000),
-                         picture_width=positive_number(row.get("width"), 32768, integer=True),
-                         picture_height=positive_number(row.get("height"), 32768, integer=True))
-        pair.append(entry)
+            check(size is not None, "reference_format_size_denied")
+            try:
+                authorize_reference(row.get("url"), itag)
+            except TransferError:
+                if qualified_only:
+                    continue
+                raise Stop("reference_media_destination_denied") from None
+            entry = {"itag": itag, "bytes": size, "url": row["url"]}
+            if qualified_only:
+                # The itag fixes the quality tier. Widescreen and vertical pictures have other pixel sizes,
+                # which only the device's decoder check uses.
+                entry.update(height=height, video_codec=codec if height else None,
+                             audio_codec=None if height else codec,
+                             fps=positive_number(row.get("fps"), 1000),
+                             picture_width=positive_number(row.get("width"), 32768, integer=True),
+                             picture_height=positive_number(row.get("height"), 32768, integer=True))
+            pair.append(entry)
+            break
     return pair
 
 
@@ -666,9 +689,15 @@ def read_metadata(url, transport, evaluate, diagnostics=None, *,
             "channel": " ".join(channel.split())[:100],
             "duration": positive_number(info.get("duration"), 2**31 - 1),
             **projected,
-            **({"private_pair": reference_pair(info.get("formats") or [], qualified_only=qualified_only)}
-               if select_pair else {}),
+            **(selected_sources(info.get("formats") or [], qualified_only) if select_pair else {}),
         }, ydl.request_kinds
+
+
+def selected_sources(formats, qualified_only):
+    _, languages, marked = audio_track(formats)
+    return {"private_pair": reference_pair(formats, qualified_only=qualified_only),
+            # For the log only: a count and one of three words, never a language or a title.
+            "audio_tracks": languages, "audio_track_marked": marked}
 
 
 def reference_transport(transport, diagnostics, observation=None, served_players=None, url=REFERENCE_URL):

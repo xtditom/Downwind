@@ -668,7 +668,9 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             formatCount = report.getInt("format_count"),
             formats = plans.keys.toList(),
         )
-        Log.i(TAG, "listing formats extracted=${metadata.formatCount} offered=" +
+        val marked = report.optString("audio_track_marked").takeIf { it in TRACK_MARKS } ?: "unknown"
+        Log.i(TAG, "listing formats extracted=${metadata.formatCount} " +
+            "audio_tracks=${report.optInt("audio_tracks")} marked=$marked offered=" +
             plans.keys.joinToString(",") { it.filenameSuffix + (if (it.playable) "" else "!") })
         return YouTubeListing(videoId, metadata, plans, generation.current())
     }
@@ -703,6 +705,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         private const val ENGINE_CHECK_PASS = "Engine check PASS"
         private val failureCode = Regex("[A-Za-z0-9_]{1,64}")
         private val lmt = Regex("[0-9]{1,20}")
+        private val TRACK_MARKS = setOf("original", "default", "none")
         private const val MIB = 1024L * 1024
         private const val MAX_STREAM = RANGE_STREAM_BYTES
         private const val MAX_INPUT = 4096 * MIB
