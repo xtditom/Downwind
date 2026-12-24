@@ -7,6 +7,13 @@ Version names follow `YY.MM.DD-stage.revision` (month and day in hexadecimal; [r
 ### Fixed
 
 - Videos with several audio tracks, such as an original with dubs, showed "This video has no formats supported by this build." They now offer their choices with the original audio (or YouTube's default when no track is marked original). Choosing another language is not possible yet.
+- When YouTube refused a link check, the app said the video was private, age-restricted or live, or blamed the connection or the engine. It now says that YouTube refused the request and to wait before trying again.
+- After YouTube refuses a link check or a download, the queue no longer starts waiting downloads until you start or resume it. Downloads already running carry on, and a refused download stays resumable.
+- Support & Diagnostics still called Downwind unpublished.
+
+### Changed
+
+- Support & Diagnostics keeps the latest failed link check after the app closes: its category, a short code, the time and whether a later check worked. No link or title is stored.
 
 ## 26.0c.12-alpha.1 (December 18, 2026): first public Alpha, version code 2
 

@@ -207,6 +207,7 @@ private val ProblemCause.text
         ProblemCause.SAVING -> R.string.support_cause_saving
         ProblemCause.ENGINE -> R.string.support_cause_engine
         ProblemCause.YOUTUBE_CHANGED -> R.string.support_cause_youtube_changed
+        ProblemCause.REFUSED -> R.string.support_cause_refused
         ProblemCause.VIDEO_ACCESS -> R.string.support_cause_video_access
         ProblemCause.LINK -> R.string.support_cause_link
         ProblemCause.WEBVIEW -> R.string.support_cause_webview

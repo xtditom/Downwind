@@ -126,7 +126,7 @@ class MultistreamDownloadDeviceTest {
         val malformed = JSONObject(replayListing("malformed"))
         assertEquals(0, malformed.getInt("format_count"))
         assertEquals(0, malformed.getJSONArray("formats").length())
-        assertEquals("Metadata preflight FAIL | player_access_denied", replayListing("restricted"))
+        assertEquals("Metadata preflight FAIL | player_request_refused", replayListing("restricted"))
         assertEquals("Metadata preflight FAIL | destination_denied", replayListing("disallowed"))
         assertTrue(rows.isEmpty())
     }

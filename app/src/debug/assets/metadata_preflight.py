@@ -303,8 +303,8 @@ def verify_standard_players(evaluate):
         return fixture_response(request, path, headers)
 
     diagnostics = FormatDiagnostics()
-    expect("player_access_denied", lambda: read_metadata(FIXTURE_URL, deny_first_player, evaluate, diagnostics,
-                                                          standard_players=True))
+    expect("player_request_refused", lambda: read_metadata(FIXTURE_URL, deny_first_player, evaluate, diagnostics,
+                                                            standard_players=True))
     check(diagnostics.attempted_clients == [profiles[0]] and diagnostics.player_api[0]["playability"] == "LOGIN_REQUIRED",
           "fixture_player_denial_continued")
 

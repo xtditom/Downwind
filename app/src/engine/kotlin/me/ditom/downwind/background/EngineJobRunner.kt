@@ -20,6 +20,7 @@ import me.ditom.downwind.engine.YouTubeEngine
 import me.ditom.downwind.engine.YouTubeListing
 import me.ditom.downwind.engine.YouTubeUrl
 import me.ditom.downwind.engine.named
+import me.ditom.downwind.presentation.notStarted
 
 /**
  * Runs a queued job with the YouTube engine: list the video again for signed addresses, then download. A job
@@ -78,14 +79,13 @@ internal class EngineJobRunner(
         }
 
         private fun listed(result: ListingResult) {
-            // The manager knows why it asked to stop; the reason here only matters without a request.
-            if (stopped != null) return onEnd(JobEnd.NotStarted("STOPPED", jobSpecific = false))
+            // The manager knows why it asked to stop; the reason here only matters without a request, except for a
+            // refusal, which holds the queue even when this job was being stopped.
+            val refused = result is ListingResult.Failed && result.reason == ListingFailure.REFUSED
+            if (stopped != null && !refused) return onEnd(JobEnd.NotStarted("STOPPED", jobSpecific = false))
             when (result) {
                 is ListingResult.Found -> download(result.listing)
-                is ListingResult.Failed -> onEnd(JobEnd.NotStarted("LISTING_${result.reason.name}",
-                    // These two are about the video; the rest would stop the next job too.
-                    jobSpecific = result.reason == ListingFailure.ACCESS ||
-                        result.reason == ListingFailure.UNSUPPORTED_URL))
+                is ListingResult.Failed -> onEnd(result.reason.notStarted())
                 ListingResult.Cancelled -> onEnd(JobEnd.NotStarted("STOPPED", jobSpecific = false))
             }
         }

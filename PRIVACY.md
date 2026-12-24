@@ -1,6 +1,6 @@
 # Downwind Privacy Policy
 
-Applies to **Downwind Alpha** (the first public Alpha and later Alpha builds), version names that end in `-alpha.N`. The in-app Privacy Policy page summarizes this document. Last updated December 15, 2026. If this text and the app disagree, the app's behaviour is what counts, and that is a bug to report.
+Applies to **Downwind Alpha** (the first public Alpha and later Alpha builds), version names that end in `-alpha.N`. The in-app Privacy Policy page summarizes this document. Last updated December 22, 2026. If this text and the app disagree, the app's behaviour is what counts, and that is a bug to report.
 
 ## The short version
 
@@ -20,6 +20,7 @@ Each of these services sees what any web client shows: your **IP address**, the 
 
 - **Settings:** your choices (profile, theme, preferences, the Alpha acknowledgement). Android may include this file in its backups; it is the only data the app lets Android back up.
 - **Queue, History and paused downloads:** the links you queued, titles, sizes and data kept for a paused download. On this device only. They are excluded from backups.
+- **Last failed link check:** its category, a short code, the time and whether a later check worked. No link, video ID, title or anything YouTube sent. Only the latest is kept, so that a problem can still be described after the app was closed. Excluded from backups. (In development builds after `26.0c.12-alpha.1`; that Alpha keeps the category in memory only.)
 - **Video pictures:** a cache of at most 10 MiB that Android can clear.
 - **Engine files:** the download engine's runtime files and any engine update you installed, in the app's private storage.
 - **Downloaded files:** in `Download/Downwind` on shared storage, where other apps with access to that folder can see them. Removing a History entry does not delete the file. Uninstalling Downwind does not delete the files either.

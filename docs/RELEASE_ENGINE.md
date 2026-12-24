@@ -1,6 +1,6 @@
 # Release build and engine
 
-First assessed in Phase 1.2E.24. Updated in 1.2E.25, in 1.2E.26, when the `release` build gained the engine, and in 1.2E.27 (all on December 11, 2026). Nothing here is a release approval, and nothing has been published.
+First assessed in Phase 1.2E.24. Updated in 1.2E.25, in 1.2E.26, when the `release` build gained the engine, and in 1.2E.27 (all on December 11, 2026). Nothing here is a release approval. The first public Alpha was published on December 18, 2026 ([STATUS](STATUS.md)).
 
 ## State
 
@@ -21,8 +21,8 @@ Status, priority and target of each row are tracked in the [BACKLOG](BACKLOG.md#
 | Android 14 and later | Passed on a translated Android 17 emulator. Android 14 to 16 and physical devices not run (RB-06). |
 | Android 17 (the target SDK) | CPython's writable extension modules loaded on a translated Android 17 emulator. A physical ARM64 device not run (RB-07). Android's [read-only rule](https://developer.android.com/about/versions/17/behavior-changes-17) names only `System.load()`. |
 | Product UI | The experience structure with system, light and dark themes (1.2E.30A, [design system](DESIGN_SYSTEM.md)). 1.2E.30C added the AeroFlow identity, OLED and accessibility basics as the **UI/UX foundation**; it is not a final visual design. Open: owner-led visual refinement, a TalkBack pass, the Realme run and the rest of the accessibility pass (roadmap 1.4). |
-| Reproducibility | Two clean release builds were not compared. [Scheduled](ROADMAP.md) before public release. Rebuilds of the four CI archives are not proven byte-identical either. |
-| Build inputs | The pinned archives, wheels and fixtures under `.native-work/` are untracked, inventoried with digests and provenance ([build inputs](BUILD_INPUTS.md)) and checked and restored by a tool. The owner reports a copy in Google Drive. **Still open:** a restore from that copy has not been checked (VG-25), no fresh-clone build has run, the four CI archives cannot be rebuilt identically, public builders have no path to them yet, and CI does not build the APK. [Scheduled](ROADMAP.md) before public release. |
+| Reproducibility | Two clean release builds were not compared. It was [scheduled](ROADMAP.md) before public release and is still open: the first public Alpha was published without it. Rebuilds of the four CI archives are not proven byte-identical either. |
+| Build inputs | The pinned archives, wheels and fixtures under `.native-work/` are untracked, inventoried with digests and provenance ([build inputs](BUILD_INPUTS.md)) and checked and restored by a tool. The owner reports a copy in Google Drive. **Still open:** a restore from that copy has not been checked (VG-25), no fresh-clone build has run, the four CI archives cannot be rebuilt identically, public builders have no path to them yet, and CI does not build the APK. It was [scheduled](ROADMAP.md) before public release and is still open. |
 
 Smaller known items:
 - The Python files are copied over the earlier copy on first use, and nothing is deleted. Files removed by an app update stay, and a CPython version change would leave the old directory behind.

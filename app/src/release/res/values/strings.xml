@@ -318,7 +318,8 @@
     <string name="support_problems_none">No failed downloads in the Queue.</string>
     <string name="support_problems_queue">Open Queue</string>
     <string name="support_lookup">Last link check</string>
-    <string name="support_lookup_note">Kept until you close the app.</string>
+    <string name="support_lookup_note">Only the latest one is kept, on this phone, also after you close the app.</string>
+    <string name="support_lookup_note_worked">A later check worked. Only the latest failure is kept, on this phone.</string>
     <string name="support_phase_failed">Failed</string>
     <string name="support_phase_interrupted">Interrupted</string>
     <string name="support_age_hour">in the last hour</string>
@@ -337,7 +338,8 @@
     <string name="support_cause_saving">The file could not be saved to Downloads.</string>
     <string name="support_cause_engine">The download engine could not run.</string>
     <string name="support_cause_youtube_changed">YouTube changed in a way the engine does not handle yet.</string>
-    <string name="support_cause_video_access">The video is not available here.</string>
+    <string name="support_cause_refused">YouTube refused the request. It may be limiting requests, or the video may need sign-in.</string>
+    <string name="support_cause_video_access">YouTube says the video is not available.</string>
     <string name="support_cause_link">The link is not supported.</string>
     <string name="support_cause_webview">Android System WebView needs an update.</string>
     <string name="support_cause_stopped">The download was stopped.</string>
@@ -348,9 +350,9 @@
     <string name="support_trouble">Troubleshooting</string>
     <string name="support_applies_now">Applies now</string>
     <string name="support_topic_check_title">A link check fails</string>
-    <string name="support_topic_check_do">Check that the link is a single public YouTube video. Playlists, channels, private and age-restricted videos are not supported yet. Then check your connection and try again.</string>
-    <string name="support_topic_check_cause">Usually the link is not a single public video, the connection dropped, or YouTube changed something the engine does not handle yet.</string>
-    <string name="support_topic_check_tech">A check ends as unsupported link, network, timeout, unreviewed player, access, WebView, runtime or extraction. Network and timeout are connection problems. Unreviewed player and extraction mean YouTube changed and an engine update is usually needed.</string>
+    <string name="support_topic_check_do">Check that the link is a single public YouTube video. Playlists, channels, private and age-restricted videos are not supported yet. Then check your connection and try again. If YouTube refused the request, wait a few minutes first.</string>
+    <string name="support_topic_check_cause">Usually the link is not a single public video, the connection dropped, YouTube refused the request, or YouTube changed something the engine does not handle yet.</string>
+    <string name="support_topic_check_tech">A check ends as unsupported link, network, timeout, unreviewed player, refused, access, WebView, runtime or extraction. Network and timeout are connection problems. Refused means YouTube turned the request away; repeating the check at once is unlikely to help. Unreviewed player and extraction mean YouTube changed and an engine update is usually needed.</string>
     <string name="support_topic_background_title">A download stops when I leave the app</string>
     <string name="support_topic_background_do">Leave the download notification showing, and allow Downwind to run in the background in Android\'s app settings. Resume what stopped from the Queue.</string>
     <string name="support_topic_background_cause">Some phones stop apps in the background to save battery, even with a download notification showing. Android does not tell Downwind when that happens.</string>
@@ -397,7 +399,7 @@
     <string name="support_issue_public">Issues on GitHub are public. Do not paste links, video titles or file names you want to keep private.</string>
 
     <string name="support_limits">Known limitations</string>
-    <string name="support_limit_alpha">Downwind is an unpublished alpha. Expect rough edges.</string>
+    <string name="support_limit_alpha">Downwind is in Alpha. Expect rough edges.</string>
     <string name="support_limit_youtube">Only single public YouTube videos work. Playlists, channels and videos that need a sign-in do not.</string>
     <string name="support_limit_one">Up to two downloads run at a time; one by default.</string>
     <string name="support_limit_engine">YouTube changes can break downloads until the engine is updated. Updates are never installed on their own.</string>
@@ -768,6 +770,7 @@
     <string name="privacy_dest_github">GitHub</string>
     <string name="privacy_store_settings">Settings</string>
     <string name="privacy_store_queue">Queue, history and paused downloads</string>
+    <string name="privacy_store_lookup">Last failed link check</string>
     <string name="privacy_store_images">Video pictures</string>
     <string name="privacy_store_files">Downloaded files</string>
     <string name="privacy_controls_title">Your controls</string>
@@ -782,9 +785,9 @@
     <string name="privacy_stored_title">Storage and backups</string>
     <string name="privacy_stored_settings">Your settings, which Android may include in its backups.</string>
     <string name="privacy_stored_queue">The queue, the history and data kept for a paused download, on this device only. They are not backed up.</string>
+    <string name="privacy_stored_lookup">Its category, a short code, the time and whether a later check worked. No link or title. Not backed up.</string>
     <string name="privacy_stored_images">Pictures of videos, in a cache of at most 10 MiB that Android can clear.</string>
     <string name="privacy_stored_files">Downloaded files, in %1$s. Removing a history record does not delete the file.</string>
-    <string name="privacy_document_missing">A formal privacy policy document has not been published yet.</string>
     <string name="privacy_open_document">Read the full document</string>
     <string name="licenses_banner">Every bundled component is listed with its license. This is the project\'s own review, not legal advice.</string>
     <string name="licenses_review_status">Desk review</string>
@@ -816,7 +819,8 @@
     <string name="fail_network">Could not reach YouTube securely. Check your connection and try again.</string>
     <string name="fail_timeout">Fetching video information timed out.</string>
     <string name="fail_unreviewed_player">YouTube\'s player did not fit what this engine can run safely. Check for an engine update in Settings.</string>
-    <string name="fail_access">This video is not available here. Private, age-restricted and live videos are not supported.</string>
+    <string name="fail_refused">YouTube refused this request. It may be limiting requests from your connection, or this video may need sign-in. Wait a few minutes before trying again.</string>
+    <string name="fail_access">YouTube says this video is not available. It may be private, age-restricted, live or removed.</string>
     <string name="fail_webview">Downwind needs an up-to-date Android System WebView. Update it, then try again.</string>
     <string name="fail_runtime">The isolated engine could not start or complete its work. Check available memory and retry.</string>
     <string name="fail_extraction">Downwind could not read this video\'s information. An engine update in Settings may help.</string>

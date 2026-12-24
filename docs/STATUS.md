@@ -1,14 +1,16 @@
 # Development status
 
-**Current checkpoint: post-Alpha engine compatibility, complete** (December 22, 2026; owner-approved investigation and fix; **verified on the Infinix, committed and pushed; not released**). The previous checkpoint (first public Alpha) is in the [status history](STATUS_HISTORY.md).
+**Current checkpoint: refused link checks, complete** (December 22 to 24, 2026; owner-approved investigation, fix and decisions; **verified, committed and pushed; not signed or released**). The previous checkpoint (audio tracks, committed as `34da4bf`) is in the [status history](STATUS_HISTORY.md).
 
-- **Reported:** three videos offered "no formats supported by this build". Videos with dubbed audio tracks lost all audio in Downwind's own filter; all three have several tracks ([DEF-14](BACKLOG.md#def--unresolved-defects), [evidence](LIVE_YOUTUBE_COMPATIBILITY.md#post-alpha-videos-with-several-audio-tracks)).
-- **Fix:** one audio track per listing, the original, else the default ([DEC-26](BACKLOG.md#closed)). An engine update cannot deliver it; Alpha users need a new APK.
-- **Checks on the PC:** `check_listing_rules.py` passes its 13 shapes, all of which failed before the change; 403 JVM tests, 0 failures; debug and release builds and lint (0 errors, 15 warnings each); `check_release_apk.py` passes.
-- **Checks on the Infinix (December 22):** the offline preflight passed; in a separate `internal` copy the three videos listed with the original track (2, 20 and 9 tracks) and the control `aqz-KE-bpKQ` still gave 42 choices. The owner's installation and files were unchanged and the copy was removed.
-- **Saved audio:** a 144p download of a Creative Commons video with 21 audio tracks holds the original track, all 6,193 reference packets identical ([evidence](LIVE_YOUTUBE_COMPATIBILITY.md#post-alpha-videos-with-several-audio-tracks)). Limits: [VG-41](BACKLOG.md#vg--verification-gaps).
-- **Open:** the Short needed three attempts, the first refused for a redirect ([VG-39](BACKLOG.md#vg--verification-gaps)); a possible false playback warning on vertical video ([VG-40](BACKLOG.md#vg--verification-gaps)).
-- **Next:** no milestone is approved. By owner decision (December 22) no new Alpha is published yet; users of `26.0c.12-alpha.1` keep the defect until a release carries the fix.
+- **Reported:** the three videos still failed in the test copy of `34da4bf`, with "This video is not available here". YouTube had refused the look-ups; the app blamed the video and dropped the reason. The audio-track fix was not involved ([evidence](LIVE_YOUTUBE_COMPATIBILITY.md#post-alpha-refusals-of-public-videos)). **Reliability is not established.**
+- **Fixed** ([DEF-15, DEF-16, DEF-17](BACKLOG.md#def--unresolved-defects), [IMP-38](BACKLOG.md#closed), [design](ARCHITECTURE.md#refusals-by-youtube)): a refusal has its own message and code; a refused job or Home link check holds the queue until the user starts or resumes it, and running downloads finish; the latest failure code is kept across restarts ([DEC-27](BACKLOG.md#closed)); the app no longer calls itself unpublished. It still stops at a refusal, including an explicit sign-in demand ([DEC-28](BACKLOG.md#closed)), and does not retry.
+- **Checks on the PC:** `check_listing_rules.py` 33 shapes; 425 JVM tests, 0 failures; debug and release builds and lint (0 errors, 15 warnings each); `check_release_apk.py` passes.
+- **Checks on the Infinix, December 22:** offline preflight and multistream replay; one real refusal (`watch.login_required`), shown and kept as designed; live checks stopped there.
+- **Checks on the Infinix, December 24, offline:** `ConcurrentDownloadsDeviceTest` (8 ran and passed, including the hold; 4 opt-in process-death cases skipped); a throwaway copy with a stand-in listing showed the kept failure and the later-success mark across restarts. Throwaway copies removed; `Download/Downwind` unchanged.
+- **Not verified:** the hold set off from the Home screen beside a live queue on a phone (the call is checked in source, the queue's behaviour by the device test), and against a real refusal.
+- **Open:** the cause and frequency of refusals ([VG-42](BACKLOG.md#vg--verification-gaps)); temporary rate limiting is not confirmed. The owner saw the Short fail once and succeed on an immediate retry.
+- **The installed test copy** holds the December 22 build: it has no Home queue hold and no new wording.
+- **Next:** stop before the app updater milestone, which waits for the owner's approval. DEF-14 to DEF-17 and IMP-38 reach Alpha users only with a new release, which is not approved.
 
 ---
 

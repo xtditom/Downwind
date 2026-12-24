@@ -6,7 +6,7 @@ try:
     probe_report = read_live_metadata(probe_executable, reference=True, select_pair=True, qualified_only=True,
                                       observation=observation)
 except Stop as error:
-    probe_report = f"Metadata preflight FAIL | {error}"
+    probe_report = failure_report(error)
 except Exception as error:
     probe_report = f"Metadata preflight FAIL | {type(error).__name__}"
 if observation:

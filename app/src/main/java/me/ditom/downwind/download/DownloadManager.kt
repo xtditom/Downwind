@@ -9,6 +9,9 @@ import java.util.concurrent.Executor
  */
 internal const val MAX_CONCURRENT_JOBS = 2
 
+/** The reason of a job whose lookup YouTube turned away. Nothing more may start after it until the user says so. */
+internal const val REFUSED_REASON = "LISTING_REFUSED"
+
 /** Why the app stops a running job: only [CANCEL] gives up its data. */
 internal enum class StopKind { PAUSE, CANCEL, INTERRUPT }
 
@@ -55,7 +58,8 @@ internal data class QueueState(
     val limit: Int = 1,
     /**
      * Whether waiting jobs start when a slot is free. Start, Resume and adding to a queue with nothing waiting set it;
-     * a pause, or a failure that would stop the next job too, clears it. Jobs already running are not affected.
+     * a pause, a refusal by YouTube, or another failure that would stop the next job too clears it. Jobs already
+     * running are not affected.
      */
     val running: Boolean = false,
 ) {
@@ -156,8 +160,13 @@ internal class DownloadManager(
         refresh()
     }
 
+    /** Stops waiting jobs from starting until the user starts or resumes the queue. Running jobs carry on. */
+    fun hold() {
+        if (state.running) publish(state.copy(running = false))
+    }
+
     /**
-     * Pausing a running job also stops the queue: the others keep running, but no waiting job starts until the queue
+     * Pausing a running job also stops the queue:the others keep running, but no waiting job starts until the queue
      * is started again. A waiting job is only held back.
      */
     fun pause(id: String) {
@@ -304,7 +313,9 @@ internal class DownloadManager(
                 saved = end.saved
             }
             is JobEnd.NotStarted -> {
-                continueQueue = stopping == StopKind.CANCEL || stopping == null && end.jobSpecific
+                // A refusal holds the queue whatever else was happening to the job.
+                continueQueue = end.reason != REFUSED_REASON &&
+                    (stopping == StopKind.CANCEL || stopping == null && end.jobSpecific)
                 message = when (stopping) {
                     StopKind.CANCEL -> "Download cancelled."
                     StopKind.PAUSE -> "Download paused."
@@ -390,7 +401,8 @@ internal class DownloadManager(
 internal fun notStartedMessage(reason: String) = when (reason) {
     "LISTING_NETWORK" -> "Could not reach YouTube securely. Check your connection."
     "LISTING_TIMEOUT" -> "Fetching video information timed out."
-    "LISTING_ACCESS" -> "This video is not available here."
+    "LISTING_ACCESS" -> "YouTube says this video is not available."
+    REFUSED_REASON -> "YouTube refused the request. Wait a few minutes before resuming."
     "LISTING_WEBVIEW" -> "Update Android System WebView, then try again."
     "LISTING_RUNTIME" -> "The engine could not start. Check available memory."
     "LISTING_UNREVIEWED_PLAYER", "LISTING_EXTRACTION", "LISTING_UNSUPPORTED_URL" ->

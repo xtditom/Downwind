@@ -32,13 +32,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.ditom.downwind.AppPreferences
 import me.ditom.downwind.EngineViewModel
-import me.ditom.downwind.LastLookup
 import me.ditom.downwind.R
 import me.ditom.downwind.ReportSource
 import me.ditom.downwind.diagnosticFacts
 import me.ditom.downwind.download.JobPhase
+import me.ditom.downwind.engine.LastFailureStore
 import me.ditom.downwind.journalFacts
-import me.ditom.downwind.presentation.LookupProblem
+import me.ditom.downwind.problem
 import me.ditom.downwind.presentation.NetworkSnapshot
 import me.ditom.downwind.presentation.SettingsCategory
 import me.ditom.downwind.presentation.StatusLevel
@@ -91,7 +91,8 @@ internal fun SupportSettings(
     val now = remember(queue, refresh) { System.currentTimeMillis() }
     val facts = remember(queue) { journalFacts(queue) }
     val allProblems = remember(facts, now) { recentProblems(facts, now, MOST_PROBLEMS) }
-    val lookup = remember(refresh, now) { LastLookup.read()?.let { LookupProblem(it.first, ageBand(it.second, now)) } }
+    val lastFailure = remember { LastFailureStore(activity) }
+    val lookup = remember(refresh, now) { lastFailure.read()?.problem(now) }
     val checks = readiness(status, system ?: SystemFacts.UNREAD)
 
     val act: (SupportAction) -> Unit = { action ->
@@ -136,7 +137,10 @@ internal fun SupportSettings(
                 lookup?.let {
                     ProblemRow(
                         StatusLevel.ATTENTION, stringResource(R.string.support_lookup), it.failure.cause(), it.age,
-                        next = stringResource(R.string.support_lookup_note), code = "LISTING_${it.failure.name}", depth = depth,
+                        next = stringResource(
+                            if (it.laterSuccess) R.string.support_lookup_note_worked else R.string.support_lookup_note,
+                        ),
+                        code = listOfNotNull("LISTING_${it.failure.name}", it.code).joinToString(" "), depth = depth,
                     )
                 }
                 shown.forEachIndexed { index, problem ->
@@ -240,7 +244,8 @@ private fun ReportGroup(
         val source = ReportSource(
             profile = profile, downloads = preferences.downloads, notifyCompleted = preferences.notifyCompleted,
             network = network, system = SystemFacts.UNREAD, queue = model.queue, installed = model.installedEngine,
-            bundledEngine = model.bundledVersion, lastCheck = model.lastCheck, lookup = LastLookup.read(),
+            bundledEngine = model.bundledVersion, lastCheck = model.lastCheck,
+            lookup = LastFailureStore(activity).read(),
             concurrentDownloads = preferences.concurrentDownloads,
         )
         scope.launch {

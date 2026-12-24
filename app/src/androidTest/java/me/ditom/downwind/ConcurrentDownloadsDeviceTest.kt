@@ -26,6 +26,9 @@ import me.ditom.downwind.download.DownloadStage
 import me.ditom.downwind.download.DownloadStart
 import me.ditom.downwind.download.JobEnd
 import me.ditom.downwind.download.JobPhase
+import me.ditom.downwind.engine.ListingFailure
+import me.ditom.downwind.engine.ListingResult
+import me.ditom.downwind.presentation.lookedUp
 import me.ditom.downwind.storage.SpaceDemand
 import me.ditom.downwind.storage.SpaceLedger
 import me.ditom.downwind.storage.SpaceReading
@@ -142,6 +145,36 @@ class ConcurrentDownloadsDeviceTest {
         assertEquals(0, queue.rows.count { pending(it) == 1 })
         assertEquals(initialStaging, staging())
         Log.i(TAG, "Pause, cancel and hold PASS")
+    }
+
+    /** The refusal is given to the queue the way Home gives it; no request is made. */
+    @Test
+    fun aRefusedLinkCheckHoldsTheQueueWhileRunningDownloadsFinish() {
+        assumeTrue(phase == null)
+        val manager = queue.open(limit = 2)
+        val a = queue.record("RESUMABLE_PACED", "a")
+        val b = queue.record("RESUMABLE_PACED", "b")
+        val c = queue.record("RESUMABLE_PACED", "c")
+        queue.onMain { listOf(a, b, c).forEach { manager.add(it) } }
+        queue.await("a and b transferring", 40_000) {
+            manager.state.activeJobs.map { it.id }.toSet() == setOf(a.id, b.id) &&
+                manager.state.activeJobs.all { (it.update?.streamProgress?.downloadedBytes ?: 0) > 2_000 }
+        }
+
+        queue.onMain { manager.lookedUp(ListingResult.Failed(ListingFailure.REFUSED)) }
+        assertFalse(queue.onMain { manager.state.running })
+        assertEquals(2, queue.onMain { manager.state.activeJobs.size })
+        queue.await("both running jobs saved", 90_000) {
+            manager.state.activeJobs.isEmpty() && manager.state.history.size == 2
+        }
+        SystemClock.sleep(2_000)
+        assertEquals("c must stay on hold", JobPhase.QUEUED, queue.phase(c))
+        assertTrue(queue.onMain { manager.state.activeJobs.isEmpty() })
+
+        queue.onMain { manager.startQueue() }
+        queue.await("c saved", 90_000) { manager.state.activeJobs.isEmpty() && manager.state.history.size == 3 }
+        assertEquals(initialStaging, staging())
+        Log.i(TAG, "Refused link check holds the queue PASS")
     }
 
     @Test

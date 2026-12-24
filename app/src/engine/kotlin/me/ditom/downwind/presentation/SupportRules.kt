@@ -194,7 +194,7 @@ private const val HOUR_MILLIS = 60 * 60 * 1000L
 /** Why something stopped, in terms a person can act on. */
 internal enum class ProblemCause {
     STORAGE, CONNECTION, SECURE_CONNECTION, SERVER_REPLY, TOO_LARGE, FORMAT_UNAVAILABLE, BAD_MEDIA, PROCESSING, SAVING,
-    ENGINE, YOUTUBE_CHANGED, VIDEO_ACCESS, LINK, WEBVIEW, STOPPED, APP_STOPPED, EXPIRED, OTHER,
+    ENGINE, YOUTUBE_CHANGED, REFUSED, VIDEO_ACCESS, LINK, WEBVIEW, STOPPED, APP_STOPPED, EXPIRED, OTHER,
 }
 
 private fun TransferFailure.cause() = when (this) {
@@ -226,6 +226,7 @@ internal fun ListingFailure.cause() = when (this) {
     ListingFailure.UNSUPPORTED_URL -> ProblemCause.LINK
     ListingFailure.NETWORK, ListingFailure.TIMEOUT -> ProblemCause.CONNECTION
     ListingFailure.UNREVIEWED_PLAYER, ListingFailure.EXTRACTION -> ProblemCause.YOUTUBE_CHANGED
+    ListingFailure.REFUSED -> ProblemCause.REFUSED
     ListingFailure.ACCESS -> ProblemCause.VIDEO_ACCESS
     ListingFailure.WEBVIEW -> ProblemCause.WEBVIEW
     ListingFailure.RUNTIME -> ProblemCause.ENGINE
@@ -278,8 +279,13 @@ internal fun recentProblems(facts: List<JournalFact>, nowMillis: Long, limit: In
             ProblemEntry(it.phase, parsed.cause, parsed.code, nextStep(it.phase, it.reason), ageBand(it.updatedAtMillis, nowMillis))
         }
 
-/** The last link check that failed in this session: the category only. */
-internal data class LookupProblem(val failure: ListingFailure, val age: AgeBand)
+/** The last link check that failed: its category, its short code and whether a later check worked. */
+internal data class LookupProblem(
+    val failure: ListingFailure,
+    val age: AgeBand,
+    val code: String? = null,
+    val laterSuccess: Boolean = false,
+)
 
 internal enum class Topic { CHECK_FAILS, BACKGROUND, SLOW, SPACE, FILE, ENGINE, NOTIFICATIONS }
 
@@ -290,9 +296,11 @@ internal fun topics(checks: List<Check>, problems: List<ProblemEntry>, lookup: L
     fun check(item: ReadinessItem) = checks.first { it.item == item }
     fun bad(item: ReadinessItem) = check(item).state.let { it == CheckState.ATTENTION || it == CheckState.PROBLEM }
     fun cause(vararg causes: ProblemCause) = problems.any { it.cause in causes }
-    val lookupCause = lookup?.failure?.cause()
+    // A failure that a later check got past is still shown, but no longer points at anything to fix.
+    val current = lookup?.takeUnless { it.laterSuccess }
+    val lookupCause = current?.failure?.cause()
     val applies = mapOf(
-        Topic.CHECK_FAILS to (lookup != null),
+        Topic.CHECK_FAILS to (current != null),
         Topic.BACKGROUND to (bad(ReadinessItem.BACKGROUND) || problems.any { it.code == "PROCESS_STOPPED" }),
         Topic.SLOW to (bad(ReadinessItem.NETWORK) || cause(ProblemCause.CONNECTION, ProblemCause.SECURE_CONNECTION)),
         Topic.SPACE to (bad(ReadinessItem.STORAGE) || cause(ProblemCause.STORAGE)),

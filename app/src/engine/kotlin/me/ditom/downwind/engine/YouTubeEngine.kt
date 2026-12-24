@@ -17,33 +17,35 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
-import me.ditom.downwind.download.MAX_FINALIZATION_MILLIS
 import me.ditom.downwind.download.DownloadHistory
 import me.ditom.downwind.download.DownloadJournal
+import me.ditom.downwind.download.DownloadOutcome
 import me.ditom.downwind.download.DownloadPlan
 import me.ditom.downwind.download.DownloadRecord
-import me.ditom.downwind.download.JobHandle
-import me.ditom.downwind.download.JobPhase
-import me.ditom.downwind.download.RetainedJob
-import me.ditom.downwind.download.RetainedStreamTransfer
-import me.ditom.downwind.download.StreamRecord
-import me.ditom.downwind.download.recoverDownloads
-import me.ditom.downwind.download.DownloadOutcome
 import me.ditom.downwind.download.DownloadResult
 import me.ditom.downwind.download.DownloadStart
 import me.ditom.downwind.download.DownloadTransfer
 import me.ditom.downwind.download.DownloadUpdate
+import me.ditom.downwind.download.JobHandle
+import me.ditom.downwind.download.JobPhase
+import me.ditom.downwind.download.MAX_FINALIZATION_MILLIS
+import me.ditom.downwind.download.RetainedJob
+import me.ditom.downwind.download.RetainedStreamTransfer
+import me.ditom.downwind.download.StreamRecord
+import me.ditom.downwind.download.recoverDownloads
 import me.ditom.downwind.media.MediaPostprocessor
 import me.ditom.downwind.media.NativeMediaTools
+import me.ditom.downwind.presentation.FailureCodes
+import me.ditom.downwind.presentation.listingFailure
 import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.storage.MediaStorePublications
 import me.ditom.downwind.storage.SpaceDemand
 import me.ditom.downwind.storage.SpaceLedger
 import me.ditom.downwind.storage.SpaceReading
-import me.ditom.downwind.transfer.TransferRequest
-import me.ditom.downwind.transfer.TransferRole
 import me.ditom.downwind.transfer.TransferFailure
+import me.ditom.downwind.transfer.TransferRequest
 import me.ditom.downwind.transfer.TransferResult
+import me.ditom.downwind.transfer.TransferRole
 import org.json.JSONObject
 
 /** [mime] is the Android decoder type. */
@@ -209,7 +211,7 @@ internal data class YouTubePlan(
 )
 
 internal enum class ListingFailure {
-    UNSUPPORTED_URL, NETWORK, TIMEOUT, UNREVIEWED_PLAYER, ACCESS, WEBVIEW, RUNTIME, EXTRACTION,
+    UNSUPPORTED_URL, NETWORK, TIMEOUT, UNREVIEWED_PLAYER, REFUSED, ACCESS, WEBVIEW, RUNTIME, EXTRACTION,
 }
 
 internal sealed interface UpdateCheck {
@@ -236,6 +238,7 @@ internal class YouTubeEngine private constructor(private val context: Context) {
     val journal = DownloadJournal(File(context.noBackupFilesDir, "jobs"))
     val history = DownloadHistory(File(context.noBackupFilesDir, "history"))
     val publications = MediaStorePublications(context.contentResolver, context.packageName)
+    private val lastFailure = LastFailureStore(context)
     val generation = EngineGeneration()
 
     /** Jobs that were accepted and have not reported. The engine cannot change while one exists. */
@@ -396,8 +399,14 @@ internal class YouTubeEngine private constructor(private val context: Context) {
             }
             val status = report.substringBefore('\n')
             report.lineSequence().drop(1).filter { it.startsWith("Player evidence ") }.forEach { Log.i(TAG, it) }
+            val evidence = report.lineSequence().firstOrNull { it.startsWith(REFUSAL_LINE) }
+                ?.removePrefix(REFUSAL_LINE)?.takeIf(FailureCodes::isEvidence)
+            // A refusal counts even when the lookup was cancelled meanwhile: it holds the queue either way.
+            val refused = status.startsWith(FAIL_LINE) &&
+                listingFailure(status.removePrefix(FAIL_LINE)) == ListingFailure.REFUSED
+            var shortCode: String? = null
             val result = when {
-                cancellation.isCanceled || status.endsWith("| cancelled") -> ListingResult.Cancelled
+                !refused && (cancellation.isCanceled || status.endsWith("| cancelled")) -> ListingResult.Cancelled
                 status.startsWith("{") -> try {
                     ListingResult.Found(parseListing(videoId, JSONObject(status)))
                 } catch (_: Exception) {
@@ -406,12 +415,19 @@ internal class YouTubeEngine private constructor(private val context: Context) {
                 else -> {
                     val code = status.substringAfter(" | ")
                     // Stop codes and exception type names only. Never free text.
-                    Log.i(TAG, "listing failure code=${code.takeIf(failureCode::matches) ?: "unrecognized"}")
+                    Log.i(TAG, "listing failure code=${code.takeIf(failureCode::matches) ?: "unrecognized"} " +
+                        "at=${evidence ?: "none"}")
+                    shortCode = FailureCodes.of(code, evidence)
                     ListingResult.Failed(listingFailure(code))
                 }
             }
             val label = if (result is ListingResult.Failed) result.reason.name else result.javaClass.simpleName
             Log.i(TAG, "listing result=$label elapsed_ms=${SystemClock.elapsedRealtime() - started}")
+            when (result) {
+                is ListingResult.Failed -> lastFailure.failed(result.reason, shortCode, System.currentTimeMillis())
+                is ListingResult.Found -> lastFailure.succeeded()
+                ListingResult.Cancelled -> Unit
+            }
             onResult(result)
         }
     }
@@ -689,20 +705,11 @@ internal class YouTubeEngine private constructor(private val context: Context) {
         url.toUri().getQueryParameters("lmt").singleOrNull()?.takeIf { lmt.matches(it) }
     }.getOrNull().orEmpty()
 
-    private fun listingFailure(code: String) = when (code) {
-        "dns_failed", "network_error", "tls_error", "network_busy", "upstream_http_error" -> ListingFailure.NETWORK
-        "deadline", "request_timeout", "evaluator_timeout" -> ListingFailure.TIMEOUT
-        "evaluator_input_denied", "reference_player_denied" -> ListingFailure.UNREVIEWED_PLAYER
-        "player_access_denied", "public_video_required" -> ListingFailure.ACCESS
-        "webview_unsupported" -> ListingFailure.WEBVIEW
-        "runtime_unavailable", "reviewed_profiles_unavailable", "evaluator_init", "evaluator_unavailable",
-        "evaluator_failed" -> ListingFailure.RUNTIME
-        else -> ListingFailure.EXTRACTION
-    }
-
     companion object {
         private const val TAG = "DownwindInternal"
         private const val ENGINE_CHECK_PASS = "Engine check PASS"
+        private const val FAIL_LINE = "Metadata preflight FAIL | "
+        private const val REFUSAL_LINE = "Refusal evidence "
         private val failureCode = Regex("[A-Za-z0-9_]{1,64}")
         private val lmt = Regex("[0-9]{1,20}")
         private val TRACK_MARKS = setOf("original", "default", "none")

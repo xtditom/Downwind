@@ -187,6 +187,26 @@ class SupportTest {
     }
 
     @Test
+    fun aFailureThatALaterCheckGotPastIsStillShownButPointsAtNothing() {
+        val past = LookupProblem(ListingFailure.EXTRACTION, AgeBand.HOUR, "watch.redirect_other", laterSuccess = true)
+        val list = topics(checks(), emptyList(), past)
+        assertFalse(list.any { it.appliesNow && (it.topic == Topic.CHECK_FAILS || it.topic == Topic.ENGINE) })
+        val text = renderReport(sample.copyWith(ExperienceProfile.SIMPLE, past))
+        assertTrue(text.contains("Last link check: EXTRACTION (watch.redirect_other), within the last hour; a later check worked"))
+    }
+
+    @Test
+    fun theReportNamesARefusalAndDropsACodeItDoesNotKnow() {
+        val refused = LookupProblem(ListingFailure.REFUSED, AgeBand.DAY, "tv_samsung.login_required")
+        assertTrue(renderReport(sample.copyWith(ExperienceProfile.FULL, refused))
+            .contains("Last link check: REFUSED (tv_samsung.login_required), within the last day\n"))
+        val hostile = refused.copy(code = "https://media.invalid/watch?v=abc")
+        val text = renderReport(sample.copyWith(ExperienceProfile.FULL, hostile))
+        assertTrue(text.contains("Last link check: REFUSED, within the last day"))
+        assertFalse(text.contains("media.invalid"))
+    }
+
+    @Test
     fun profilesAddDepthAndNeverRemoveAnything() {
         val s = supportDepth(ExperienceProfile.SIMPLE)
         val a = supportDepth(ExperienceProfile.ADVANCED)
@@ -295,7 +315,7 @@ class SupportTest {
         }
     }
 
-    private fun DiagnosticFacts.copyWith(profile: ExperienceProfile) = DiagnosticFacts(
+    private fun DiagnosticFacts.copyWith(profile: ExperienceProfile, lookup: LookupProblem? = this.lookup) = DiagnosticFacts(
         epochDay, appVersion, appBuild, buildKind, androidRelease, sdk, abi, manufacturer, model, webView, engineVersion,
         engineSource, bundledEngine, components, updateCheck, updateCheckAge, profile, downloads, notifyCompleted, network,
         system, queue, problems, lookup,

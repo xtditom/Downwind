@@ -29,6 +29,7 @@ import me.ditom.downwind.presentation.NoticeKind
 import me.ditom.downwind.presentation.TimedNotice
 import me.ditom.downwind.presentation.canRetryLookup
 import me.ditom.downwind.presentation.choiceForKind
+import me.ditom.downwind.presentation.lookedUp
 import me.ditom.downwind.presentation.preferredChoice
 import me.ditom.downwind.presentation.preferredVideoChoice
 import me.ditom.downwind.presentation.redownloadChoice
@@ -174,7 +175,11 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         engine.fetch(url, cancellation, onEngineFallback = { restored ->
             main.post { message = app.getString(R.string.home_engine_fallback, restored.version) }
         }) { result ->
-            main.post { if (gate.admits(ticket)) show(result) }
+            main.post {
+                // A refusal holds the queue even when this check was cancelled or replaced meanwhile.
+                downloads.lookedUp(result)
+                if (gate.admits(ticket)) show(result)
+            }
         }
     }
 
@@ -195,12 +200,9 @@ internal class HomeViewModel(application: Application, private val saved: SavedS
         lookup = when (result) {
             ListingResult.Cancelled -> Lookup.Idle
             is ListingResult.Failed -> {
-                // The category only, in memory, for Support & Diagnostics; never the link or the message.
-                LastLookup.failed(result.reason)
                 Lookup.Failed(result.reason.message(app), canRetryLookup(result.reason))
             }
             is ListingResult.Found -> {
-                LastLookup.succeeded()
                 // Chosen once, when the listing arrives. A profile change never reselects.
                 lastVideo = null
                 lastAudio = null
@@ -350,6 +352,7 @@ private fun ListingFailure.message(app: Application) = app.getString(
         ListingFailure.NETWORK -> R.string.fail_network
         ListingFailure.TIMEOUT -> R.string.fail_timeout
         ListingFailure.UNREVIEWED_PLAYER -> R.string.fail_unreviewed_player
+        ListingFailure.REFUSED -> R.string.fail_refused
         ListingFailure.ACCESS -> R.string.fail_access
         ListingFailure.WEBVIEW -> R.string.fail_webview
         ListingFailure.RUNTIME -> R.string.fail_runtime

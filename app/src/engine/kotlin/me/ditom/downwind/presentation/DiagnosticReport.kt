@@ -11,7 +11,8 @@ import me.ditom.downwind.download.MAX_CONCURRENT_JOBS
  *
  *  1. Every field is read from a source that cannot hold personal content: Android's build constants, the app's own
  *     version and pinned component versions, Android's yes/no answers, preference enums, and enums or counts derived from
- *     the download queue by [recentProblems], which receives only a phase, a stored failure code and a time.
+ *     the download queue by [recentProblems], which receives only a phase, a stored failure code and a time. The last
+ *     failed link check adds a category, a code from [FailureCodes], a time and one yes/no.
  *  2. [DiagnosticFacts] is a closed list of enums, booleans, bounded numbers and a few version strings. There is no map of
  *     text and no field a link, title, file name, path or exception message could be put in. This file imports nothing
  *     from the history, the journal's records or the storage code, and a test keeps it so.
@@ -141,5 +142,9 @@ internal fun renderReport(facts: DiagnosticFacts): String = buildString {
     facts.problems.take(REPORT_PROBLEMS).forEach {
         line("  ${word(it.phase)}: ${it.code}, ${age(it.age)}")
     }
-    facts.lookup?.let { line("  Last link check: ${it.failure.name}, ${age(it.age)}") }
+    facts.lookup?.let {
+        val code = it.code?.takeIf(FailureCodes::accepts)?.let { known -> " ($known)" }.orEmpty()
+        val later = if (it.laterSuccess) "; a later check worked" else ""
+        line("  Last link check: ${it.failure.name}$code, ${age(it.age)}$later")
+    }
 }.take(MAX_REPORT_CHARS)

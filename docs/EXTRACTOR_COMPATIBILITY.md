@@ -23,6 +23,8 @@ Both responses had zero DRM-marked entries. The run stopped before format enumer
 
 The only requests were `GET watch` and `POST player_api`. Both stayed within policy and returned HTTP 200 over verified TLS 1.3. No endpoint was denied. The network worker was gone at completion. Player challenge requests and player evaluation jobs were both zero. The isolated readiness job succeeded, its pipes closed, and ActivityManager confirmed its exit. Only the main app process remained, with an empty app cache. Live EJS compatibility remains open.
 
+Since December 22, 2026 the app reports such an answer, a `LOGIN_REQUIRED` marking neither age nor privacy, as `player_request_refused` with `tv_samsung.login_required`, apart from `player_access_denied` for an unavailable video ([architecture](ARCHITECTURE.md#refusals-by-youtube)). The policy of stopping there is unchanged, and was kept by owner decision on December 24 ([DEC-28](BACKLOG.md#closed)). The record above keeps the code of its day.
+
 ## Verification and next approval
 
 - The installed locked and trial debug APKs passed the offline fixtures through the app UI. The new synthetic case exercised both pinned profiles, projected one combined 360p MP4 and solved an EJS challenge through the isolated worker. The fixtures also passed denial handling, request and TLS guard checks, disabled manifests and downloads, protected-row exclusion, and failure with an unavailable provider or the old CLI substituted.

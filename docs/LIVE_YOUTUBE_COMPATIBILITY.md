@@ -1,5 +1,44 @@
 # Controlled live YouTube compatibility
 
+## Post-Alpha refusals of public videos
+
+December 22, 2026; owner-approved. Later the same day the owner reported that the three videos below still failed in the test copy built from `34da4bf`, with "This video is not available here. Private, age-restricted and live videos are not supported."
+
+**Installed build.** Byte-identical (SHA-256) to the `internal` APK built from `34da4bf`, bundled engine yt-dlp 2026.11.23, the audio-track fix present. Infinix X6837, Wi-Fi without VPN, IPv4 only.
+
+**The owner's session.** The app's own log lines had rotated out. The system event log showed nine sandbox starts in about four and a half minutes, four of them within 17 seconds: that many look-ups.
+
+**Reproduction** through the same copy and its Check URL button, about two minutes apart, no download, four of eight approved look-ups used:
+
+| Video | Formats extracted | Audio tracks / mark | Result | Time |
+| --- | --- | --- | --- | --- |
+| `QdL3iA5MfMA` (Short) | 68 | 9 / original | found | 11.2 s |
+| `79u1ZBY8wQo` | 45 | 2 / original | found | 10.6 s |
+| `J-DrOcZfI0U` | 127 | 20 / original | found | 23.3 s |
+| `aqz-KE-bpKQ` (control) | 40 | 1 / none | found | 10.5 s |
+
+**What it shows.** For a video that is not live, only the playability check gave that message, so YouTube answered the owner's look-ups with a status other than `OK` (or marked the video private or age-restricted, which these are not). Build, engine and videos were unchanged between the two sessions. **Which status it was, and why, is unknown**: the app discarded it. Temporary limiting after quick look-ups is the leading explanation and is not proven; the look-ups made from the same connection while testing earlier that day may have contributed. Four successes do not show reliability ([VG-42](BACKLOG.md#vg--verification-gaps)).
+
+**App defects confirmed**, offline with made-up answers (and by reading the queue code): every refusal got the message for private and live videos; HTTP 429 asked the user to check the connection and a redirect suggested an engine update; the queue went on to the next job after a refusal, sending more requests; neither the status nor the refused request was recorded ([DEF-15](BACKLOG.md#def--unresolved-defects), [DEF-16](BACKLOG.md#def--unresolved-defects)). The behaviour that stops at a refusal is unchanged; [what a refusal is now](ARCHITECTURE.md#refusals-by-youtube).
+
+**Verified with the fix** (same day, from the uncommitted tree):
+
+- PC, offline: `check_listing_rules.py` passes 13 audio-track shapes and 20 refusal shapes; 19 of the latter failed before the change. 421 JVM tests, including the queue hold with two downloads; debug and release builds and lint; `check_release_apk.py`.
+- Infinix, offline, in a separate throwaway copy: `HttpsTransferDeviceTest#offlineMetadataPolicyAndQualifiedFormats` (1 test) and `MultistreamDownloadDeviceTest` (6 tests) passed.
+- Infinix, the test copy updated in place (empty Queue and History): with its network blocked, a link check ended `network_error`; after a restart, Support & Diagnostics and the report still showed it (`Last link check: NETWORK (network_error)`).
+- **One live look-up, and it was refused**, so the check stopped there (one of four planned): the Short, at 14:32, ended `player_request_refused` at `watch.login_required` after 5.0 s. The screen showed "YouTube refused this request…", and after a restart the report showed `Last link check: REFUSED (watch.login_required)`.
+
+**What preceded that refusal.** The development tools made no request to YouTube after 14:04. The system event log shows about seven sandbox starts between 14:13 and 14:23 (look-ups made in the test copy, results no longer in the log), and a found Short was on screen at about 14:27. The refusal came roughly ten minutes after that run. This fits temporary limiting and does not prove it; if it is limiting, "a few minutes" may be optimistic.
+
+**What it adds.** The watch page itself demanded sign-in, so no player client was asked. That stop is Downwind's own check; whether a client would have answered is unknown ([DEC-28](BACKLOG.md#closed)). The queue hold and the later-success mark were not exercised on the phone.
+
+**Afterwards (December 24).**
+
+- **Owner observation:** the Short failed once and then succeeded on an immediate manual retry. The message and code of that failure were not noted, so it is not known to have been a refusal. It argues against assuming that a wait is always needed. Temporary rate limiting is **not** a confirmed cause, and [VG-42](BACKLOG.md#vg--verification-gaps) stays open.
+- **The test copy's kept record**, read on the phone (no request made): `REFUSED (watch.login_required)`, more than a day old, with a later check working. Whether that is the failure the owner saw is not known.
+- **Owner decisions:** keep stopping at an explicit sign-in demand (DEC-28); a refused Home link check also holds the queue (IMP-38).
+- **Offline on the Infinix:** `ConcurrentDownloadsDeviceTest` gave the real queue a refused check while two fixture downloads ran and a third waited: both finished, the third stayed until Start queue. A throwaway copy built with a temporary, uncommitted stand-in for the listing script (no request for any link) went through the normal screens: a refused check showed the refusal message; after a forced stop, Support & Diagnostics and the report still showed `REFUSED (watch.login_required)`; a later successful check, and another forced stop, showed "A later check worked" and `; a later check worked`, and the link-check help topic no longer applied.
+
 ## Post-Alpha videos with several audio tracks
 
 December 22, 2026; owner-approved. The owner reported that three videos which work in standard yt-dlp showed "This video has no formats supported by this build." in `26.0c.12-alpha.1`.

@@ -13,7 +13,7 @@ import android.webkit.WebView
 import java.time.LocalDate
 import me.ditom.downwind.download.QueueState
 import me.ditom.downwind.engine.InstalledEngine
-import me.ditom.downwind.engine.ListingFailure
+import me.ditom.downwind.engine.LastFailure
 import me.ditom.downwind.presentation.Answer
 import me.ditom.downwind.presentation.BuildKind
 import me.ditom.downwind.presentation.DiagnosticFacts
@@ -38,24 +38,9 @@ import me.ditom.downwind.presentation.standbyBucket
  * or asks for a permission. The report itself is built by presentation/DiagnosticReport.kt from the closed facts below.
  */
 
-/**
- * The last link check that failed in this session: the category and the time, never the link or a message. It lives in
- * memory only, so it is gone when the app's process ends, and a later check that works clears it.
- */
-internal object LastLookup {
-    @Volatile
-    private var last: Pair<ListingFailure, Long>? = null
-
-    fun failed(failure: ListingFailure) {
-        last = failure to System.currentTimeMillis()
-    }
-
-    fun succeeded() {
-        last = null
-    }
-
-    fun read(): Pair<ListingFailure, Long>? = last
-}
+/** The kept failed link check, with its time reduced to a coarse age. */
+internal fun LastFailure.problem(nowMillis: Long) =
+    LookupProblem(failure, ageBand(atMillis, nowMillis), code, laterSuccess)
 
 /** What Android answers about this app. A question that throws, as a few vendor builds do, is answered "unknown". */
 internal fun readSystemFacts(context: Context): SystemFacts {
@@ -101,7 +86,7 @@ internal class ReportSource(
     val installed: InstalledEngine?,
     val bundledEngine: String?,
     val lastCheck: UpdateCheckRecord?,
-    val lookup: Pair<ListingFailure, Long>?,
+    val lookup: LastFailure?,
     val concurrentDownloads: Int = 1,
 )
 
@@ -156,7 +141,7 @@ internal fun diagnosticFacts(context: Context, source: ReportSource): Diagnostic
         system = source.system,
         queue = source.queue.items.groupingBy { it.record.phase }.eachCount(),
         problems = recentProblems(journalFacts(source.queue), now, REPORT_PROBLEMS),
-        lookup = source.lookup?.let { LookupProblem(it.first, ageBand(it.second, now)) },
+        lookup = source.lookup?.problem(now),
         concurrentDownloads = source.concurrentDownloads,
     )
 }

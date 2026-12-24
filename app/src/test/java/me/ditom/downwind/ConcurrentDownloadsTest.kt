@@ -21,13 +21,18 @@ import me.ditom.downwind.download.MAX_CONCURRENT_JOBS
 import me.ditom.downwind.download.PublicationCheck
 import me.ditom.downwind.download.QueueItem
 import me.ditom.downwind.download.QueueState
+import me.ditom.downwind.download.REFUSED_REASON
 import me.ditom.downwind.download.StopKind
 import me.ditom.downwind.download.StreamRecord
 import me.ditom.downwind.download.recoverDownloads
+import me.ditom.downwind.engine.ListingFailure
+import me.ditom.downwind.engine.ListingResult
 import me.ditom.downwind.presentation.QueueDrain
 import me.ditom.downwind.presentation.QueueSummary
 import me.ditom.downwind.presentation.activeJobCount
 import me.ditom.downwind.presentation.addedJobWaits
+import me.ditom.downwind.presentation.lookedUp
+import me.ditom.downwind.presentation.notStarted
 import me.ditom.downwind.presentation.notificationTarget
 import me.ditom.downwind.presentation.offersStart
 import me.ditom.downwind.presentation.pauseHoldsWaitingJobs
@@ -260,6 +265,190 @@ class ConcurrentDownloadsTest {
         runner.finish(b.id, JobEnd.NotStarted("LISTING_ACCESS", jobSpecific = true))
         assertEquals(JobPhase.FAILED, phase(b))
         assertEquals(listOf(c.id, d.id), ids(manager))
+    }
+
+    // ----- A refusal by YouTube holds the queue -----
+
+    /** What the runner reports when a job's lookup is refused. */
+    private val refusal = ListingFailure.REFUSED.notStarted()
+
+    /** Two running and two waiting; the first is refused. */
+    private fun refused(): Pair<DownloadManager, List<DownloadRecord>> {
+        val manager = manager(limit = 2)
+        val records = listOf("a", "b", "c", "d").map(::record)
+        records.forEach(manager::add)
+        runner.finish(records[0].id, refusal)
+        return manager to records
+    }
+
+    private fun assertHeld(manager: DownloadManager, records: List<DownloadRecord>) {
+        assertFalse(manager.state.running)
+        assertEquals(records.take(2).map { it.id }, runner.started)
+        records.drop(2).forEach { assertEquals(JobPhase.QUEUED, phase(it)) }
+    }
+
+    @Test
+    fun aRefusedJobStaysResumableAndTheOtherRunningJobCarriesOn() {
+        val (manager, records) = refused()
+        assertHeld(manager, records)
+        assertEquals(JobPhase.INTERRUPTED, phase(records[0]))
+        assertEquals(REFUSED_REASON, journal.load(records[0].id)?.reason)
+        assertEquals(listOf(records[1].id), ids(manager))
+        assertTrue(runner.stops.isEmpty())
+    }
+
+    @Test
+    fun theOtherJobFinishingAfterARefusalStartsNothing() {
+        val (manager, records) = refused()
+        runner.finish(records[1].id, saved(records[1]))
+        assertHeld(manager, records)
+        assertTrue(manager.state.activeJobs.isEmpty())
+    }
+
+    @Test
+    fun theOtherJobBeingCancelledAfterARefusalStartsNothing() {
+        val (manager, records) = refused()
+        manager.cancel(records[1].id)
+        runner.finish(records[1].id, JobEnd.NotStarted("STOPPED", jobSpecific = false))
+        assertHeld(manager, records)
+    }
+
+    @Test
+    fun theOtherJobFailingForItsOwnReasonAfterARefusalStartsNothing() {
+        val (manager, records) = refused()
+        runner.finish(records[1].id, ListingFailure.ACCESS.notStarted())
+        assertEquals(JobPhase.FAILED, phase(records[1]))
+        assertHeld(manager, records)
+    }
+
+    @Test
+    fun bothRunningJobsBeingRefusedInEitherOrderStartsNothing() {
+        for (order in listOf(listOf(0, 1), listOf(1, 0))) {
+            val manager = manager(limit = 2)
+            val records = listOf("a", "b", "c", "d").map { record("$it${order[0]}") }
+            val before = runner.started.size
+            records.forEach(manager::add)
+            order.forEach { runner.finish(records[it].id, refusal) }
+            assertFalse(manager.state.running)
+            assertTrue(manager.state.activeJobs.isEmpty())
+            assertEquals(records.take(2).map { it.id }, runner.started.drop(before))
+            records.take(2).forEach { assertEquals(JobPhase.INTERRUPTED, phase(it)) }
+            records.drop(2).forEach { manager.remove(it.id) }
+        }
+    }
+
+    @Test
+    fun aRefusalHoldsTheQueueEvenForAJobThatWasBeingStopped() {
+        for (kind in StopKind.entries) {
+            val manager = manager(limit = 1)
+            val (a, b) = listOf("a", "b").map { record("$it${kind.name}") }
+            val before = runner.started.size
+            manager.add(a)
+            manager.add(b)
+            // Cancel on its own frees the slot and lets the queue go on; a refusal arriving with it must not.
+            when (kind) {
+                StopKind.CANCEL -> manager.cancel(a.id)
+                StopKind.PAUSE -> manager.pause(a.id)
+                StopKind.INTERRUPT -> manager.interrupt()
+            }
+            runner.finish(a.id, refusal)
+            assertFalse(manager.state.running)
+            assertEquals(listOf(a.id), runner.started.drop(before))
+            assertEquals(JobPhase.QUEUED, phase(b))
+            manager.remove(b.id)
+        }
+    }
+
+    @Test
+    fun onlyTheUserStartsAHeldQueueAgain() {
+        val (manager, records) = refused()
+        runner.finish(records[1].id, saved(records[1]))
+        // Neither a changed limit, an engine change nor a new download behind waiting ones starts anything.
+        manager.setLimit(1)
+        manager.setLimit(2)
+        assertTrue(manager.beginEngineChange())
+        manager.endEngineChange()
+        val later = record("e")
+        assertEquals(AddResult.ADDED, manager.add(later))
+        assertHeld(manager, records)
+        assertEquals(JobPhase.QUEUED, phase(later))
+
+        manager.startQueue()
+        assertEquals(listOf(records[2].id, records[3].id), ids(manager))
+    }
+
+    @Test
+    fun resumeStartsAHeldQueueAgain() {
+        val (manager, records) = refused()
+        manager.resume(records[0].id)
+        assertEquals(listOf(records[1].id, records[0].id), ids(manager))
+        assertTrue(manager.state.running)
+    }
+
+    private val refusedCheck = ListingResult.Failed(ListingFailure.REFUSED)
+
+    @Test
+    fun aRefusedLinkCheckHoldsTheQueueAndLeavesRunningJobsAlone() {
+        val manager = manager(limit = 2)
+        val records = listOf("a", "b", "c", "d").map(::record)
+        records.forEach(manager::add)
+
+        manager.lookedUp(refusedCheck)
+        assertEquals(records.take(2).map { it.id }, ids(manager))
+        assertTrue(runner.stops.isEmpty())
+        assertHeld(manager, records)
+        assertEquals(QueueSummary.DOWNLOADING_ON_HOLD, queueSummary(manager.state))
+
+        // Both finish, the limit changes and another download is added: the waiting ones stay.
+        records.take(2).forEach { runner.finish(it.id, saved(it)) }
+        manager.setLimit(1)
+        manager.setLimit(2)
+        val later = record("e")
+        assertEquals(AddResult.ADDED, manager.add(later))
+        assertHeld(manager, records)
+        assertEquals(JobPhase.QUEUED, phase(later))
+
+        manager.startQueue()
+        assertEquals(listOf(records[2].id, records[3].id), ids(manager))
+    }
+
+    @Test
+    fun resumingOneJobStartsAQueueThatARefusedCheckHeld() {
+        val manager = manager(limit = 1)
+        val (a, b) = listOf("a", "b").map(::record)
+        manager.add(a)
+        manager.add(b)
+        manager.lookedUp(refusedCheck)
+        runner.finish(a.id, saved(a))
+        assertEquals(listOf(a.id), runner.started)
+
+        manager.resume(b.id)
+        assertEquals(listOf(a.id, b.id), runner.started)
+        assertTrue(manager.state.running)
+    }
+
+    @Test
+    fun aLinkCheckThatWasNotRefusedLeavesTheQueueRunning() {
+        val manager = manager(limit = 1)
+        val (a, b) = listOf("a", "b").map(::record)
+        manager.add(a)
+        manager.add(b)
+        ListingFailure.entries.filter { it != ListingFailure.REFUSED }
+            .forEach { manager.lookedUp(ListingResult.Failed(it)) }
+        manager.lookedUp(ListingResult.Cancelled)
+        assertTrue(manager.state.running)
+
+        runner.finish(a.id, saved(a))
+        assertEquals(listOf(a.id, b.id), runner.started)
+    }
+
+    /** The release sources are not compiled here, so the one call is checked in the source. */
+    @Test
+    fun homeReportsEveryCheckToTheQueueIncludingOneNoLongerShown() {
+        val home = repoFile("app/src/release/kotlin/me/ditom/downwind/HomeViewModel.kt").readText()
+        val told = home.indexOf("downloads.lookedUp(result)")
+        assertTrue(told >= 0)
+        assertTrue(told < home.indexOf("if (gate.admits(ticket)) show(result)"))
     }
 
     @Test

@@ -71,13 +71,36 @@ OPTIONS = {
 }
 
 
+# Words for the refusal evidence line. Nothing from a response is copied into it.
+PLAYABILITY = ("LOGIN_REQUIRED", "ERROR", "UNPLAYABLE", "LIVE_STREAM_OFFLINE", "CONTENT_CHECK_REQUIRED",
+               "AGE_CHECK_REQUIRED", "AGE_VERIFICATION_REQUIRED")
+STAGES = {"watch": "watch", "player_api": "player", "next_api": "next", "iframe_api": "iframe",
+          "client_config": "config", "player_source": "player_js"}
+CLIENTS = ("tv", "tv_downgraded", "tv_embedded", "tv_samsung", "tv_simply", "visionos", "ios", "android", "android_vr",
+           "web", "web_creator", "web_embedded", "web_music", "web_safari", "mweb")
+
+
 class Stop(BaseException):
     """An enforced boundary failure must propagate through yt-dlp's optional fetches."""
+    # Set only when YouTube turned the request away: where, and what kind, from the fixed words above.
+    stage = detail = None
 
 
 def check(condition, code):
     if not condition:
         raise Stop(code)
+
+
+def refusal(code, detail, stage=None):
+    error = Stop(code)
+    error.stage, error.detail = stage, detail
+    return error
+
+
+def failure_report(error):
+    """The host's status line, then where and how YouTube refused."""
+    evidence = f"\nRefusal evidence {error.stage or 'other'}.{error.detail}" if error.detail else ""
+    return f"Metadata preflight FAIL | {error}{evidence}"
 
 
 def still_running():
@@ -173,9 +196,33 @@ def public_addresses(addresses):
     return addresses
 
 
-def check_status(status):
-    check(not 300 <= status < 400, "redirect_denied")
-    check(status == 200, "upstream_http_error")
+def redirect_kind(location):
+    """Which sort of page a refused redirect pointed at. The address itself goes no further."""
+    if not isinstance(location, str) or not location:
+        return "redirect_unnamed"
+    try:
+        parts = urlsplit(location)
+    except ValueError:
+        return "redirect_other"
+    host = parts.netloc or HOST
+    # Google's "unusual traffic" page.
+    if host in ("www.google.com", "google.com") and parts.path.startswith("/sorry/"):
+        return "redirect_sorry"
+    if host in ("consent.youtube.com", "consent.google.com"):
+        return "redirect_consent"
+    return "redirect_youtube" if host in (HOST, "youtube.com", "m.youtube.com") else "redirect_other"
+
+
+def check_status(status, headers=None):
+    if status == 200:
+        return
+    if 300 <= status < 400:
+        kind = redirect_kind(HTTPHeaderDict(headers or {}).get("Location"))
+        raise refusal("traffic_check_redirect" if kind == "redirect_sorry" else "redirect_denied", kind)
+    if status == 429:
+        raise refusal("upstream_rate_limited", "http_429")
+    raise refusal("upstream_http_error", "http_403" if status == 403 else "http_4xx" if 400 <= status < 500
+                  else "http_5xx" if 500 <= status < 600 else "http_other")
 
 
 class DirectHttps:
@@ -235,7 +282,7 @@ class DirectHttps:
                 with connection.getresponse() as response:
                     if evidence is not None:
                         evidence["http_status"] = response.status
-                    check_status(response.status)
+                    check_status(response.status, dict(response.headers))
                     check(response.headers.get("Content-Encoding", "identity").lower() == "identity",
                           "response_encoding_denied")
                     contents = bytearray()
@@ -325,8 +372,13 @@ class MetadataDownloader(YoutubeDL):
             self.diagnostics.requests.append(evidence)
         self.requests += 1
         self.request_kinds.append(kind)
-        status, contents, response_headers = self.transport(request, path, headers)
-        check_status(status)
+        try:
+            status, contents, response_headers = self.transport(request, path, headers)
+            check_status(status, response_headers)
+        except Stop as error:
+            if error.detail is not None:
+                error.stage = STAGES.get(kind.split()[-1], "other")
+            raise
         return Response(BytesIO(contents), request.url, response_headers)
 
     def process_info(self, *args, **kwargs):
@@ -455,20 +507,28 @@ class MetadataExtractor(YoutubeIE):
             }
         return clients
 
-    def _check_playability(self, response, *, required):
-        if self._downloader.standard_players and isinstance(response, dict):
-            playability = response.get("playabilityStatus")
-            status = playability.get("status") if isinstance(playability, dict) else None
-            details = response.get("videoDetails")
-            check((status == "OK" or (status is None and not required)) and not self._is_agegated(response)
-                  and not (isinstance(details, dict) and details.get("isPrivate")), "player_access_denied")
+    def _check_playability(self, response, *, required, stage="player"):
+        if not (self._downloader.standard_players and isinstance(response, dict)):
+            return
+        playability = response.get("playabilityStatus")
+        status = playability.get("status") if isinstance(playability, dict) else None
+        details = response.get("videoDetails")
+        age = self._is_agegated(response)
+        private = isinstance(details, dict) and bool(details.get("isPrivate"))
+        if (status == "OK" or (status is None and not required)) and not age and not private:
+            return
+        # A sign-in demand that marks neither age nor privacy is how YouTube turns a request away.
+        refused = status == "LOGIN_REQUIRED" and not age and not private
+        detail = ("age" if age else "private" if private else status.lower() if status in PLAYABILITY
+                  else "no_status" if status is None else "other_status")
+        raise refusal("player_request_refused" if refused else "player_access_denied", detail, stage)
 
     def _search_json(self, pattern, *args, **kwargs):
         value = super()._search_json(pattern, *args, **kwargs)
         if pattern == self._YT_INITIAL_PLAYER_RESPONSE_RE:
             if self.diagnostics is not None:
                 self.diagnostics.watch = self.diagnostics.response(value)
-            self._check_playability(value, required=False)
+            self._check_playability(value, required=False, stage="watch")
         return value
 
     def _extract_player_response(self, client, *args, **kwargs):
@@ -477,12 +537,17 @@ class MetadataExtractor(YoutubeIE):
             check(client in self.selected_players, "unselected_player_denied")
         if self.diagnostics is not None and client in self.selected_players:
             self.diagnostics.attempted_clients.append(client)
-        result = super()._extract_player_response(client, *args, **kwargs)
-        if self.diagnostics is not None:
-            self.diagnostics.player_api.append(self.diagnostics.response(result))
-        if self._downloader.standard_players:
-            check(isinstance(result, dict), "player_response_missing")
-            self._check_playability(result, required=True)
+        try:
+            result = super()._extract_player_response(client, *args, **kwargs)
+            if self.diagnostics is not None:
+                self.diagnostics.player_api.append(self.diagnostics.response(result))
+            if self._downloader.standard_players:
+                check(isinstance(result, dict), "player_response_missing")
+                self._check_playability(result, required=True)
+        except Stop as error:
+            if error.stage == "player":  # Name the client; a player script's failure keeps its own stage.
+                error.stage = client if client in CLIENTS else "client"
+            raise
         return result
 
     def _list_formats(self, video_id, microformats, video_details, player_responses, player_url, duration=None):
@@ -507,10 +572,15 @@ class MetadataExtractor(YoutubeIE):
 
     def _initial_extract(self, *args, **kwargs):
         result = super()._initial_extract(*args, **kwargs)
-        check(any(response.get("playabilityStatus", {}).get("status") == "OK"
-                  and not any(response.get("videoDetails", {}).get(key)
-                              for key in ("isPrivate", "isLive", "isLiveContent", "isUpcoming"))
-                  for response in result[4]), "public_video_required")
+
+        def marked(response, *keys):
+            return any(response.get("videoDetails", {}).get(key) for key in keys)
+
+        live = ("isLive", "isLiveContent", "isUpcoming")
+        if not any(response.get("playabilityStatus", {}).get("status") == "OK"
+                   and not marked(response, "isPrivate", *live) for response in result[4]):
+            detail = "live" if any(marked(response, *live) for response in result[4]) else "not_public"
+            raise refusal("public_video_required", detail, "listing")
         return result
 
 

@@ -22,9 +22,8 @@ import me.ditom.downwind.storage.MediaPublisher
 import me.ditom.downwind.ui.theme.Downwind
 
 /**
- * A provisional summary of what the app does with data, in plain facts that the code and the docs support. It is not a
- * privacy policy and says so. A link to a published document appears only when one exists ([DocumentLinks]). The page is
- * the same in every experience profile.
+ * A summary of what the app does with data, in plain facts that the code and the docs support. The full Privacy Policy
+ * is `PRIVACY.md` in the repository, linked below ([DocumentLinks]). The page is the same in every experience profile.
  */
 @Composable
 internal fun PrivacyScreen(activity: ComponentActivity) {
@@ -51,6 +50,7 @@ internal fun PrivacyScreen(activity: ComponentActivity) {
             InfoPanel(gap = Downwind.spacing.m) {
                 Entry(R.string.privacy_store_settings, R.string.privacy_stored_settings)
                 Entry(R.string.privacy_store_queue, R.string.privacy_stored_queue)
+                Entry(R.string.privacy_store_lookup, R.string.privacy_stored_lookup)
                 Entry(R.string.privacy_store_images, R.string.privacy_stored_images)
                 Entry(R.string.privacy_store_files, R.string.privacy_stored_files, MediaPublisher.FOLDER)
             }
@@ -61,9 +61,9 @@ internal fun PrivacyScreen(activity: ComponentActivity) {
                 Entry(R.string.privacy_control_engine, R.string.privacy_control_engine_text)
             }
         }
-        val document = DocumentLinks.privacyPolicy
-        if (document == null) Hint(stringResource(R.string.privacy_document_missing))
-        else OutlinedButton(onClick = { failed = !open(activity, document) }) { Text(stringResource(R.string.privacy_open_document)) }
+        OutlinedButton(onClick = { failed = !open(activity, DocumentLinks.PRIVACY_POLICY) }) {
+            Text(stringResource(R.string.privacy_open_document))
+        }
         if (failed) Text(stringResource(R.string.about_no_browser))
     }
 }
