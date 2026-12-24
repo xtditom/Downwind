@@ -1,0 +1,5 @@
+Downwind can now check for, download and install its own updates. You approve each step. See About, App updates.
+Videos with several audio tracks offer their choices again, with the original audio when YouTube marks one.
+When YouTube refuses a request, Downwind now says so and asks you to wait before trying again.
+After a refusal, waiting downloads stay waiting until you start or resume them.
+Support & Diagnostics keeps the latest failed link check after the app closes.

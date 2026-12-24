@@ -2,11 +2,13 @@
 
 Version names follow `YY.MM.DD-stage.revision` (month and day in hexadecimal; [rules](docs/RELEASE_ENGINE.md#versioning)). Android orders releases by version code, not by name. Earlier development history is in the [status history](docs/STATUS_HISTORY.md).
 
-## Unreleased
+## 26.0c.18-alpha.1 (December 24, 2026): second public Alpha, version code 3
+
+**Coming from `26.0c.12-alpha.1`? Install this version by hand, once.** That release does not check for new versions and cannot update itself. Open the new APK and install it over the old one; do not uninstall first. From this version on, Downwind can update itself. [Release notes](docs/releases/26.0c.18-alpha.1.md)
 
 ### Added
 
-- In-app updates. Downwind checks GitHub for a newer version once a day when you open it (you can turn this off) and when you ask, and shows its release notes. It downloads and installs one only after you approve, checks the file against the installed app, and keeps your settings, History and files. Under About, App updates. The next version still has to be installed by hand from `26.0c.12-alpha.1`.
+- In-app updates. Downwind checks GitHub for a newer version once a day when you open it (you can turn this off) and when you ask, and shows its release notes. It downloads and installs one only after you approve, checks the file against the installed app, and keeps your settings, History and files. Under About, App updates.
 
 ### Fixed
 
@@ -19,6 +21,11 @@ Version names follow `YY.MM.DD-stage.revision` (month and day in hexadecimal; [r
 
 - The first-launch notice is shown once more, because the app now contacts GitHub for update checks. A new permission, to request installing packages, is used only for Downwind's own updates.
 - Support & Diagnostics keeps the latest failed link check after the app closes: its category, a short code, the time and whether a later check worked. No link or title is stored.
+
+### Alpha notes
+
+- Downwind is not registered with Google's Android developer verification. As Google's rollout reaches a device, installing or updating it may need Android's advanced flow or ADB ([record](docs/RELEASE_ENGINE.md#android-developer-verification)).
+- The app cannot end an installation that Android is still checking; restarting the phone is the advised recovery, and it has not been tried during a stalled check.
 
 ## 26.0c.12-alpha.1 (December 18, 2026): first public Alpha, version code 2
 

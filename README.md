@@ -8,6 +8,8 @@ Downwind is an Android app that saves public YouTube videos to your phone, as vi
 
 **[Download the APK](https://github.com/xtditom/Downwind/releases/download/v26.0c.12-alpha.1/Downwind-26.0c.12-alpha.1-arm64-v8a.apk)** (`26.0c.12-alpha.1`, about 19 MB) · [Release notes and all files](https://github.com/xtditom/Downwind/releases/tag/v26.0c.12-alpha.1)
 
+**Already have `26.0c.12-alpha.1`?** It will not tell you about newer versions. You have to install the next one by hand: see [Updates](#updates).
+
 You need:
 
 - Android 10 or later (see [compatibility](#compatibility) for what has been tested)
@@ -36,7 +38,11 @@ It is also listed in [SHA256SUMS.txt](https://github.com/xtditom/Downwind/releas
 
 ### Updates
 
-The public Alpha, `26.0c.12-alpha.1`, does not check for new versions of itself. Watch the [releases page](https://github.com/xtditom/Downwind/releases) and install the next version yourself. Later versions check GitHub once a day when you open them (you can turn this off) and can download and install an update after you approve it, under About, App updates.
+The first Alpha, `26.0c.12-alpha.1`, does not check for new versions and cannot update itself. The second, `26.0c.18-alpha.1`, adds in-app updates, so **install it by hand**: once it is listed on the [releases page](https://github.com/xtditom/Downwind/releases), download its APK and open it to install over the first Alpha. Do not uninstall first, or you lose your settings and History.
+
+From `26.0c.18-alpha.1` on, Downwind checks GitHub once a day when you open it (you can turn this off) and can download and install an update after you approve it, under About, App updates.
+
+Downwind is not registered with Google's [Android developer verification](https://developer.android.com/developer-verification/guides/faq). As Google's rollout reaches your device, from 2027 in most countries, installing or updating it may need Android's advanced flow (a one-time setup with a one-day wait) or ADB.
 
 The download engine can be updated separately from inside the app. YouTube changes often, so try this if lookups or downloads start failing. Updates are signature-checked and never installed without you asking.
 

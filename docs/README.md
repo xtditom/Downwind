@@ -16,7 +16,7 @@ These describe the project as it is. Update them as milestones change the facts.
 | [TESTING](TESTING.md) | Build, test and device procedures |
 | [RELEASE_ENGINE](RELEASE_ENGINE.md) | Release build, open blockers and owner decisions, component pins, versioning |
 | [RELEASE_SIGNING](RELEASE_SIGNING.md) | Release key scheme, custody and the signing script procedure |
-| [releases](releases/26.0c.12-alpha.1.md) | The text of each GitHub release, one file per version |
+| [releases](releases/26.0c.18-alpha.1.md) | The text of each GitHub release, one file per version |
 | [AGENTS](../AGENTS.md) | Working rules and what needs owner approval |
 
 ## Subsystem references

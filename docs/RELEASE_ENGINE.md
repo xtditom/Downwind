@@ -34,7 +34,7 @@ Smaller known items:
 Owner-approved December 15, 2026. A release has one **name** for people and one **code** for Android, both set in [gradle.properties](../gradle.properties) (`downwindVersionName`, `downwindVersionCode`) and read by `app/build.gradle.kts`. Nothing else restates them.
 
 - **Name:** `YY.MM.DD-stage.revision`. The year is decimal (two digits), the month and day are two-digit lowercase **hexadecimal**, the stage is `alpha`, `beta`, `rc` or `stable`, and the revision is decimal and starts at 1 for each date and stage. December 15, 2026 is `26.0c.0f-alpha.1`. The first public Alpha uses the real release date, set on the day of release; the value in `gradle.properties` is a candidate until then. [`ReleaseVersion`](../app/src/engine/kotlin/me/ditom/downwind/presentation/ReleaseVersion.kt) writes and reads the name; a JVM test pins the examples and checks that the build's own name parses.
-- **Code:** a plain integer that only increases. Never lower it and never reuse a value, because Android installs an update only when the code is higher and **compares nothing else**. The code is 2 for the first public Alpha, above the 1 of every earlier internal build. Increase it by one for every build that leaves the machine.
+- **Code:** a plain integer that only increases. Never lower it and never reuse a value, because Android installs an update only when the code is higher and **compares nothing else**. The code is 2 for the first public Alpha, above the 1 of every earlier internal build, and 3 for the second, `26.0c.18-alpha.1`. Increase it by one for every build that leaves the machine.
 - **Never order releases by name:** hexadecimal months and days do not sort like decimals (`0a` is October, `0c` December), and the stage word is not ordered by text. The name is also not SemVer.
 - **Where it appears:** the About page (name, code, stage and the release date read from the name, in the person's own date format), the Support report, the APK file name `Downwind-<name>-arm64-v8a.apk`, the Git tag `v<name>`, the release notes and the CHANGELOG heading. The `internal` build adds the suffix `-internal` to the name (the date still parses).
 - **Update check** ([app updates](ARCHITECTURE.md#app-updates)): each release attaches `release-manifest.json` (schema 2: name, code, date, stage, APK name, size and SHA-256, signer certificate SHA-256, minimum Android version, ABI and the notes the app shows), written by [New-ReleaseManifest.ps1](../tools/release/New-ReleaseManifest.ps1). The app compares **codes** only. `26.0c.12-alpha.1` published the earlier format and does not check, so its users install the next version by hand.
@@ -177,8 +177,17 @@ AndroidX JavaScriptSandbox is the release runtime ([design, security changes and
 
 The XT-VM build #10 `libnode.so` is not shipped: Node trusts the code it runs, its V8 fixes need an authenticated rebuild of about 2 hours, Android is not a supported Node platform, the library was about half of the former APK and two builds of the same source differed.
 
+## Android developer verification
+
+**Owner decision, December 24, 2026** ([DEC-29](BACKLOG.md#dec--pending-owner-decisions)): keep distributing Downwind unregistered, through public GitHub releases, for now. The application ID `me.ditom.downwind` and the permanent signing key stay as they are. Full Distribution registration is deferred.
+
+- **Registration limitation** (the owner's report): the owner created a free Limited Distribution account, and Google refused to register the existing package name. No reason is recorded.
+- **What Google says** (read December 24, 2026: [announcement](https://developer.android.com/blog/posts/android-developer-verification-2027), [FAQ](https://developer.android.com/developer-verification/guides/faq)): participating stores in Brazil, Indonesia, Singapore and Thailand have been covered since September 30, 2026. A global rollout starts in January 2027 and expands over several months to all countries and installation sources on certified devices (Android 8 and later). There, an unregistered app can be installed or updated only through Android's one-time advanced flow, which includes a one-day wait, or with ADB.
+- **For Downwind:** once this reaches a user, a hand install and an in-app update both need that flow or ADB. Not tried on a device ([VG-43](BACKLOG.md#vg--verification-gaps)). The README and release notes say so.
+- **For a later registration:** the FAQ says a package name already in use may not be claimable outright, that a request can go to additional review, and that a Limited Distribution account can be converted to a full one but not back. Whether any of this explains the refusal is unknown.
+
 ## Open decisions for the owner
 
 1. Any further release: signing, tag and publication, each on its own approval ([RELEASE_SIGNING](RELEASE_SIGNING.md#release-procedure)).
 2. When to pick up CPython 3.14.11 once published.
-3. Android developer verification, before the first release that can update itself is published ([DEC-29](BACKLOG.md#dec--pending-owner-decisions)).
+3. Full Distribution registration, deferred ([above](#android-developer-verification)).

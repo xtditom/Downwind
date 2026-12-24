@@ -40,8 +40,8 @@ Priority columns count the rows still in the register (not the closed ones). A "
 | VG verification gaps | 43 | 2 | 41 | 0 | 0 | 0 | 4 | 19 | 18 |
 | IMP improvements and deferred features | 41 | 4 | 3 | 8 | 26 | 0 | 0 | 3 | 34 |
 | TD technical debt | 11 | 1 | 10 | 0 | 0 | 0 | 0 | 4 | 6 |
-| DEC pending owner decisions | 29 | 21 | 1 | 7 | 0 | 0 | 3 | 3 | 2 |
-| **All** | **152** | **40** | **71** | **15** | **26** | **3** | **13** | **33** | **63** |
+| DEC pending owner decisions | 29 | 21 | 1 | 6 | 1 | 0 | 3 | 3 | 2 |
+| **All** | **152** | **40** | **71** | **14** | **27** | **3** | **13** | **33** | **63** |
 
 ## Important items that deserve earlier attention
 
@@ -213,7 +213,7 @@ Decisions recorded in the repository go to [release engine](RELEASE_ENGINE.md#op
 | DEC-09 | Authorise a clean-up of Tier D working material (potential space in [BUILD_INPUTS](BUILD_INPUTS.md#tier-d-and-clean-up-candidates)) | P2 | Proposed | After VG-25 | Needs a restore from the Drive copy checked first (VG-25). No deletion is authorised now | [BUILD_INPUTS](BUILD_INPUTS.md#tier-d-and-clean-up-candidates) | |
 | DEC-13 | Test environments. *December 18, 2026:* for the Alpha the owner approved a translated Android 17 emulator on the development PC. Still wanted before Beta: an ARM64 Android 10 device, a 16 KB ARM64 device, and a physical Android 14+ and 17 device | P2 | **Partly decided** | Before Beta | Cost and availability | RB-04 to RB-07 | |
 | DEC-14 | Where a public builder obtains the four CI-built archives without the private Drive: re-run the reviewed workflow, or publish the archives and their digests as reviewed release assets of the repository (the sources are public; licence and source obligations need the RB-02 review) | P2 | **Decided for the Alpha, December 16, 2026:** the exact FFmpeg and OpenSSL archives are attached to the GitHub release with checksums, source references and build instructions ([THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md#source-distribution-requirements)); a public re-run of the workflow stays open (RB-09) | **Build prep (assigned in E31.0)** | Publishing the release needs approval | [BUILD_INPUTS](BUILD_INPUTS.md#public-builds-without-the-private-drive) | |
-| DEC-29 | Android developer verification: whether to register before publishing the first updater release. Google's rollout starts January 2027; an unregistered app then installs **or updates** only through Android's advanced flow or ADB. A free limited account covers 50 devices; public distribution needs the paid account with identity checks | P1 | Proposed | Release prep | The owner's choice; it involves identity and a fee | [announcement](https://developer.android.com/blog/posts/android-developer-verification-2027), [FAQ](https://developer.android.com/developer-verification/guides/faq) | |
+| DEC-29 | Android developer verification. **Owner decision, December 24, 2026:** publish unregistered on GitHub for now, keeping the application ID and the permanent key; Full Distribution registration is deferred. Google refused to register `me.ditom.downwind` under the owner's free Limited Distribution account (owner report) | P1 | **Deferred** (registration) | Release prep | Revisit as Google's rollout proceeds; identity checks and a fee | [record](RELEASE_ENGINE.md#android-developer-verification) | |
 
 ## Reconciliation notes
 
