@@ -4,6 +4,8 @@
 
 The primary test device is an Infinix Hot 40 Pro (X6837), Android 13 (API 33), `arm64-v8a`, 4 KB memory pages. A Realme C25s (Android 13) was the second device in 1.2E.27.
 
+Since December 24, 2026 the Infinix holds the **official signed release** for the owner's daily use. A debug-signed `internal` build cannot install over it; test with fixture copies, and uninstalling it needs the owner's approval.
+
 | Item | Baseline |
 | --- | --- |
 | Android SDK | Compile and target API 37, minimum API 29. Local SDK platform `android-37.0` revision 2, Build Tools 36.0.0 and Platform Tools 37.0.3 were present. |
@@ -237,6 +239,18 @@ An x86_64 Android 10 image has no ARM translation: rewrite the APK without `lib/
 - **A session that does not end when cancelled:** stood in for by one the app may not abandon (`adb shell pm install-create`, its ID written into `appupdate_session.xml`; Android 10 lists it to any app). The page said Android had not ended the installation and kept the session record; after `pm install-abandon` the next visit released it. No download was queued, so the queue's own message was not seen; the hold rules did not change.
 - **Not reproduced:** a check that really stalls, and a restart during one.
 - **Infinix:** the session left by the second attempt, committed at 13:40 and cancelled about 30 minutes later, was still listed at 14:36 and gone at 14:41 with `INSTALL_FAILED_ABORTED`, without a restart.
+
+### Signed release upgrade
+
+Infinix X6837, December 24, 2026, owner-approved. Published `26.0c.12-alpha.1` (SHA-256 `c02ff3dd…`), then the signed `26.0c.18-alpha.1` (`a557f7c5…`) over it with `adb install -r`. Nothing was rebuilt.
+
+- **Start:** `me.ditom.downwind` was not installed; the fixture and test packages were removed. The four files in `Download/Downwind` kept their SHA-256.
+- **Test data in the first Alpha:** Advanced profile, OLED black, Emerald accent, notifications allowed, one 144p download of `jNQXAC9IVRw` (505,929 B).
+- **Upgrade:** same signer, first install time unchanged, code 2 to 3, installed APK identical to the signed file. Kept: profile, theme, accent, notification permission and the History entry. Open on that entry offered players (playback not checked), and Delete from device removed the file the first Alpha had saved.
+- **The new release:** first-launch notice once more, no profile question; About shows `26.0c.18-alpha.1 (3)`, December 24; App updates read the real GitHub releases, on opening and on Check now, and found no newer version; one lookup and 144p download gave a file byte-identical to the first Alpha's; no crash logged.
+- **Link checks, five in all:** first Alpha: `network_error`, then a refusal (`player_access_denied`, shown as "not available here", [DEF-15](BACKLOG.md#def--unresolved-defects)), then success about 11 minutes later. New release: `network_error`, then success ([DEF-19](BACKLOG.md#def--unresolved-defects)).
+- **Left:** only `me.ditom.downwind` installed; both test downloads deleted through the app, History empty, profile Simple, default appearance, notifications allowed, stay-awake restored; `Download/Downwind` identical to the start.
+- **Not checked:** opening the APK by hand (so Android's installer screens and Play Protect), playback and sound.
 
 ### Emulator on the development PC (translated ARM64)
 

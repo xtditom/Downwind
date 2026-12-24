@@ -36,12 +36,12 @@ Priority columns count the rows still in the register (not the closed ones). A "
 | Category | Registered | Closed | Open or partly addressed | Proposed | Deferred | P0 | P1 | P2 | P3 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | RB release blockers | 10 | 3 | 7 | 0 | 0 | 3 | 3 | 1 | 0 |
-| DEF unresolved defects | 18 | 9 | 9 | 0 | 0 | 0 | 3 | 3 | 3 |
+| DEF unresolved defects | 19 | 9 | 10 | 0 | 0 | 0 | 3 | 4 | 3 |
 | VG verification gaps | 43 | 2 | 41 | 0 | 0 | 0 | 4 | 19 | 18 |
 | IMP improvements and deferred features | 41 | 4 | 3 | 8 | 26 | 0 | 0 | 3 | 34 |
 | TD technical debt | 11 | 1 | 10 | 0 | 0 | 0 | 0 | 4 | 6 |
 | DEC pending owner decisions | 29 | 21 | 1 | 6 | 1 | 0 | 3 | 3 | 2 |
-| **All** | **152** | **40** | **71** | **14** | **27** | **3** | **13** | **33** | **63** |
+| **All** | **153** | **40** | **72** | **14** | **27** | **3** | **13** | **34** | **63** |
 
 ## Important items that deserve earlier attention
 
@@ -92,6 +92,7 @@ Detail and wording of each blocker: [release engine](RELEASE_ENGINE.md#open-bloc
 | DEF-15 | A look-up that YouTube refused said the video was private, age-restricted or live; HTTP 429 said to check the connection and a redirect suggested an engine update; the status and the refused request were never recorded. Affects `26.0c.12-alpha.1` | P1 | **Fixed; verified offline and on the Infinix, including one real refusal; not released** | E31.1 | An app release is needed. Close when a release carries the fix. A real refusal: [VG-42](#vg--verification-gaps) | [evidence](LIVE_YOUTUBE_COMPATIBILITY.md#post-alpha-refusals-of-public-videos), `tools/diagnostics/check_listing_rules.py`, `LookupFailureTest` | |
 | DEF-16 | The queue started the next job after YouTube refused a look-up, sending more requests. Affects `26.0c.12-alpha.1` | P2 | **Fixed; verified on the PC and on the Infinix with offline fixtures; not released** | E31.1 | An app release is needed. The hold has not met a real refusal ([VG-42](#vg--verification-gaps)) | [evidence](LIVE_YOUTUBE_COMPATIBILITY.md#post-alpha-refusals-of-public-videos), `ConcurrentDownloadsTest`, `ConcurrentDownloadsDeviceTest` | |
 | DEF-17 | Support & Diagnostics still said "Downwind is an unpublished alpha", and the design system still described an unpublished prototype with no policy or license, though the Alpha was published on December 18 | P3 | **Fixed; the new line seen on the Infinix; not released** | E31.2 | An app release is needed | [design](DESIGN_SYSTEM.md#support--diagnostics) | |
+| DEF-19 | The first link check after installing or upgrading failed with `network_error` ("Could not reach YouTube securely") after about 11 s, once in `26.0c.12-alpha.1` and once in `26.0c.18-alpha.1` on the Infinix (December 24); a later try got past it. Wi-Fi was validated and youtube.com answered ping. Cause not established; one phone, one network | P2 | Open | E31.1 | Reproduce with the engine log; never with bursts of requests | [record](TESTING.md#signed-release-upgrade) | |
 
 ## VG · Verification gaps
 

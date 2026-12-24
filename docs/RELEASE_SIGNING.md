@@ -1,6 +1,6 @@
 # Release signing and key custody
 
-Status: **the permanent key exists and signed the first release APK on December 18, 2026; that APK is published as the [first public Alpha](https://github.com/xtditom/Downwind/releases/tag/v26.0c.12-alpha.1).** The owner approved permanent local release signing and GitHub pre-release distribution in principle on December 15, 2026 ([DEC-01](BACKLOG.md#dec--decisions)), created the key on **December 18, 2026**, made two encrypted backups and verified a recovery from backup (all reported by the owner; not checked by anyone else, by design). Each later release needs its own approval.
+Status: **the permanent key exists and signed the first release APK on December 18, 2026; that APK is published as the [first public Alpha](https://github.com/xtditom/Downwind/releases/tag/v26.0c.12-alpha.1).** The owner approved permanent local release signing and GitHub pre-release distribution in principle on December 15, 2026 ([DEC-01](BACKLOG.md#dec--decisions)), created the key on **December 18, 2026**, made two encrypted backups and verified a recovery from backup (all reported by the owner; not checked by anyone else, by design). Each later release needs its own approval. On December 24, 2026 the owner signed the second release, `26.0c.18-alpha.1`, with the same key; it is not yet published.
 
 **Public certificate** (`CN=Downwind, O=xtditom`, RSA 4096), SHA-256, read from the signed APK with `apksigner`:
 
@@ -8,6 +8,8 @@ Status: **the permanent key exists and signed the first release APK on December 
 
 **First signed APK:** `Downwind-26.0c.12-alpha.1-arm64-v8a.apk`, 19,072,189 B, built from commit `ea79025`, SHA-256 `c02ff3dd2414c55a94fcc2bece34121bcb02780917fa058a7e5eece2b8e8b60b`.
  Claude never creates, reads or stores the key or its passwords: the owner runs the key command and types the passphrase.
+
+**Second signed APK:** `Downwind-26.0c.18-alpha.1-arm64-v8a.apk`, 19,158,205 B, built from commit `13d0791`, SHA-256 `a557f7c568ab658c23aec03d95ff064706b83f5cd918800042a584983606cc9b`. One signer, the certificate above; v2 and v3 signatures verified. `apksigner verify` reports v2 as `false` unless given `--min-sdk-version 24`, because the app starts at API 29. [Upgrade check](TESTING.md#signed-release-upgrade).
 
 **Interim deviation from the custody rule** (accepted by the owner, December 18, 2026): the two backups are not both offline, so rule 2 below is not yet met. Making the second one offline is tracked as [VG-38](BACKLOG.md#vg--verification-gaps), to be closed before Beta.
 
