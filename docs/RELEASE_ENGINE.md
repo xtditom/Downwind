@@ -1,6 +1,6 @@
 # Release build and engine
 
-First assessed in Phase 1.2E.24. Updated in 1.2E.25, in 1.2E.26, when the `release` build gained the engine, and in 1.2E.27 (all on December 11, 2026). Nothing here is a release approval. The first public Alpha was published on December 18, 2026 ([STATUS](STATUS.md)).
+First assessed in Phase 1.2E.24. Updated in 1.2E.25, in 1.2E.26, when the `release` build gained the engine, and in 1.2E.27 (all on December 11, 2026). Nothing here is a release approval. The first public Alpha was published on December 18, 2026 and the second on December 24 ([STATUS](STATUS.md)).
 
 ## State
 

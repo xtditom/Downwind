@@ -4,7 +4,7 @@ Version names follow `YY.MM.DD-stage.revision` (month and day in hexadecimal; [r
 
 ## 26.0c.18-alpha.1 (December 24, 2026): second public Alpha, version code 3
 
-**Coming from `26.0c.12-alpha.1`? Install this version by hand, once.** That release does not check for new versions and cannot update itself. Open the new APK and install it over the old one; do not uninstall first. From this version on, Downwind can update itself. [Release notes](docs/releases/26.0c.18-alpha.1.md)
+**Coming from `26.0c.12-alpha.1`? Install this version by hand, once.** That release does not check for new versions and cannot update itself. Open the new APK and install it over the old one; do not uninstall first. From this version on, Downwind can update itself. Offered as a [GitHub pre-release](https://github.com/xtditom/Downwind/releases/tag/v26.0c.18-alpha.1) ([release notes](docs/releases/26.0c.18-alpha.1.md)).
 
 ### Added
 
@@ -26,6 +26,7 @@ Version names follow `YY.MM.DD-stage.revision` (month and day in hexadecimal; [r
 
 - Downwind is not registered with Google's Android developer verification. As Google's rollout reaches a device, installing or updating it may need Android's advanced flow or ADB ([record](docs/RELEASE_ENGINE.md#android-developer-verification)).
 - The app cannot end an installation that Android is still checking; restarting the phone is the advised recovery, and it has not been tried during a stalled check.
+- The first link check after installing or updating can fail with "Could not reach YouTube securely"; trying again worked ([DEF-19](docs/BACKLOG.md#def--unresolved-defects)).
 
 ## 26.0c.12-alpha.1 (December 18, 2026): first public Alpha, version code 2
 

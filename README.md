@@ -6,9 +6,9 @@ Downwind is an Android app that saves public YouTube videos to your phone, as vi
 
 ## Download
 
-**[Download the APK](https://github.com/xtditom/Downwind/releases/download/v26.0c.12-alpha.1/Downwind-26.0c.12-alpha.1-arm64-v8a.apk)** (`26.0c.12-alpha.1`, about 19 MB) · [Release notes and all files](https://github.com/xtditom/Downwind/releases/tag/v26.0c.12-alpha.1)
+**[Download the APK](https://github.com/xtditom/Downwind/releases/download/v26.0c.18-alpha.1/Downwind-26.0c.18-alpha.1-arm64-v8a.apk)** (`26.0c.18-alpha.1`, about 19 MB) · [Release notes and all files](https://github.com/xtditom/Downwind/releases/tag/v26.0c.18-alpha.1)
 
-**Already have `26.0c.12-alpha.1`?** It will not tell you about newer versions. You have to install the next one by hand: see [Updates](#updates).
+**Already have `26.0c.12-alpha.1`?** It will not tell you about this version. Download the APK above and open it to install over the old one; see [Updates](#updates).
 
 You need:
 
@@ -25,22 +25,20 @@ If you have an earlier test build of Downwind, uninstall it first. It was signed
 APK SHA-256:
 
 ```
-c02ff3dd2414c55a94fcc2bece34121bcb02780917fa058a7e5eece2b8e8b60b
+a557f7c568ab658c23aec03d95ff064706b83f5cd918800042a584983606cc9b
 ```
 
-It is also listed in [SHA256SUMS.txt](https://github.com/xtditom/Downwind/releases/download/v26.0c.12-alpha.1/SHA256SUMS.txt). To check the signature, run `apksigner verify --print-certs` on the APK. The certificate SHA-256 should be:
+It is also listed in [SHA256SUMS.txt](https://github.com/xtditom/Downwind/releases/download/v26.0c.18-alpha.1/SHA256SUMS.txt). To check the signature, run `apksigner verify --print-certs` on the APK. The certificate SHA-256 should be:
 
 ```
 9c11f56ceb3554d3852d26fa0faf1d5838ae8216d8b48bf6b574acb2fd7f0a42
 ```
 
-[VirusTotal report for this APK](https://www.virustotal.com/gui/file/c02ff3dd2414c55a94fcc2bece34121bcb02780917fa058a7e5eece2b8e8b60b): 0 of 61 detections when checked on December 18, 2026. A scan is a snapshot and does not guarantee that software is safe.
-
 ### Updates
 
-The first Alpha, `26.0c.12-alpha.1`, does not check for new versions and cannot update itself. The second, `26.0c.18-alpha.1`, adds in-app updates, so **install it by hand**: once it is listed on the [releases page](https://github.com/xtditom/Downwind/releases), download its APK and open it to install over the first Alpha. Do not uninstall first, or you lose your settings and History.
+`26.0c.18-alpha.1` checks GitHub once a day when you open it (you can turn this off) and can download and install an update after you approve it, under About, App updates.
 
-From `26.0c.18-alpha.1` on, Downwind checks GitHub once a day when you open it (you can turn this off) and can download and install an update after you approve it, under About, App updates.
+The first Alpha, `26.0c.12-alpha.1`, does not check for new versions and cannot update itself, so **install this one by hand**: download the APK and open it to install over the old one. Do not uninstall first, or you lose your settings and History.
 
 Downwind is not registered with Google's [Android developer verification](https://developer.android.com/developer-verification/guides/faq). As Google's rollout reaches your device, from 2027 in most countries, installing or updating it may need Android's advanced flow (a one-time setup with a one-day wait) or ADB.
 
@@ -65,14 +63,14 @@ Downwind is built for Android 10 and later, but only part of that range has been
 
 | Android version | How it was tested | What ran |
 | --- | --- | --- |
-| 13 | Real ARM64 phone, the public APK | Install, first launch, information pages, one lookup, download and playback |
-| 13 | Real ARM64 phones, earlier development builds | Lookups, downloads, queue and background downloading |
-| 17 | Emulator translating ARM64, emulated 16 KB pages, a release candidate | Offline engine and background tests, the background time limit (shortened, debug build), one live lookup and download |
-| 10 | Static inspection of native code only | Nothing was run |
+| 13 | Real ARM64 phone, the public APK | Installed over the first Alpha (with ADB), update check, one lookup and download |
+| 13 | Real ARM64 phones, the first Alpha and earlier builds | Install, first launch, lookups, downloads, playback, queue and background downloading |
+| 17 | Emulator translating ARM64, emulated 16 KB pages | App updates between test builds; on the first Alpha's candidate, offline engine and background tests, the background time limit (shortened, debug build), one live lookup and download |
+| 10 | Emulator without the download engine | App updates only. The native code was inspected, not run |
 
 Not tested yet: Android 11, 12 and 14 to 16; any real phone on Android 10 or on Android 14 and later; real devices with 16 KB memory pages; TalkBack; very long downloads, expired media links and YouTube's `sig` challenge. Some phone makers also stop background apps that Android itself would allow.
 
-Known problems from testing are listed in the [release notes](https://github.com/xtditom/Downwind/releases/tag/v26.0c.12-alpha.1).
+Known problems from testing are listed in the [release notes](https://github.com/xtditom/Downwind/releases/tag/v26.0c.18-alpha.1).
 
 ## Privacy
 

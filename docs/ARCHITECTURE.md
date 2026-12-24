@@ -197,7 +197,7 @@ The same build can install a newer official yt-dlp release, which carries its EJ
 
 ## App updates
 
-Built December 24, 2026 ([DEC-06](BACKLOG.md#closed)); no release carries it yet. Signed APKs from this repository's public GitHub Releases, installed through Android's own confirmation. No server, service, background job or dependency was added, and it is separate from the engine updater.
+Built December 24, 2026 ([DEC-06](BACKLOG.md#closed)) and first released that day in `26.0c.18-alpha.1`. Signed APKs from this repository's public GitHub Releases, installed through Android's own confirmation. No server, service, background job or dependency was added, and it is separate from the engine updater.
 
 ```
 open app (once a day) or Check now
