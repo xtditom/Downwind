@@ -37,7 +37,7 @@ Owner-approved December 15, 2026. A release has one **name** for people and one 
 - **Code:** a plain integer that only increases. Never lower it and never reuse a value, because Android installs an update only when the code is higher and **compares nothing else**. The code is 2 for the first public Alpha, above the 1 of every earlier internal build. Increase it by one for every build that leaves the machine.
 - **Never order releases by name:** hexadecimal months and days do not sort like decimals (`0a` is October, `0c` December), and the stage word is not ordered by text. The name is also not SemVer.
 - **Where it appears:** the About page (name, code, stage and the release date read from the name, in the person's own date format), the Support report, the APK file name `Downwind-<name>-arm64-v8a.apk`, the Git tag `v<name>`, the release notes and the CHANGELOG heading. The `internal` build adds the suffix `-internal` to the name (the date still parses).
-- **Future update check (deferred, [DEC-06](BACKLOG.md#dec--decisions)):** a release manifest asset would carry the name, code, date, APK SHA-256 and signer certificate SHA-256, and an app-update check would compare **codes** only.
+- **Update check** ([app updates](ARCHITECTURE.md#app-updates)): each release attaches `release-manifest.json` (schema 2: name, code, date, stage, APK name, size and SHA-256, signer certificate SHA-256, minimum Android version, ABI and the notes the app shows), written by [New-ReleaseManifest.ps1](../tools/release/New-ReleaseManifest.ps1). The app compares **codes** only. `26.0c.12-alpha.1` published the earlier format and does not check, so its users install the next version by hand.
 
 ## Bundled icons
 
@@ -181,3 +181,4 @@ The XT-VM build #10 `libnode.so` is not shipped: Node trusts the code it runs, i
 
 1. Any further release: signing, tag and publication, each on its own approval ([RELEASE_SIGNING](RELEASE_SIGNING.md#release-procedure)).
 2. When to pick up CPython 3.14.11 once published.
+3. Android developer verification, before the first release that can update itself is published ([DEC-29](BACKLOG.md#dec--pending-owner-decisions)).

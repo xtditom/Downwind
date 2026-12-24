@@ -1,5 +1,6 @@
 package me.ditom.downwind
 
+import me.ditom.downwind.appupdate.AppUpdateStatus
 import me.ditom.downwind.presentation.CheckOutcome
 import me.ditom.downwind.presentation.IssueKind
 import me.ditom.downwind.presentation.NetworkKind
@@ -168,13 +169,29 @@ class StatusReportTest {
     }
 
     @Test
-    fun simpleShowsAWordOnlyWhereANetworkOrEngineRowNeedsALook() {
+    fun simpleShowsAWordOnlyWhereARowNeedsALook() {
         val needsALook = setOf(StatusLevel.ATTENTION, StatusLevel.PROBLEM, StatusLevel.UNKNOWN)
         for (component in StatusComponent.entries) for (level in StatusLevel.entries) {
+            // An app row that only says nothing is known stays an icon; an available update is a warning like any other.
+            val word = level in needsALook && (component != StatusComponent.APP || level != StatusLevel.UNKNOWN)
             assertEquals(
-                "$component $level", component != StatusComponent.APP && level in needsALook,
+                "$component $level", word,
                 showsStatusWord(ExperienceProfile.SIMPLE, StatusRow(component, level, StatusDetail.WORKING)),
             )
         }
+    }
+
+    @Test
+    fun aFoundAppUpdateNeedsALookAndAnUnfinishedCheckNeverReadsAsReady() {
+        fun with(app: AppUpdateStatus) = statusReport(wifi, false, false, "2026.11.23", null, app)
+        val found = with(AppUpdateStatus.AVAILABLE)
+        assertEquals(StatusLevel.ATTENTION, found.level)
+        assertEquals(StatusLevel.ATTENTION, row(found, StatusComponent.APP).level)
+        assertEquals(listOf(IssueKind.APP_UPDATE), found.issues.map { it.kind })
+        assertEquals(StatusDestination.ABOUT, found.issues.single().destination)
+        val unfinished = with(AppUpdateStatus.INCOMPLETE)
+        assertEquals(StatusLevel.UNKNOWN, row(unfinished, StatusComponent.APP).level)
+        assertTrue(unfinished.issues.isEmpty())
+        assertEquals(StatusDetail.NO_NEWER_APP, row(with(AppUpdateStatus.NO_NEWER), StatusComponent.APP).detail)
     }
 }

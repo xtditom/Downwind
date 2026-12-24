@@ -96,7 +96,10 @@ import me.ditom.downwind.presentation.statusReport
 import me.ditom.downwind.presentation.stripVisible
 import me.ditom.downwind.ui.components.Feedback
 import me.ditom.downwind.ui.components.FeedbackRipple
+import me.ditom.downwind.appupdate.AppUpdates
+import me.ditom.downwind.appupdate.appUpdateStatus
 import me.ditom.downwind.ui.AboutScreen
+import me.ditom.downwind.ui.AppUpdateScreen
 import me.ditom.downwind.ui.ActiveDownloadStrip
 import me.ditom.downwind.ui.DockActions
 import me.ditom.downwind.ui.DownloadsScreen
@@ -193,6 +196,8 @@ private fun Shell(
 ) {
     // Creating this reads nothing about the engine; Settings and the Status Center ask for that.
     val engine = remember(activity) { activity.model<EngineViewModel>() }
+    // One for the process. Creating it reads what was kept and settles an unfinished install; it sends no request.
+    val updates = remember(activity) { AppUpdates.get(activity) }
     val snackbars = remember { SnackbarHostState() }
     val screens = rememberSaveableStateHolder()
     val experience = LocalExperience.current
@@ -211,7 +216,9 @@ private fun Shell(
                 Lifecycle.Event.ON_RESUME -> {
                     connectivity.refresh()
                     engine.refresh()
+                    updates.onResume(activity)
                 }
+                Lifecycle.Event.ON_PAUSE -> updates.onPause(activity)
                 Lifecycle.Event.ON_STOP -> connectivity.stop()
                 else -> Unit
             }
@@ -232,6 +239,13 @@ private fun Shell(
             engine.checkOnOpen(preferences.updateCheck, connectivity.snapshot)
         }
     }
+    // The same for the app itself, which the user can turn off on the App updates page.
+    LaunchedEffect(started) {
+        if (started && preferences.appUpdateCheck) {
+            snapshotFlow { connectivity.snapshot.state == NetworkState.VALIDATED }.first { it }
+            updates.checkOnOpen(preferences.appUpdateCheck, connectivity.snapshot)
+        }
+    }
     // One report feeds both the Home indicator and the Status Center. It is rebuilt only when a fact it uses changes,
     // and readers recompose only when the report itself differs.
     val report by remember(engine, connectivity) {
@@ -239,6 +253,7 @@ private fun Shell(
             statusReport(
                 connectivity.snapshot, engine.checking, engine.queue.changingEngine,
                 engine.installedEngine?.version, engine.lastCheck,
+                appUpdateStatus(updates.knowledge, updates.checking),
             )
         }
     }
@@ -289,6 +304,7 @@ private fun Shell(
             screens.removeState(Overlay.ABOUT.name)
             screens.removeState(Overlay.PRIVACY.name)
             screens.removeState(Overlay.LICENSES.name)
+            screens.removeState(Overlay.APP_UPDATE.name)
         }
     }
     BackHandler(
@@ -369,6 +385,7 @@ private fun Shell(
                                     Overlay.SETTINGS -> shell.settings.page?.title ?: R.string.nav_settings
                                     Overlay.PRIVACY -> R.string.about_privacy
                                     Overlay.LICENSES -> R.string.about_license
+                                    Overlay.APP_UPDATE -> R.string.update_title
                                     else -> R.string.nav_about
                                 },
                             ),
@@ -464,6 +481,7 @@ private fun Shell(
                                             onResetClosed = { resetFor = null },
                                             library = library,
                                             onOpenQueue = openQueue,
+                                            onOpenUpdates = { shell.openLegal(Overlay.APP_UPDATE) },
                                             // The activity reads the size as it is built, so it is built again.
                                             onTextSizeChanged = activity::recreate,
                                             activity = activity, status = report, network = connectivity.snapshot,
@@ -472,6 +490,10 @@ private fun Shell(
                                         activity, shell.section, shell::sectionShown,
                                         onPrivacy = { shell.openLegal(Overlay.PRIVACY) },
                                         onLicenses = { shell.openLegal(Overlay.LICENSES) },
+                                        onUpdates = { shell.openLegal(Overlay.APP_UPDATE) },
+                                    )
+                                    Overlay.APP_UPDATE.name -> AppUpdateScreen(
+                                        activity, updates, preferences, connectivity.snapshot, library.queue, openQueue,
                                     )
                                     Overlay.PRIVACY.name -> PrivacyScreen(activity)
                                     Overlay.LICENSES.name -> LicensesScreen(activity)

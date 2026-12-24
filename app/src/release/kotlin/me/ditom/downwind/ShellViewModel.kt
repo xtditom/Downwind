@@ -13,7 +13,7 @@ import me.ditom.downwind.presentation.SettingsNav
 internal enum class Primary { HOME, DOWNLOADS }
 
 /** A full screen opened over the primary destination. */
-internal enum class Overlay { NONE, SETTINGS, ABOUT, PRIVACY, LICENSES }
+internal enum class Overlay { NONE, SETTINGS, ABOUT, PRIVACY, LICENSES, APP_UPDATE }
 
 internal enum class AboutSection { PRIVACY, LICENSE, SOURCE }
 
@@ -93,7 +93,7 @@ internal class ShellViewModel(private val saved: SavedStateHandle) : ViewModel()
         else -> open(Overlay.ABOUT, null, at)
     }
 
-    /** Privacy Policy or Licenses, opened from the About page. */
+    /** Privacy Policy, Licenses or App updates, opened from the About page. */
     fun openLegal(page: Overlay) = open(page, null, null, fromAbout = true)
 
     fun sectionShown() {
@@ -106,13 +106,13 @@ internal class ShellViewModel(private val saved: SavedStateHandle) : ViewModel()
     fun closeExtras() = extras(false)
 
     /**
-     * Back from a legal page opened from About returns to About, and from a Settings page opened from the directory
+     * Back from a page opened from About returns to About, and from a Settings page opened from the directory
      * returns to the directory; anything else returns to the screen underneath.
      */
     fun closeOverlay() {
         val back = if (overlay == Overlay.SETTINGS) settings.back() else null
         if (back != null) moveSettings(back)
-        else if (legalFromAbout && (overlay == Overlay.PRIVACY || overlay == Overlay.LICENSES)) open(Overlay.ABOUT, null, null)
+        else if (legalFromAbout && overlay in pagesOfAbout) open(Overlay.ABOUT, null, null)
         else open(Overlay.NONE, null, null)
     }
 
@@ -145,6 +145,7 @@ internal class ShellViewModel(private val saved: SavedStateHandle) : ViewModel()
         values.firstOrNull { it.name == saved.get<String>(key) }
 
     private companion object {
+        val pagesOfAbout = setOf(Overlay.PRIVACY, Overlay.LICENSES, Overlay.APP_UPDATE)
         const val PRIMARY = "primary"
         const val TAB = "downloadsTab"
         const val OVERLAY = "overlay"

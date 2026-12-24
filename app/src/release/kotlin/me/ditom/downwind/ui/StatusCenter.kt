@@ -270,6 +270,7 @@ private val IssueKind.title
         IssueKind.ENGINE_UPDATE -> R.string.issue_engine_update
         IssueKind.ENGINE_CHANGING -> R.string.issue_engine_changing
         IssueKind.ENGINE_CHECK_FAILED -> R.string.issue_engine_check_failed
+        IssueKind.APP_UPDATE -> R.string.issue_app_update
     }
 
 private val IssueKind.text
@@ -279,6 +280,7 @@ private val IssueKind.text
         IssueKind.ENGINE_UPDATE -> R.string.issue_engine_update_text
         IssueKind.ENGINE_CHANGING -> R.string.issue_engine_changing_text
         IssueKind.ENGINE_CHECK_FAILED -> R.string.issue_engine_check_failed_text
+        IssueKind.APP_UPDATE -> R.string.issue_app_update_text
     }
 
 private val StatusDetail.label
@@ -292,6 +294,7 @@ private val StatusDetail.label
         StatusDetail.UPDATE_CHECK_FAILED -> R.string.status_detail_check_failed
         StatusDetail.ENGINE_CHANGING -> R.string.status_detail_changing
         StatusDetail.NOT_CHECKED -> R.string.status_detail_not_checked
+        StatusDetail.NO_NEWER_APP -> R.string.status_detail_no_newer
     }
 
 /** The network row is named for what the connection is; Android can also report none or an unknown kind. */

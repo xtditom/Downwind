@@ -28,7 +28,7 @@ Downwind is a native Android app (`me.ditom.downwind`) with a Kotlin and Compose
 | Preferences | Let the user choose what is selected first (media type, quality, frame rate, file format) and where the app opens. A preference never removes a choice, changes a confirmed download or starts one. |
 | Appearance | Provide true-black OLED, standard dark and light themes. See [design intentions](#design-intentions). |
 | Support | Settings > Support & Diagnostics shows what can be checked on the phone, recent failures and what to try, builds a diagnostic report only on request from a closed list of non-personal fields, and points to the public GitHub issue tracker. It collects, uploads and changes nothing on its own, and says what it cannot know ([design](DESIGN_SYSTEM.md#support--diagnostics)). |
-| Updates | Add in-app checks for app updates from GitHub Releases. Let the user approve installation through Android. Signed yt-dlp updates with rollback exist; looking for one on opening the app is opt-in and never installs. App updates do not. |
+| Updates | The app checks GitHub Releases for a newer version of itself once a day on opening (on by default, can be turned off) and on request. It offers only the installed release stage or a more mature one, downloads and installs only after the user approves each, and Android asks again ([design](ARCHITECTURE.md#app-updates); built, not yet in a release). Signed yt-dlp updates with rollback exist; looking for one on opening the app is opt-in and never installs. |
 
 ## Quality requirements
 

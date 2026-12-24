@@ -70,6 +70,7 @@ internal fun AboutScreen(
     onShown: () -> Unit,
     onPrivacy: () -> Unit,
     onLicenses: () -> Unit,
+    onUpdates: () -> Unit,
 ) {
     var failed by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
@@ -95,6 +96,15 @@ internal fun AboutScreen(
             released = rememberReleaseDate(activity),
             modifier = Modifier.onGloballyPositioned { headerY = it.positionInWindow().y },
         )
+        RowGroup {
+            val updates = stringResource(R.string.update_title)
+            LinkRow(
+                icon = R.drawable.ic_status_app, title = updates,
+                text = stringResource(R.string.update_about_hint),
+                description = updates, trailing = R.drawable.ic_chevron_right,
+                onClick = onUpdates,
+            )
+        }
         SettingsGroup(stringResource(R.string.about_group_transparency)) {
             RowGroup {
                 val privacy = stringResource(R.string.about_privacy)

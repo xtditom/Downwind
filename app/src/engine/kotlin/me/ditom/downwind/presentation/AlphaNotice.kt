@@ -6,7 +6,7 @@ package me.ditom.downwind.presentation
  * if the project raises [CURRENT] on purpose because the Alpha terms changed in a way that matters.
  */
 internal object AlphaNotice {
-    const val CURRENT = 1
+    const val CURRENT = 2
 
     fun due(accepted: Int): Boolean = accepted < CURRENT
 }

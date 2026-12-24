@@ -72,6 +72,7 @@ internal fun SupportSettings(
     network: NetworkSnapshot,
     onOpenPage: (SettingsCategory) -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenUpdates: () -> Unit,
 ) {
     val experience = LocalExperience.current
     val depth = supportDepth(experience.profile)
@@ -106,6 +107,7 @@ internal fun SupportSettings(
             SupportAction.APP_INFO -> openAndroid(activity, Settings.ACTION_APPLICATION_DETAILS_SETTINGS) {
                 data = "package:${activity.packageName}".toUri()
             }
+            SupportAction.UPDATE_PAGE -> onOpenUpdates()
             SupportAction.NONE -> Unit
         }
     }
@@ -219,7 +221,6 @@ private fun Limitation.text() = when (this) {
     Limitation.BACKGROUND ->
         if (supportDepth(LocalExperience.current.profile).technical) R.string.support_limit_background_full
         else R.string.support_limit_background
-    Limitation.NO_APP_UPDATE -> R.string.support_limit_app_update
     Limitation.PLAYBACK -> R.string.support_limit_playback
 }
 

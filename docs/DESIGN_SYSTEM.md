@@ -192,11 +192,11 @@ It has five states, each with its own shape and spoken label:
 | --- | --- |
 | Checking | An engine status or update request is running. |
 | Problem | Android reports no network. |
-| Attention | The network is not validated, the engine is changing, the last update check failed, or it found a newer engine. |
+| Attention | The network is not validated, the engine is changing, the last engine update check failed, or a newer engine or app version was found. |
 | Unknown | Android's report could not be read. |
 | Ready | No known issue. It does not claim that a download will work or that anything is current. |
 
-See [Status Center refinement](#status-center-refinement) for what the popup shows now. Opening Home or the popup does not start Python or send a request. There is no app update check, so none is claimed.
+See [Status Center refinement](#status-center-refinement) for what the popup shows now. Opening Home or the popup does not start Python or send a request. The app row shows what the last [app update check](ARCHITECTURE.md#app-updates) found and claims nothing more.
 
 **Downloads.** Queue and History tabs. Entering without a requested tab shows Queue while it has any entry, otherwise History. A notification opens its own tab, and the tab never changes while the user is on it. Operations and confirmations are those of 1.2E.29.
 
@@ -209,8 +209,8 @@ Approved by the owner after E31.0 and implemented; the popup keeps its anchor, s
 - **Rows.** Network, Download Engine and Downwind MD. Each whole row is clickable with the press feedback only (no border or fill; [interaction states](#interaction-states)) and leads to Android's connectivity settings, Settings, Download Engine, and About. The component icon is monochrome on the left; the status icon is at the right edge. The Refresh button stays; **Review issues** appears only while an actionable warning or problem exists. The app row uses a small monochrome wind-and-arrow glyph; the pictorial logo stays in Extras.
 - **Network row.** Named and drawn for what carries the traffic: Wi-Fi, Mobile data, Ethernet, VPN (also over Wi-Fi or mobile data, since Android does not say which link lies beneath) or plain Network for anything else, offline or unknown. Details: Working, Limited internet (not validated), No connection, Not known.
 - **Status shapes.** Checking (ring), Working (circle and tick), Attention (triangle), Critical (octagon with a cross) and Unknown (diamond with a question mark), in the theme's status colours.
-- **Profiles.** Advanced and Full share one layout with the short word under each name (Working, Update available, Update check failed, Changing, Limited internet, No connection, Not known, Not checked). Simple shows names and icons, and adds the word only to a network or engine row that needs a look (attention, problem or not known); healthy and checking rows and the app row stay icon only. A screen reader hears the state in every profile.
-- **App row.** Always unknown ("Not checked") and never an issue; app update detection is deferred ([IMP-08](BACKLOG.md#imp--improvements-and-deferred-features)).
+- **Profiles.** Advanced and Full share one layout with the short word under each name (Working, Update available, Update check failed, Changing, Limited internet, No connection, Not known, Not checked). Simple shows names and icons, and adds the word only to a network or engine row that needs a look (attention, problem or not known); healthy and checking rows stay icon only, and so does the app row unless a newer version was found. A screen reader hears the state in every profile.
+- **App row.** Not checked, Checking, No newer version found, Update available or Update check incomplete, from the [app update check](ARCHITECTURE.md#app-updates). Only an available update is an issue; its action opens About.
 - **Review issues.** A centred dialog listing each issue with a short explanation and one action (Open connectivity settings, or Open Download Engine). Back, an outside tap and Done close it; it closes by itself when the last issue clears. Focus returns to the Home status button when either dialog closes without leading elsewhere.
 - **Live.** The rows are a polite live region and the popup follows network and engine changes while open.
 
@@ -360,7 +360,7 @@ Approved by the owner as a plan on December 13, 2026 ([DEC-18](BACKLOG.md#closed
 
 | Section | What it shows | Source |
 | --- | --- | --- |
-| Readiness | Network, Engine (the Status Center's own report, so the two never disagree), Notifications, Storage, Background activity, Reaching YouTube (always *Not tested*), App update (always *Not checked*). One action per row opens Android's own screen or an app page; "Check again" re-reads. | Android's answers about this app, read off the main thread when the page opens, comes forward or is asked; no polling |
+| Readiness | Network, Engine (the Status Center's own report, so the two never disagree), Notifications, Storage, Background activity, Reaching YouTube (always *Not tested*), App update (the last app update check; a found version offers *Open App updates*). One action per row opens Android's own screen or an app page; "Check again" re-reads. | Android's answers about this app, read off the main thread when the page opens, comes forward or is asked; no polling |
 | Recent problems | Failed and interrupted jobs, newest first (3, 5 or 8 by profile), with a plain cause, the Queue's own next step and an age band; the latest failed link check, kept across restarts, marked when a later check worked. Empty state says "No failed downloads in the Queue", not that nothing ever failed. | The journal's phase, reason code and time only; the link check's category, fixed short code, time and later-success mark ([ARCHITECTURE](ARCHITECTURE.md#support-and-diagnostics)) |
 | Troubleshooting | Seven entries (link check fails, stops in the background, slow or interrupted, not enough space, file missing or will not play, engine after YouTube changes, no notifications). Entries matching a current finding show **Applies now**, sort first and, in Full, start open. | `topics()` in the rules |
 | Diagnostic report | **Create report** builds the text on request and shows it exactly as it will be copied or shared; Copy (clipboard) and Share (Android's share sheet, text only). A "What is in the report" disclosure, open in Full. | [DiagnosticReport.kt](../app/src/engine/kotlin/me/ditom/downwind/presentation/DiagnosticReport.kt) |
@@ -390,10 +390,13 @@ Approved by the owner as a plan on December 13, 2026 ([DEC-18](BACKLOG.md#closed
 | Up to two downloads at a time; one by default | [DEC-24](BACKLOG.md#closed), [AGENTS](../AGENTS.md#engineering), `DownloadManager` | December 15, 2026 |
 | YouTube changes can break downloads until the engine is updated; updates are never installed on their own | [ENGINE_UPDATES](ENGINE_UPDATES.md) | December 15, 2026 |
 | Background downloads depend on the phone; tested mainly on Android 13, Android 14+ untested (Full says so) | [RB-06](BACKLOG.md#rb--release-blockers), [VG-35](BACKLOG.md#vg--verification-gaps) | December 15, 2026 |
-| No check for a newer app version | [IMP-08](BACKLOG.md#imp--improvements-and-deferred-features), Status Center's app row | December 15, 2026 |
 | Not every phone plays every format or quality | [Avoid unplayable presets](#alpha-settings-expansion) | December 15, 2026 |
 
-**Left for later, shown only as one line under "In development":** a saved problem history, exportable reviewed logs, a connection self-test, guidance per phone maker and an app-update check ([IMP-25 to IMP-29](BACKLOG.md#imp--improvements-and-deferred-features)).
+**Left for later, shown only as one line under "In development":** a saved problem history, exportable reviewed logs, a connection self-test and guidance per phone maker ([IMP-25 to IMP-28](BACKLOG.md#imp--improvements-and-deferred-features)).
+
+## App updates page
+
+*Implemented December 24, 2026 ([design and reasons](ARCHITECTURE.md#app-updates)); the owner has not yet reviewed it.* About, **App updates**: a page like Privacy and Licenses, built from the shared document and Settings parts. It shows the installed version, the last check's result (not checked, checking, no newer version found, incomplete, failed, or a release that needs the releases page), and for a found version its date, size and release notes, then one step at a time: **Download** (progress in bytes and percent, Cancel), **Install** and Delete download, or what it waits for (running downloads, Android's permission, Android's question with Cancel install). A refusal or failure says why, with Retry where it helps and the releases page. A switch, **Check when Downwind opens**, is on by default. No pop-up or notification announces an update. All profiles get every action and warning; Advanced adds the stage, code and the name of a failed check, Full the SHA-256 and certificate fingerprint.
 
 ## Motion and accessibility (implemented)
 
@@ -418,7 +421,7 @@ Text shown by the screens is in [strings.xml](../app/src/release/res/values/stri
 
 ## Deferred
 
-Translations, an app update check, Downloads and Advanced tools settings, and anything the [roadmap](ROADMAP.md#later-milestones) lists as later.
+Translations, Downloads and Advanced tools settings, and anything the [roadmap](ROADMAP.md#later-milestones) lists as later.
 
 ## Undecided
 

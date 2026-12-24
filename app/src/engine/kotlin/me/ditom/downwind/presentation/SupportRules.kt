@@ -69,11 +69,11 @@ internal enum class Finding {
     NOTIFICATIONS_ON, NOTIFICATIONS_OFF, NOTIFICATIONS_UNKNOWN,
     STORAGE_PLENTY, STORAGE_LOW, STORAGE_VERY_LOW, STORAGE_UNKNOWN,
     BACKGROUND_NONE_FOUND, BACKGROUND_RESTRICTED, BACKGROUND_LIMITED, BACKGROUND_UNKNOWN,
-    YOUTUBE_NOT_TESTED, APP_NOT_CHECKED,
+    YOUTUBE_NOT_TESTED, APP_NOT_CHECKED, APP_CHECKING, APP_NO_NEWER, APP_UPDATE, APP_CHECK_INCOMPLETE,
 }
 
 /** Where a row's action leads. Android's own screens are opened, never changed. */
-internal enum class SupportAction { NONE, CONNECTIVITY, ENGINE_PAGE, APP_NOTIFICATIONS, FILES_PAGE, APP_INFO }
+internal enum class SupportAction { NONE, CONNECTIVITY, ENGINE_PAGE, APP_NOTIFICATIONS, FILES_PAGE, APP_INFO, UPDATE_PAGE }
 
 internal data class Check(
     val item: ReadinessItem,
@@ -146,10 +146,20 @@ internal fun readiness(status: StatusReport, system: SystemFacts): List<Check> {
             Check(ReadinessItem.BACKGROUND, CheckState.VERIFIED, Finding.BACKGROUND_NONE_FOUND)
         else -> Check(ReadinessItem.BACKGROUND, CheckState.UNKNOWN, Finding.BACKGROUND_UNKNOWN)
     }
+    val app = status.rows.first { it.component == StatusComponent.APP }
+    val appCheck = when (app.detail) {
+        StatusDetail.UPDATE_AVAILABLE ->
+            Check(ReadinessItem.APP, CheckState.ATTENTION, Finding.APP_UPDATE, SupportAction.UPDATE_PAGE)
+        StatusDetail.NO_NEWER_APP -> Check(ReadinessItem.APP, CheckState.VERIFIED, Finding.APP_NO_NEWER)
+        StatusDetail.UPDATE_CHECK_FAILED ->
+            Check(ReadinessItem.APP, CheckState.UNKNOWN, Finding.APP_CHECK_INCOMPLETE, SupportAction.UPDATE_PAGE)
+        StatusDetail.CHECKING -> Check(ReadinessItem.APP, CheckState.UNKNOWN, Finding.APP_CHECKING)
+        else -> Check(ReadinessItem.APP, CheckState.UNCHECKED, Finding.APP_NOT_CHECKED, SupportAction.UPDATE_PAGE)
+    }
     return listOf(
         network, engineCheck, notifications, storage, background,
         Check(ReadinessItem.YOUTUBE, CheckState.UNCHECKED, Finding.YOUTUBE_NOT_TESTED),
-        Check(ReadinessItem.APP, CheckState.UNCHECKED, Finding.APP_NOT_CHECKED),
+        appCheck,
     )
 }
 
@@ -317,4 +327,4 @@ internal fun topics(checks: List<Check>, problems: List<ProblemEntry>, lookup: L
  * What is limited in this alpha, in the order shown. The register in the design system lists the source of each and is
  * reviewed at every release; a limitation that is no longer true is removed here and there.
  */
-internal enum class Limitation { ALPHA, YOUTUBE_ONLY, ONE_AT_A_TIME, ENGINE_UPDATES, BACKGROUND, NO_APP_UPDATE, PLAYBACK }
+internal enum class Limitation { ALPHA, YOUTUBE_ONLY, ONE_AT_A_TIME, ENGINE_UPDATES, BACKGROUND, PLAYBACK }

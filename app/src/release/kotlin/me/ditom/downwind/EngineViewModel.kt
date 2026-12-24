@@ -180,7 +180,9 @@ internal class EngineViewModel(application: Application) : AndroidViewModel(appl
 
     private fun beginChange(): Boolean {
         if (!downloads.beginEngineChange()) {
-            message = app.getString(R.string.engine_wait_download)
+            message = app.getString(
+                if (downloads.state.installingUpdate) R.string.engine_wait_app_update else R.string.engine_wait_download,
+            )
             return false
         }
         // A listing belongs to the engine that produced it.

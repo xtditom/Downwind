@@ -54,6 +54,8 @@ internal data class QueueState(
     val history: List<HistoryEntry> = emptyList(),
     /** An engine change is in progress; no job starts until it ends. */
     val changingEngine: Boolean = false,
+    /** An app update is being installed; no job starts until its install session is over. */
+    val installingUpdate: Boolean = false,
     /** How many jobs may run at once now (the preference, 1 or [MAX_CONCURRENT_JOBS]). */
     val limit: Int = 1,
     /**
@@ -89,6 +91,8 @@ internal class DownloadManager(
     /** Called when the manager goes from idle to running a job. */
     private val onActive: () -> Unit = {},
     limit: Int = 1,
+    /** An install session outlived the process that made it, so the queue starts held. */
+    installingUpdate: Boolean = false,
 ) {
     private class Slot(val token: Int, val record: DownloadRecord, val rate: TransferRate) {
         var control: JobControl? = null
@@ -105,7 +109,7 @@ internal class DownloadManager(
     @Volatile
     private var runningCount = 0
 
-    var state = QueueState(limit = limit.coerceIn(1, MAX_CONCURRENT_JOBS))
+    var state = QueueState(limit = limit.coerceIn(1, MAX_CONCURRENT_JOBS), installingUpdate = installingUpdate)
         private set
 
     /** Calls [listener] now and on every change. Invoke the returned function to stop. */
@@ -227,12 +231,27 @@ internal class DownloadManager(
 
     /** An engine change excludes every job. False while one runs or another change is in progress. */
     fun beginEngineChange(): Boolean {
-        if (state.activeJobs.isNotEmpty() || state.changingEngine) return false
+        if (state.activeJobs.isNotEmpty() || state.changingEngine || state.installingUpdate) return false
         publish(state.copy(changingEngine = true))
         return true
     }
 
     fun endEngineChange() = publish(state.copy(changingEngine = false))
+
+    /** Installing the app update ends the process, so it waits for running jobs and engine changes. */
+    fun holdForUpdate(): Boolean {
+        if (state.activeJobs.isNotEmpty() || state.changingEngine || state.installingUpdate) return false
+        publish(state.copy(installingUpdate = true))
+        return true
+    }
+
+    /**
+     * Call only with evidence that the install session is over. Nothing starts by itself afterwards: waiting jobs
+     * wait for the user to start the queue.
+     */
+    fun releaseUpdateHold() {
+        if (state.installingUpdate) publish(state.copy(installingUpdate = false, running = false))
+    }
 
     private fun stopActive(id: String, kind: StopKind): Boolean {
         val active = state.activeFor(id) ?: return false
@@ -256,7 +275,7 @@ internal class DownloadManager(
      */
     private fun fill(preferred: String? = null, following: Boolean = false) {
         var first = preferred
-        while (state.ready && !state.changingEngine && slots.size < state.limit) {
+        while (state.ready && !state.changingEngine && !state.installingUpdate && slots.size < state.limit) {
             val record = guard(null) {
                 val busyNames = slots.values.mapTo(HashSet()) { it.record.displayName }
                 val waiting = queue.items().filter { it.phase == JobPhase.QUEUED && it.displayName !in busyNames }

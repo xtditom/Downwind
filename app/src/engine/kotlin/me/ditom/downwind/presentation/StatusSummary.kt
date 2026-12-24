@@ -26,10 +26,11 @@ internal fun statusLevel(
     engineChanging: Boolean,
     installed: String?,
     lastCheck: UpdateCheckRecord?,
+    appUpdate: Boolean = false,
 ): StatusLevel = when {
     checking -> StatusLevel.CHECKING
     network == NetworkState.NONE -> StatusLevel.PROBLEM
-    network == NetworkState.UNVALIDATED || engineChanging || lastCheck?.outcome == CheckOutcome.FAILED ||
+    network == NetworkState.UNVALIDATED || engineChanging || appUpdate || lastCheck?.outcome == CheckOutcome.FAILED ||
         newerEngine(lastCheck, installed) != null -> StatusLevel.ATTENTION
     // Until the engine files have been read, the engine's state is not known either.
     network == NetworkState.UNKNOWN || installed == null -> StatusLevel.UNKNOWN

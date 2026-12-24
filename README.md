@@ -36,7 +36,7 @@ It is also listed in [SHA256SUMS.txt](https://github.com/xtditom/Downwind/releas
 
 ### Updates
 
-The app does not check for new versions of itself. Watch the [releases page](https://github.com/xtditom/Downwind/releases) and install updates yourself.
+The public Alpha, `26.0c.12-alpha.1`, does not check for new versions of itself. Watch the [releases page](https://github.com/xtditom/Downwind/releases) and install the next version yourself. Later versions check GitHub once a day when you open them (you can turn this off) and can download and install an update after you approve it, under About, App updates.
 
 The download engine can be updated separately from inside the app. YouTube changes often, so try this if lookups or downloads start failing. Updates are signature-checked and never installed without you asking.
 
@@ -75,6 +75,7 @@ Downwind connects to:
 - YouTube and Google's video servers, to look up and download what you ask for
 - YouTube's image server, for thumbnails (you can turn these off)
 - GitHub, when you check for or install an engine update, or once a day if you turn on the automatic check
+- GitHub, for app updates, once a day when you open the app unless you turn that off (not in `26.0c.12-alpha.1`)
 
 Those services can see your IP address and what you requested. Nothing is sent to the project. The [Privacy Policy](PRIVACY.md) has the details, including what stays on your phone.
 

@@ -185,6 +185,52 @@ Live run (second approval, December 15, 2026; the approved sample `jNQXAC9IVRw` 
 
 A further live run with a large video (minutes of transfer) is not part of this checkpoint ([VG-36](BACKLOG.md#vg--verification-gaps)).
 
+### App updates
+
+The updater runs only in `release` and `internal`, and a real update needs a release signed with the permanent key, so it is exercised with **fixture copies signed with a disposable key**. No test hook exists in the app.
+
+**Fixtures.** Build `assembleInternal` with an uncommitted init script and `-PdownwindVersionCode=<n> -PdownwindVersionName=<name>`, once for N and once for N+1. On the phone use a suffix that is not installed (`.fixture` there is the owner's test copy).
+
+```groovy
+allprojects { project ->
+    project.pluginManager.withPlugin('com.android.application') {
+        project.extensions.getByName('androidComponents').finalizeDsl { android ->
+            def key = android.signingConfigs.maybeCreate('fixture')
+            key.storeFile = new File('<disposable keystore outside the repository>')
+            key.storePassword = key.keyPassword = '<its password>'; key.keyAlias = 'fixture'
+            def type = android.buildTypes.getByName('internal')
+            type.applicationIdSuffix = '.updater'
+            type.debuggable = true   // phone, for run-as; leave false on an emulator, where adb root works
+            type.signingConfig = key
+        }
+    }
+}
+```
+
+An x86_64 Android 10 image has no ARM translation: rewrite the APK without `lib/`, `zipalign` and sign it again (the updater works; the engine does not).
+
+**Placing a found update.** After the first launch, force-stop, then write `shared_prefs/appupdate.xml` (`result`=`NEWER`, `at` and `attemptedAt`=now, so the real check does not overwrite it, `complete`=true, `release`=the manifest JSON) and, for a downloaded file, `no_backup/app-update/update.apk`. The manifest's `signerCertSha256` must be the fixture's, its `abi` one the device lists. A real download and progress can be exercised by naming the public `26.0c.12-alpha.1` asset with a higher code: it downloads, then is refused as another package. `settings put global ingress_rate_limit_bytes_per_second 120000` slows it enough to cancel (restore `-1`); `cmd connectivity set-package-networking-enabled` (after `set-chain3-enabled true`) cuts only the fixture's network (restore both).
+
+**Results, December 24, 2026.** Android 10 emulator (x86_64, copies without native code; AVD `dw_api29` in `D:\Android\avd`), Android 17 emulator (translated ARM64), Infinix X6837 (Android 13).
+
+| Check | Android 10 | Android 17 | Infinix |
+| --- | --- | --- | --- |
+| Real feed parsed and real check: no newer version; none before the first-launch notice (17) | pass | pass | pass |
+| Refused: wrong signer, other package, code not higher, truncated, wrong SHA-256 | all pass | all pass | signer, SHA-256, package |
+| Real GitHub download: progress, cancel, network lost, retry | | | pass |
+| Permission page and grant; Android's question declined | pass | pass | pass |
+| Ready file verified again after a restart | pass | pass | pass |
+| Queue held with the question open and after a restart; a resumed job only waits; cancel releases | pass | pass (after the fix below) | pass |
+| Leftover session: already gone (17), or recorded as not committed (17) | | pass | |
+| Installation through the app, N+1 over N | pass | pass | pass on the third attempt (below) |
+| Settings, History, paused job kept; update file removed | pass | pass | pass |
+
+- **Fixed during these runs:** an abandoned session stays listed for a moment and Android 17 sends no result for it. The controller now asks again until it is gone.
+- **Play Protect** on the Infinix offered to send the app to Google for a scan before an in-app installation. It was refused, so that installation was not completed.
+- **Second attempt on the Infinix, same day** (Play Protect on, the owner to answer any scan request): Android's question was accepted and its integrity check passed, then Play Protect's dialog closed itself before anyone could see it (`Finsky: Failed to read PlayProtectDialogsActivity params: java.lang.NullPointerException … isInterface()` and `PlayProtectDialogsActivity started without readable params; finishing.`). The session stayed committed at 90 %, with no status, rejection or installation, for about 17 minutes. Not completed. The cause is not established; a UI dump by the test script ran at about that moment and cannot be ruled out. Meanwhile the app said "Waiting for your confirmation", and "Cancel installation" did not end it: Android marked the session destroyed but kept listing it, even after the test app was uninstalled, so the queue stayed held ([DEF-18](BACKLOG.md#def--unresolved-defects)).
+- **Third attempt on the Infinix, same day, passed.** Play Protect on; the owner did every tap, with no screen automation or inspection during the installation, which was followed through the package manager only. Android's question was answered, **no Play Protect prompt appeared**, and version 10 became 11 within about 10 s of Install. First install time, settings, History and the paused job were kept, and the update file and session record were removed. Why the second attempt stalled is not established.
+- **Force-stopping the app while Android's question is open** leaves that question in the app's task after the restart. Its session is gone, so answering it installs nothing new.
+
 ### Emulator on the development PC (translated ARM64)
 
 The x86_64 host runs the ARM64 app only through the translation layer of a Google APIs x86_64 image (Android 11 or later). Label such results **translated ARM64 emulator**; they are not device evidence ([what was run](RELEASE_ENGINE.md#alpha-compatibility-verification-december-18-2026)). API 29 x86_64 images have no translation.

@@ -76,7 +76,7 @@ internal fun nextStep(phase: JobPhase, reason: String?): NextStep? {
 }
 
 /** What the Queue says about itself as a whole, above its rows. */
-internal enum class QueueSummary { LOADING, ENGINE_CHANGING, DOWNLOADING, DOWNLOADING_ON_HOLD, STOPPED, IDLE, EMPTY }
+internal enum class QueueSummary { LOADING, ENGINE_CHANGING, APP_UPDATING, DOWNLOADING, DOWNLOADING_ON_HOLD, STOPPED, IDLE, EMPTY }
 
 /**
  * The queue-wide state. "On hold" is a running job beside waiting ones that will not start by themselves, because a job
@@ -85,6 +85,7 @@ internal enum class QueueSummary { LOADING, ENGINE_CHANGING, DOWNLOADING, DOWNLO
 internal fun queueSummary(queue: QueueState): QueueSummary = when {
     !queue.ready -> QueueSummary.LOADING
     queue.changingEngine -> QueueSummary.ENGINE_CHANGING
+    queue.installingUpdate -> QueueSummary.APP_UPDATING
     queue.activeJobs.isNotEmpty() ->
         if (!queue.running && queue.waiting > 0) QueueSummary.DOWNLOADING_ON_HOLD else QueueSummary.DOWNLOADING
     queue.waiting > 0 -> QueueSummary.STOPPED

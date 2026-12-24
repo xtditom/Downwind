@@ -4,6 +4,10 @@ Version names follow `YY.MM.DD-stage.revision` (month and day in hexadecimal; [r
 
 ## Unreleased
 
+### Added
+
+- In-app updates. Downwind checks GitHub for a newer version once a day when you open it (you can turn this off) and when you ask, and shows its release notes. It downloads and installs one only after you approve, checks the file against the installed app, and keeps your settings, History and files. Under About, App updates. The next version still has to be installed by hand from `26.0c.12-alpha.1`.
+
 ### Fixed
 
 - Videos with several audio tracks, such as an original with dubs, showed "This video has no formats supported by this build." They now offer their choices with the original audio (or YouTube's default when no track is marked original). Choosing another language is not possible yet.
@@ -13,6 +17,7 @@ Version names follow `YY.MM.DD-stage.revision` (month and day in hexadecimal; [r
 
 ### Changed
 
+- The first-launch notice is shown once more, because the app now contacts GitHub for update checks. A new permission, to request installing packages, is used only for Downwind's own updates.
 - Support & Diagnostics keeps the latest failed link check after the app closes: its category, a short code, the time and whether a later check worked. No link or title is stored.
 
 ## 26.0c.12-alpha.1 (December 18, 2026): first public Alpha, version code 2

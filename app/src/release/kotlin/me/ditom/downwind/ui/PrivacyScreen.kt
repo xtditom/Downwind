@@ -59,6 +59,7 @@ internal fun PrivacyScreen(activity: ComponentActivity) {
             InfoPanel(gap = Downwind.spacing.m) {
                 Entry(R.string.privacy_control_images, R.string.privacy_control_images_text)
                 Entry(R.string.privacy_control_engine, R.string.privacy_control_engine_text)
+                Entry(R.string.privacy_control_app, R.string.privacy_control_app_text)
             }
         }
         OutlinedButton(onClick = { failed = !open(activity, DocumentLinks.PRIVACY_POLICY) }) {

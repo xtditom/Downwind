@@ -10,6 +10,10 @@ import me.ditom.downwind.UpdateCheckChoice
 
 private const val AUTO_CHECK_INTERVAL_MILLIS = 24 * 60 * 60 * 1000L
 
+/** At most once a day however the last attempt ended. One recorded in the future, after the clock was set back, does not count. */
+internal fun dailyCheckDue(lastAttemptMillis: Long?, nowMillis: Long) =
+    lastAttemptMillis == null || nowMillis - lastAttemptMillis !in 0 until AUTO_CHECK_INTERVAL_MILLIS
+
 /**
  * Whether opening the app may look for a newer engine by itself: only when the user chose that, on a validated network,
  * with no engine operation under way, and at most once a day however the last attempt ended. An attempt recorded in the
@@ -18,7 +22,7 @@ private const val AUTO_CHECK_INTERVAL_MILLIS = 24 * 60 * 60 * 1000L
 internal fun automaticCheckDue(
     choice: UpdateCheckChoice, network: NetworkSnapshot, engineBusy: Boolean, lastAttemptMillis: Long?, nowMillis: Long,
 ) = choice == UpdateCheckChoice.ON_OPEN && network.state == NetworkState.VALIDATED && !engineBusy &&
-    (lastAttemptMillis == null || nowMillis - lastAttemptMillis !in 0 until AUTO_CHECK_INTERVAL_MILLIS)
+    dailyCheckDue(lastAttemptMillis, nowMillis)
 
 /** Where the engine in use comes from. [READING] means the engine files have not been read yet, so nothing is known. */
 internal enum class EngineKind { READING, BUNDLED, UPDATED }

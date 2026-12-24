@@ -1,5 +1,7 @@
 package me.ditom.downwind.presentation
 
+import me.ditom.downwind.appupdate.AppUpdateStatus
+
 /** The kind of the default network. [NONE] is no network at all; [UNKNOWN] is a network Android did not describe. */
 internal enum class NetworkKind { WIFI, MOBILE, ETHERNET, VPN, OTHER, NONE, UNKNOWN }
 
@@ -44,7 +46,7 @@ internal val StatusComponent.destination
 /** The short word shown under a component's name; [showsStatusWord] decides where. */
 internal enum class StatusDetail {
     WORKING, LIMITED_INTERNET, NO_CONNECTION, NOT_KNOWN, CHECKING, UPDATE_AVAILABLE, UPDATE_CHECK_FAILED,
-    ENGINE_CHANGING, NOT_CHECKED,
+    ENGINE_CHANGING, NOT_CHECKED, NO_NEWER_APP,
 }
 
 /** [kind] matters to the network row only, for its icon and name. */
@@ -55,7 +57,9 @@ internal data class StatusRow(
     val kind: NetworkKind = NetworkKind.UNKNOWN,
 )
 
-internal enum class IssueKind { NO_CONNECTION, LIMITED_INTERNET, ENGINE_UPDATE, ENGINE_CHANGING, ENGINE_CHECK_FAILED }
+internal enum class IssueKind {
+    NO_CONNECTION, LIMITED_INTERNET, ENGINE_UPDATE, ENGINE_CHANGING, ENGINE_CHECK_FAILED, APP_UPDATE,
+}
 
 /** Something the user can act on. [version] is the engine version found, for [IssueKind.ENGINE_UPDATE]. */
 internal data class StatusIssue(val kind: IssueKind, val destination: StatusDestination, val version: String? = null)
@@ -64,8 +68,8 @@ internal data class StatusIssue(val kind: IssueKind, val destination: StatusDest
 internal data class StatusReport(val level: StatusLevel, val rows: List<StatusRow>, val issues: List<StatusIssue>)
 
 /**
- * The app row is always unknown and never an issue: Downwind has no way to learn whether a newer app exists yet, and
- * it must not claim that it is up to date.
+ * The app row needs a look only when a newer release was found. A check that could not be completed leaves it unknown,
+ * never ready, and "no newer version" is all a complete check may say: nothing claims the app is up to date.
  */
 internal fun statusReport(
     network: NetworkSnapshot,
@@ -73,6 +77,7 @@ internal fun statusReport(
     engineChanging: Boolean,
     installed: String?,
     lastCheck: UpdateCheckRecord?,
+    app: AppUpdateStatus = AppUpdateStatus.NOT_CHECKED,
 ): StatusReport {
     val net = when (network.state) {
         NetworkState.VALIDATED -> StatusRow(StatusComponent.NETWORK, StatusLevel.READY, StatusDetail.WORKING, network.kind)
@@ -92,10 +97,17 @@ internal fun statusReport(
         installed == null -> StatusLevel.UNKNOWN to StatusDetail.NOT_KNOWN
         else -> StatusLevel.READY to StatusDetail.WORKING
     }
+    val (appLevel, appDetail) = when (app) {
+        AppUpdateStatus.CHECKING -> StatusLevel.CHECKING to StatusDetail.CHECKING
+        AppUpdateStatus.AVAILABLE -> StatusLevel.ATTENTION to StatusDetail.UPDATE_AVAILABLE
+        AppUpdateStatus.NO_NEWER -> StatusLevel.READY to StatusDetail.NO_NEWER_APP
+        AppUpdateStatus.INCOMPLETE -> StatusLevel.UNKNOWN to StatusDetail.UPDATE_CHECK_FAILED
+        AppUpdateStatus.NOT_CHECKED -> StatusLevel.UNKNOWN to StatusDetail.NOT_CHECKED
+    }
     val rows = listOf(
         net,
         StatusRow(StatusComponent.ENGINE, engineLevel, engineDetail),
-        StatusRow(StatusComponent.APP, StatusLevel.UNKNOWN, StatusDetail.NOT_CHECKED),
+        StatusRow(StatusComponent.APP, appLevel, appDetail),
     )
     val issues = buildList {
         when (net.detail) {
@@ -111,6 +123,10 @@ internal fun statusReport(
                 add(StatusIssue(IssueKind.ENGINE_CHECK_FAILED, StatusDestination.ENGINE_SETTINGS))
             else -> Unit
         }
+        if (app == AppUpdateStatus.AVAILABLE) add(StatusIssue(IssueKind.APP_UPDATE, StatusDestination.ABOUT))
     }
-    return StatusReport(statusLevel(network.state, checking, engineChanging, installed, lastCheck), rows, issues)
+    val level = statusLevel(
+        network.state, checking, engineChanging, installed, lastCheck, app == AppUpdateStatus.AVAILABLE,
+    )
+    return StatusReport(level, rows, issues)
 }

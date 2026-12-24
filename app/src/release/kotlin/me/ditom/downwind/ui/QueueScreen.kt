@@ -158,6 +158,7 @@ private fun QueueHeader(model: LibraryViewModel, queue: QueueState) {
         val state = when (summary) {
             QueueSummary.LOADING -> stringResource(R.string.queue_loading)
             QueueSummary.ENGINE_CHANGING -> stringResource(R.string.queue_engine_changing)
+            QueueSummary.APP_UPDATING -> stringResource(R.string.queue_app_updating)
             QueueSummary.DOWNLOADING -> when {
                 running > 1 && waiting > 0 ->
                     pluralStringResource(R.plurals.queue_downloading_many_waiting, waiting, running, waiting)
@@ -176,7 +177,7 @@ private fun QueueHeader(model: LibraryViewModel, queue: QueueState) {
         state?.let { SectionTitle(it) }
         if (summary == QueueSummary.DOWNLOADING_ON_HOLD) Hint(stringResource(R.string.queue_hold_hint))
         if (offersStart(queue)) {
-            PrimaryButton(stringResource(R.string.queue_start), model::startQueue, enabled = !queue.changingEngine)
+            PrimaryButton(stringResource(R.string.queue_start), model::startQueue, enabled = !queue.changingEngine && !queue.installingUpdate)
         }
         val kept = queue.items.filter { !queue.isActive(it.record.id) }.sumOf { it.keptBytes }
         if (kept > 0) Hint(stringResource(R.string.queue_kept_note, fileSize(kept)))

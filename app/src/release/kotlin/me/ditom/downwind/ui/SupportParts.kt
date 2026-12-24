@@ -85,6 +85,7 @@ private val SupportAction.label
         SupportAction.APP_NOTIFICATIONS -> R.string.support_action_notifications
         SupportAction.FILES_PAGE -> R.string.support_action_files
         SupportAction.APP_INFO -> R.string.support_action_app
+        SupportAction.UPDATE_PAGE -> R.string.support_action_update
         SupportAction.NONE -> R.string.support_unknown
     }
 
@@ -129,6 +130,10 @@ private fun Check.text(engine: InstalledEngine?): String = when (finding) {
     Finding.BACKGROUND_LIMITED -> stringResource(R.string.support_bg_limited)
     Finding.YOUTUBE_NOT_TESTED -> stringResource(R.string.support_youtube_note)
     Finding.APP_NOT_CHECKED -> stringResource(R.string.support_app_note)
+    Finding.APP_CHECKING -> stringResource(R.string.update_checking)
+    Finding.APP_NO_NEWER -> stringResource(R.string.update_no_newer)
+    Finding.APP_UPDATE -> stringResource(R.string.issue_app_update_text)
+    Finding.APP_CHECK_INCOMPLETE -> stringResource(R.string.update_incomplete)
 }
 
 /** The supporting fact for Advanced and Full: only where Android gave a real answer behind the line. */

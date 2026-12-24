@@ -36,6 +36,7 @@ The proof of concept uses fixed output choices and one job at a time. The follow
 
 | Milestone | Acceptance criteria |
 | --- | --- |
+| **App updates** (built December 24, 2026; not released; [DEC-06](BACKLOG.md#closed), [design](ARCHITECTURE.md#app-updates)) | Find a newer release on GitHub without a server, report an incomplete check as such, download and install only with approval, verify the file against the installed app, and keep settings, History and saved files. |
 | **Format and resolution selection** (done, 1.2E.27) | Show available formats and resolutions from extracted metadata, and verify that the saved output matches the user's choice. |
 | **Queue, history and retry** (done, 1.2E.28; "Downloads at the same time", 1 or 2, added before Alpha stabilization, [DEC-24](BACKLOG.md#closed)) | Process queued jobs one at a time by default. Show completed downloads in local History. Keep failed jobs manageable in Queue, where users can retry them without duplicate active jobs. |
 | **Android share menu** (done, 1.2E.29) | Accept a supported link shared from another app and let the user review it before a download starts. |

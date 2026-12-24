@@ -194,13 +194,18 @@ internal fun showsRecoveryPanel(profile: ExperienceProfile, state: RecoveryState
     profile != ExperienceProfile.SIMPLE || state != RecoveryState.NOT_NEEDED
 
 /**
- * The short word under a Status Center row. Advanced and Full always have it. Simple has it only for a network or engine
- * row that needs a look (attention, problem or not known); healthy and passing states, and the app row, which is never
- * checked and never an issue, keep the icon alone. A screen reader hears the state either way.
+ * The short word under a Status Center row. Advanced and Full always have it. Simple has it only for a row that needs a
+ * look (attention or problem, and for network and engine not known either); healthy and passing states, and an app row
+ * that only says nothing is known, keep the icon alone. A screen reader hears the state either way.
  */
 internal fun showsStatusWord(profile: ExperienceProfile, row: StatusRow) =
-    profile != ExperienceProfile.SIMPLE || row.component != StatusComponent.APP &&
-        (row.level == StatusLevel.ATTENTION || row.level == StatusLevel.PROBLEM || row.level == StatusLevel.UNKNOWN)
+    profile != ExperienceProfile.SIMPLE || row.level == StatusLevel.ATTENTION || row.level == StatusLevel.PROBLEM ||
+        row.level == StatusLevel.UNKNOWN && row.component != StatusComponent.APP
+
+/** The app update page offers every action and warning in every profile; these add reading depth only. */
+internal fun showsReleaseBuild(profile: ExperienceProfile) = forProfile(profile, false, true, true)
+
+internal fun showsReleaseDigests(profile: ExperienceProfile) = forProfile(profile, false, false, true)
 
 internal enum class MotionLevel { FULL, REDUCED, NONE }
 

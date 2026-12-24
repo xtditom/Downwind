@@ -73,6 +73,7 @@ internal class AppPreferences(private val stored: SharedPreferences) {
     private var concurrentState by mutableStateOf(parseConcurrentDownloads(readNumber(CONCURRENT_DOWNLOADS)))
     private var keepOnDeleteState by mutableStateOf(readFlag(KEEP_ON_DELETE, false))
     private var updateCheckState by mutableStateOf(UpdateCheckChoice.parse(Reader(stored).string(UPDATE_CHECK)))
+    private var appUpdateCheckState by mutableStateOf(readFlag(APP_UPDATE_CHECK, true))
 
     /** Theme, accent, typography and density. Change it with [changeAppearance]; [resetAppearance] restores defaults. */
     val appearance: Appearance get() = appearanceState
@@ -206,6 +207,17 @@ internal class AppPreferences(private val stored: SharedPreferences) {
             stored.edit { putString(UPDATE_CHECK, value.name) }
         }
 
+    /**
+     * Whether opening the app may look for a newer Downwind, once a day. On by default; downloading and installing are
+     * always asked. No reset turns it back on after it was turned off.
+     */
+    var appUpdateCheck: Boolean
+        get() = appUpdateCheckState
+        set(value) {
+            appUpdateCheckState = value
+            stored.edit { putBoolean(APP_UPDATE_CHECK, value) }
+        }
+
     var theme: ThemeChoice
         get() = appearanceState.theme
         set(value) = changeAppearance { it.copy(theme = value) }
@@ -310,6 +322,7 @@ internal class AppPreferences(private val stored: SharedPreferences) {
         private const val CONCURRENT_DOWNLOADS = "concurrentDownloads"
         private const val KEEP_ON_DELETE = "keepOnDelete"
         private const val UPDATE_CHECK = "updateCheck"
+        private const val APP_UPDATE_CHECK = "appUpdateCheck"
         /** What **Reset experience** removes (each returns to its default); the profile is rewritten as Simple instead. */
         val EXPERIENCE_KEYS =
             listOf(PRESENTATION, LEGACY_TERMINOLOGY, MOTION, TIPS, HAPTICS, THUMBNAILS) + NavigationPreferences.KEYS

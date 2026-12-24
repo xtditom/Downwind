@@ -256,7 +256,7 @@
     <string name="settings_support_about">Help and troubleshooting tools.</string>
     <string name="support_summary">Readiness, help and a report</string>
     <string name="support_in_development">In development</string>
-    <string name="support_in_development_text">Not available yet: a saved problem history, exportable logs, a connection test, help for specific phone makers and an app update check.</string>
+    <string name="support_in_development_text">Not available yet: a saved problem history, exportable logs, a connection test and help for specific phone makers.</string>
 
     <string name="support_readiness">Readiness</string>
     <string name="support_readiness_note">Read from this phone. This does not guarantee a download will work.</string>
@@ -302,7 +302,7 @@
     <string name="support_bg_restricted">Android restricts this app in the background</string>
     <string name="support_bg_limited">Android limits this app when it is not used</string>
     <string name="support_youtube_note">Not tested. Downwind only finds out when you check a link.</string>
-    <string name="support_app_note">Not checked. Downwind cannot look for app updates yet.</string>
+    <string name="support_app_note">Not checked yet. App updates, under About, looks for a newer version.</string>
     <string name="support_fact_battery">Battery optimisation: %1$s</string>
     <string name="support_fact_standby">Standby bucket: %1$s</string>
     <string name="support_on">on</string>
@@ -405,7 +405,6 @@
     <string name="support_limit_engine">YouTube changes can break downloads until the engine is updated. Updates are never installed on their own.</string>
     <string name="support_limit_background">Background downloads depend on the phone, and some phone makers stop apps that Android allows.</string>
     <string name="support_limit_background_full">Background downloads depend on the phone, and some phone makers stop apps that Android allows. They were tested mainly on Android 13; the time limits of Android 14 and later are untested.</string>
-    <string name="support_limit_app_update">Downwind cannot look for a newer app version yet.</string>
     <string name="support_limit_playback">Not every phone plays every format or quality.</string>
 
     <!-- Engine components -->
@@ -580,7 +579,7 @@
     <string name="about_released">Released %1$s</string>
     <string name="alpha_title">Downwind is in Alpha</string>
     <string name="alpha_intro">It already downloads videos, but expect bugs, rough edges and missing features. Problems can be reported on the project page, which you can open from About.</string>
-    <string name="alpha_data">Downloading and processing happen on your phone. Downwind has no account, ads or analytics. It contacts YouTube and Google\'s video servers to find and fetch the videos you choose and their pictures, and GitHub only when you check for or install an engine update.</string>
+    <string name="alpha_data">Downloading and processing happen on your phone. Downwind has no account, ads or analytics. It contacts YouTube and Google\'s video servers to find and fetch the videos you choose and their pictures, and GitHub for updates: once a day when you open it, to look for a newer Downwind (you can turn this off under About), and for the engine when you ask. Nothing is downloaded or installed as an update without your approval.</string>
     <string name="alpha_rights">Download only videos you are allowed to.</string>
     <string name="alpha_more">The details are under Privacy Policy and Licenses in About.</string>
     <string name="alpha_accept">I understand</string>
@@ -762,7 +761,7 @@
     <string name="privacy_device_title">On this device</string>
     <string name="privacy_device_text">Downloading and processing happen on this device. There is no account, advertising, analytics or Downwind server. A diagnostic report is made only when you ask, is shown to you in full, and goes nowhere unless you copy or share it.</string>
     <string name="privacy_network_title">Network connections</string>
-    <string name="privacy_network_intro">The app connects only for what you ask, and only to these services and the servers they use. Your phone\'s network sees the connections, and each service sees your IP address.</string>
+    <string name="privacy_network_intro">The app connects for what you ask and, unless you turn it off, once a day to look for a newer Downwind, and only to these services and the servers they use. Your phone\'s network sees the connections, and each service sees your IP address.</string>
     <string name="document_in_development">Alpha</string>
     <string name="document_provisional">Version-specific</string>
     <string name="privacy_dest_youtube">YouTube</string>
@@ -781,7 +780,7 @@
     <string name="privacy_net_youtube">youtube.com and Google\'s video servers (googlevideo.com), to read a video\'s information, run YouTube\'s player script and download the media. YouTube and Google see which video you ask for. No account is used and no cookies are imported.</string>
 
     <string name="privacy_net_images">YouTube\'s image server, to show a video\'s picture. The Show thumbnails switch turns this off.</string>
-    <string name="privacy_net_github">github.com and GitHub\'s release-file servers, only when you check for or download an engine update, or on opening the app if you turned that check on.</string>
+    <string name="privacy_net_github">github.com and GitHub\'s release-file servers: to look for a newer Downwind (when you tap Check now, or once a day on opening the app unless you turned that off), to download one you chose, and to check for or download an engine update.</string>
     <string name="privacy_stored_title">Storage and backups</string>
     <string name="privacy_stored_settings">Your settings, which Android may include in its backups.</string>
     <string name="privacy_stored_queue">The queue, the history and data kept for a paused download, on this device only. They are not backed up.</string>
@@ -896,4 +895,66 @@
     <string name="engine_check_manual_hint">Nothing is contacted until you tap Check.</string>
     <string name="engine_check_on_open">When opening Downwind</string>
     <string name="engine_check_on_open_hint">Asks GitHub for the newest version at most once a day. Nothing is installed.</string>
+
+    <!-- App updates -->
+    <string name="update_title">App updates</string>
+    <string name="update_about_hint">Look for a newer Downwind and install it.</string>
+    <string name="update_installed">Installed: %1$s</string>
+    <string name="update_not_checked">Not checked yet</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_no_newer">No newer version found</string>
+    <string name="update_newer">A newer version is out</string>
+    <string name="update_incomplete">Could not finish checking</string>
+    <string name="update_incomplete_text">Some release information could not be read, so there may be a newer version. Try again later.</string>
+    <string name="update_failed">Could not check for updates</string>
+    <string name="update_failed_text">GitHub could not be reached or its answer could not be read. There may be a newer version.</string>
+    <string name="update_also_incomplete">Not every release could be read, so an even newer version may exist.</string>
+    <string name="update_offline">No connection. Connect and try again.</string>
+    <string name="update_checked_at">Last check: %1$s</string>
+    <string name="update_check_button">Check now</string>
+    <string name="update_available">Version %1$s</string>
+    <string name="update_released_size">Released %1$s · %2$s</string>
+    <string name="update_build">Stage %1$s · version code %2$d</string>
+    <string name="update_file_digest">File SHA-256</string>
+    <string name="update_signer_digest">Signing certificate SHA-256</string>
+    <string name="update_whats_new">What\'s new</string>
+    <string name="update_download">Download</string>
+    <string name="update_downloading">Downloading: %1$s of %2$s</string>
+    <string name="update_cancel">Cancel</string>
+    <string name="update_verifying">Checking the downloaded file…</string>
+    <string name="update_ready">Downloaded and checked</string>
+    <string name="update_ready_text">Android asks you to confirm. Downwind closes while it installs. Your settings, history, queue and saved files are kept.</string>
+    <string name="update_install">Install</string>
+    <string name="update_delete">Delete download</string>
+    <string name="update_wait_downloads">Wait for running downloads and engine changes to finish, or pause them, then install.</string>
+    <string name="update_permission_text">Android needs your permission: allow Downwind to install apps, come back and tap Install. Android may close Downwind when you change this; the download is kept.</string>
+    <string name="update_permission_button">Open Android settings</string>
+    <string name="update_installing">Preparing the installation…</string>
+    <string name="update_confirming">Waiting for your confirmation</string>
+    <string name="update_confirming_text">No new download starts until this installation ends.</string>
+    <string name="update_show_question">Show Android\'s question</string>
+    <string name="update_cancel_install">Cancel installation</string>
+    <string name="update_releases_page">Open the releases page</string>
+    <string name="update_page_format">This version of Downwind cannot install it. Get it from the releases page.</string>
+    <string name="update_page_device">The newer version has no build for this phone.</string>
+    <string name="update_page_signer">This copy of Downwind is signed with a different key than the releases, so Android would refuse the update.</string>
+    <string name="update_switch">Check when Downwind opens</string>
+    <string name="update_switch_hint">At most once a day. It contacts GitHub. Nothing is downloaded or installed without your approval.</string>
+    <string name="update_problem_download">The download stopped. Nothing was installed. Try again.</string>
+    <string name="update_problem_storage">There is not enough free space for the update.</string>
+    <string name="update_problem_rejected">The downloaded file failed its safety checks and was deleted. Nothing was installed.</string>
+    <string name="update_problem_code">Failed check: %1$s</string>
+    <string name="update_problem_declined">The installation was not confirmed. Nothing changed.</string>
+    <string name="update_problem_blocked">Android blocked the installation. Nothing changed.</string>
+    <string name="update_problem_conflict">Android refused the update because it conflicts with the installed app. Nothing changed.</string>
+    <string name="update_problem_incompatible">Android says this version does not fit this phone. Nothing changed.</string>
+    <string name="update_problem_install">Android could not install the update. Nothing changed.</string>
+    <string name="status_detail_no_newer">No newer version</string>
+    <string name="issue_app_update">App update available</string>
+    <string name="issue_app_update_text">A newer Downwind is out. Open About, then App updates, to review it.</string>
+    <string name="queue_app_updating">Downwind is being updated. No download starts until the installation ends.</string>
+    <string name="engine_wait_app_update">Wait for the app update to end before changing the engine.</string>
+    <string name="support_action_update">Open App updates</string>
+    <string name="privacy_control_app">App updates</string>
+    <string name="privacy_control_app_text">On by default, the app looks for a newer Downwind at most once a day when you open it. Turn this off under About, App updates. It downloads and installs an update only when you approve each step.</string>
 </resources>

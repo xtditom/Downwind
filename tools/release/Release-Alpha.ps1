@@ -72,13 +72,17 @@ git fetch --quiet origin 2>$null
 if ((git rev-parse HEAD) -ne (git rev-parse origin/main 2>$null)) { Fail 'HEAD differs from origin/main (push first, so the tag matches published source)' } else { Ok 'HEAD equals origin/main' }
 foreach ($f in 'LICENSE', 'PRIVACY.md', 'THIRD_PARTY_NOTICES.md', 'README.md', 'CHANGELOG.md') { if (-not (Test-Path $f)) { Fail "$f is missing" } }
 if (-not (Select-String -Path CHANGELOG.md -Pattern ([regex]::Escape($name)) -Quiet)) { Fail "CHANGELOG.md has no entry for $name" } else { Ok 'CHANGELOG mentions this version' }
+$notes = Join-Path $root "docs/releases/$name.notes.txt"
+try { & "$PSScriptRoot/New-ReleaseManifest.ps1" -Notes $notes -NotesOnly; Ok "docs/releases/$name.notes.txt (the notes the app shows)" }
+catch { Fail "$($_.Exception.Message) (docs/releases/$name.notes.txt: 1 to 20 lines of plain text, 300 characters each)" }
 if (Select-String -Path CHANGELOG.md -Pattern '^## Unreleased' -Quiet) { Write-Host '  note  CHANGELOG still has an "Unreleased" heading; rename it to this version and date before release' -ForegroundColor Yellow }
 
 Step 'Tools'
 $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { (Select-String -Path local.properties -Pattern '^sdk.dir=(.*)$').Matches.Groups[1].Value -replace '\\\\', '\' -replace '\\:', ':' }
 $bt = Get-ChildItem "$sdk/build-tools" -Directory | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+$aapt2 = Join-Path $bt.FullName 'aapt2.exe'
 $zipalign = Join-Path $bt.FullName 'zipalign.exe'; $apksigner = Join-Path $bt.FullName 'apksigner.bat'; $dexdump = Join-Path $bt.FullName 'dexdump.exe'
-foreach ($t in $zipalign, $apksigner, $dexdump) { if (Test-Path $t) { Ok (Split-Path $t -Leaf) + " ($($bt.Name))" } else { Fail "$t not found" } }
+foreach ($t in $zipalign, $apksigner, $dexdump, $aapt2) { if (Test-Path $t) { Ok (Split-Path $t -Leaf) + " ($($bt.Name))" } else { Fail "$t not found" } }
 $studioJbr = 'C:\Program Files\Android\Android Studio\jbr'
 # The Android Studio JBR has jlink; a plain JDK without it breaks the Android build (see docs/TESTING.md).
 if (Test-Path $studioJbr) { $env:JAVA_HOME = $studioJbr }
@@ -167,14 +171,12 @@ try {
     Copy-Item (Join-Path $root 'LICENSE') $outDir -Force
     $sums += "$((Get-FileHash (Join-Path $outDir 'LICENSE') -Algorithm SHA256).Hash.ToLowerInvariant())  LICENSE"
     $sums | Set-Content (Join-Path $outDir 'SHA256SUMS.txt') -Encoding ascii
-    [ordered]@{
-        versionName = $name; versionCode = $code; releasedAt = $date.ToString('yyyy-MM-dd'); stage = $m.Groups[4].Value
-        apk = $apkName; apkSha256 = $apkSha; apkBytes = (Get-Item $final).Length; signerCertSha256 = $sha.ToLowerInvariant()
-        sourceCommit = (git rev-parse HEAD); rehearsal = [bool]$RehearsalWithDebugKey
-    } | ConvertTo-Json | Set-Content (Join-Path $outDir 'release-manifest.json') -Encoding utf8
+    & "$PSScriptRoot/New-ReleaseManifest.ps1" -Notes $notes -Apk $final -Aapt2 $aapt2 -VersionName $name -VersionCode $code `
+        -ReleasedAt $date.ToString('yyyy-MM-dd') -Stage $m.Groups[4].Value -SignerSha256 $sha -SourceCommit (git rev-parse HEAD) `
+        -Rehearsal:$RehearsalWithDebugKey -Out (Join-Path $outDir 'release-manifest.json')
     Write-Host "`nDone: $outDir" -ForegroundColor Green
     Write-Host "  $apkName  $((Get-Item $final).Length) bytes`n  SHA-256 $apkSha`n  signer  $sha`n  commit  $(git rev-parse --short HEAD)"
-    Write-Host '  Next (each needs the owner''s approval): install-test the exact file, tag, push the tag, publish the pre-release.'
+    Write-Host '  Next (each needs the owner''s approval): install-test the exact file, tag, push the tag, publish the pre-release (as a draft until every asset is attached).'
 } finally {
     Remove-Item Env:DOWNWIND_KEYSTORE_PASSWORD, Env:DOWNWIND_KEY_PASSWORD -ErrorAction SilentlyContinue
 }

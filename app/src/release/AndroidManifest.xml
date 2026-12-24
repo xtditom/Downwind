@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- App updates: lets the user allow Downwind to hand a verified release to Android's installer, which asks. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application>
         <!-- Links shared from other apps. They are only ever put up for review. -->
         <activity android:name=".MainActivity" android:exported="true">
@@ -21,5 +23,9 @@
             android:name=".background.DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- The result of the app update's install session; reached only by the app's own pending intent. -->
+        <receiver
+            android:name=".appupdate.InstallStatusReceiver"
+            android:exported="false" />
     </application>
 </manifest>

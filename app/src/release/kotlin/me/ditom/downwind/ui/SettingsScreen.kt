@@ -112,7 +112,7 @@ internal fun SettingsScreen(
     model: EngineViewModel, preferences: AppPreferences, page: SettingsCategory?, onOpen: (SettingsCategory) -> Unit,
     resetFor: SettingsCategory?, onResetClosed: () -> Unit,
     library: LibraryViewModel, onOpenQueue: () -> Unit, onTextSizeChanged: () -> Unit,
-    activity: ComponentActivity, status: StatusReport, network: NetworkSnapshot,
+    activity: ComponentActivity, status: StatusReport, network: NetworkSnapshot, onOpenUpdates: () -> Unit,
 ) {
     // Reads the engine's local files only; nothing here checks for an update or touches the network.
     LaunchedEffect(model) { model.refresh() }
@@ -133,7 +133,7 @@ internal fun SettingsScreen(
                 ExperienceSettings(preferences, resetFor == SettingsCategory.EXPERIENCE, onResetClosed)
             SettingsCategory.FILES -> FilesSettings(preferences, library, onOpenQueue)
             SettingsCategory.ENGINE -> EngineSettings(model, preferences)
-            SettingsCategory.SUPPORT -> SupportSettings(activity, model, preferences, status, network, onOpen, onOpenQueue)
+            SettingsCategory.SUPPORT -> SupportSettings(activity, model, preferences, status, network, onOpen, onOpenQueue, onOpenUpdates)
         }
     }
 }
