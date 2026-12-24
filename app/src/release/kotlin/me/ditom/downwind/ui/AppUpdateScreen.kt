@@ -73,7 +73,7 @@ internal fun AppUpdateScreen(
                 updates.rejection?.takeIf { problem == UpdateProblem.REJECTED && showsReleaseBuild(profile) }?.let {
                     Hint(stringResource(R.string.update_problem_code, it.name))
                 }
-                if (problem != UpdateProblem.OFFLINE && problem != UpdateProblem.BUSY) {
+                if (problem !in listOf(UpdateProblem.OFFLINE, UpdateProblem.BUSY, UpdateProblem.NOT_ENDED)) {
                     OutlinedButton(onClick = releasesPage) { Text(stringResource(R.string.update_releases_page)) }
                 }
             }
@@ -200,6 +200,7 @@ private fun Action(
                 PrimaryButton(stringResource(R.string.update_show_question), updates::showQuestion)
             }
             OutlinedButton(onClick = updates::cancelInstall) { Text(stringResource(R.string.update_cancel_install)) }
+            Hint(stringResource(R.string.update_confirming_stuck))
         }
     }
 }
@@ -218,6 +219,7 @@ private fun UpdateProblem.text() = when (this) {
     UpdateProblem.CONFLICT -> R.string.update_problem_conflict
     UpdateProblem.INCOMPATIBLE -> R.string.update_problem_incompatible
     UpdateProblem.INSTALL -> R.string.update_problem_install
+    UpdateProblem.NOT_ENDED -> R.string.update_problem_not_ended
 }
 
 private fun PageReason?.text() = when (this) {

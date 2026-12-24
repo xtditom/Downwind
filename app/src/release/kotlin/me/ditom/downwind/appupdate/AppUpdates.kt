@@ -34,6 +34,8 @@ internal enum class UpdateStep { IDLE, DOWNLOADING, VERIFYING, READY, INSTALLING
 /** Why the last thing the user asked for did not happen. */
 internal enum class UpdateProblem {
     OFFLINE, DOWNLOAD, STORAGE, REJECTED, BUSY, DECLINED, BLOCKED, CONFLICT, INCOMPATIBLE, INSTALL,
+    /** The session was abandoned and Android still lists it. */
+    NOT_ENDED,
 }
 
 private const val CHECK_NANOS = 45_000_000_000L
@@ -106,6 +108,8 @@ internal class AppUpdates private constructor(private val app: Context) {
     /**
      * Android removes an abandoned session a moment later and may send no result for it, so it is asked again until
      * the session is no longer listed. Only then does [ended] run; one that stays listed keeps the queue held.
+     * Android can keep one while it checks the app: up to Android 12 it then ignores the abandon and may still install,
+     * later it cleans up only once the check reports back. Restarting the phone stops the check.
      */
     private fun whenGone(id: Int, checks: Int = GONE_CHECKS, ended: () -> Unit) {
         // A result has ended it already, or another installation has begun.
@@ -116,7 +120,9 @@ internal class AppUpdates private constructor(private val app: Context) {
             checks > 0 -> main.postDelayed({ whenGone(id, checks - 1, ended) }, GONE_WAIT_MILLIS)
             else -> {
                 step = UpdateStep.CONFIRMING
-                problem = UpdateProblem.INSTALL
+                // Its question has been answered, or the abandon would have ended it.
+                forgetQuestion()
+                problem = UpdateProblem.NOT_ENDED
             }
         }
     }
